@@ -59,24 +59,40 @@ export function walkVault(folder, { include = [], exclude = [] } = {}) {
 // ------------------------------------------------------------------ index
 
 export function fileIndex(files) {
-  const byPath = new Map();
+  const byPath = new Map(); // lowercase path -> every path with that spelling
   const byName = new Map();
   const extensions = new Set();
   for (const { path } of files) {
-    byPath.set(lower(path), path);
+    const lp = lower(path);
+    if (!byPath.has(lp)) byPath.set(lp, []);
+    byPath.get(lp).push(path);
     const name = lower(posix.basename(path));
     if (!byName.has(name)) byName.set(name, []);
     byName.get(name).push(path);
     if (ext(path)) extensions.add(ext(path));
   }
+  for (const list of byPath.values()) list.sort();
   for (const list of byName.values()) list.sort();
   return { byPath, byName, extensions };
+}
+
+// Exact-case match first, then a single case-insensitive one; several
+// case-insensitive matches and no exact one are ambiguous.
+function lookupPath(index, p) {
+  const list = index.byPath.get(lower(p));
+  if (!list) return null;
+  const exact = list.find((x) => x === p);
+  if (exact) return { path: exact };
+  if (list.length === 1) return { path: list[0] };
+  return { candidates: list };
 }
 
 // ------------------------------------------------------------------ mentions
 
 const WIKI = /!?\[\[([^\]\n]+?)\]\]/g;
 const LINK = /!?\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/g;
+const TICKS = /`([^`\n/]+)`/g;
+const ABS = /^(?:computer|file):\/\//i;
 
 const tidy = (raw) => {
   let t = raw.trim();
@@ -89,18 +105,35 @@ const tidy = (raw) => {
   }
   return t.replace(/^\.\//, "");
 };
-const isFileTarget = (t) =>
-  t && !/^[a-z][a-z0-9+.-]*:/i.test(t) && ext(t) && ext(t) !== "md";
+const isFileTarget = (t, extensions) =>
+  t &&
+  !/^[a-z][a-z0-9+.-]*:/i.test(t) &&
+  ext(t) &&
+  ext(t) !== "md" &&
+  (!extensions || extensions.has(ext(t)));
 
-export function findMentions(body) {
+// extensions: Set of lowercase extensions the vault's files have. When given,
+// only targets with such an extension count and backticked bare file names are
+// read too; when omitted, every non-.md target with an extension counts.
+export function findMentions(body, extensions) {
   const out = [];
   for (const m of body.matchAll(WIKI)) {
     const t = tidy(m[1]);
-    if (isFileTarget(t)) out.push({ target: t, how: "wiki" });
+    if (isFileTarget(t, extensions)) out.push({ target: t, how: "wiki" });
   }
   for (const m of body.matchAll(LINK)) {
     const t = tidy(m[1]);
-    if (isFileTarget(t)) out.push({ target: t, how: "link" });
+    if (ABS.test(t)) {
+      const abs = `/${t.replace(ABS, "").replace(/^\/+/, "")}`;
+      if (isFileTarget(abs, extensions)) out.push({ target: abs, how: "abs" });
+    } else if (isFileTarget(t, extensions))
+      out.push({ target: t, how: "link" });
+  }
+  if (extensions) {
+    for (const m of body.matchAll(TICKS)) {
+      const t = m[1].trim();
+      if (isFileTarget(t, extensions)) out.push({ target: t, how: "name" });
+    }
   }
   return out;
 }
@@ -108,20 +141,7 @@ export function findMentions(body) {
 // A path written out in the text: find each ".ext" the vault has, then look
 // back for the longest run that names a real file, vault-relative or relative
 // to the note's folder. Only runs containing "/" count (spec, rule 3).
-const STOP = new Set([
-  "\n",
-  "`",
-  '"',
-  "(",
-  ")",
-  "<",
-  ">",
-  "[",
-  "]",
-  "|",
-  "*",
-  "\t",
-]);
+const BOUNDARY = new Set(" \t\n'\"‘’“”:,;=()[]<>{}`*".split(""));
 export function findPathMentions(body, notePath, index) {
   if (index.extensions.size === 0) return [];
   const exts = [...index.extensions].map((e) =>
@@ -129,25 +149,29 @@ export function findPathMentions(body, notePath, index) {
   );
   const re = new RegExp(`\\.(?:${exts.join("|")})(?![A-Za-z0-9])`, "gi");
   const dir = posix.dirname(notePath) === "." ? "" : posix.dirname(notePath);
-  const found = new Set();
+  const found = new Map(); // path -> full?
   for (const m of body.matchAll(re)) {
     const end = m.index + m[0].length;
     let best = null;
     for (let start = m.index - 1; start >= 0 && end - start <= 400; start--) {
       const ch = body[start];
-      if (STOP.has(ch)) break;
-      if (start > 0 && !(STOP.has(body[start - 1]) || body[start - 1] === " "))
-        continue;
+      if (ch === "\n" || ch === "`") break;
+      if (start > 0 && !BOUNDARY.has(body[start - 1])) continue;
+      if (ch === " " || ch === "\t") continue;
       const cand = body.slice(start, end).replace(/^\.\//, "");
       if (!cand.includes("/")) continue;
-      const hit =
-        index.byPath.get(lower(cand)) ??
-        (dir ? index.byPath.get(lower(`${dir}/${cand}`)) : undefined);
-      if (hit) best = hit;
+      let hit = lookupPath(index, cand);
+      let full = true;
+      if (!hit && dir) {
+        hit = lookupPath(index, posix.normalize(`${dir}/${cand}`));
+        full = false;
+      }
+      if (hit?.path) best = { path: hit.path, full };
     }
-    if (best) found.add(best);
+    if (best)
+      found.set(best.path, (found.get(best.path) ?? false) || best.full);
   }
-  return [...found];
+  return [...found].map(([path, full]) => ({ path, full }));
 }
 
 // ------------------------------------------------------------------ resolve
@@ -155,17 +179,18 @@ export function findPathMentions(body, notePath, index) {
 export function resolveTarget(target, notePath, index) {
   const dir = posix.dirname(notePath) === "." ? "" : posix.dirname(notePath);
   if (target.includes("/")) {
-    const full = index.byPath.get(lower(target));
-    if (full) return { status: "ok", path: full, full: true };
-    const rel = dir
-      ? index.byPath.get(lower(posix.normalize(`${dir}/${target}`)))
-      : null;
-    if (rel) return { status: "ok", path: rel, full: false };
+    const tries = [[target, true]];
+    if (dir) tries.push([posix.normalize(`${dir}/${target}`), false]);
+    for (const [p, full] of tries) {
+      const hit = lookupPath(index, p);
+      if (hit?.path) return { status: "ok", path: hit.path, full };
+      if (hit) return { status: "ambiguous", candidates: hit.candidates };
+    }
+    return { status: "missing" };
   }
-  const cands = index.byName.get(lower(posix.basename(target))) ?? [];
-  const fitting = target.includes("/")
-    ? cands.filter((c) => lower(c).endsWith(`/${lower(target)}`))
-    : cands;
+  const all = index.byName.get(lower(target)) ?? [];
+  const exact = all.filter((c) => posix.basename(c) === target);
+  const fitting = exact.length > 0 ? exact : all;
   if (fitting.length === 0) return { status: "missing" };
   if (fitting.length === 1)
     return { status: "ok", path: fitting[0], full: false };
@@ -181,7 +206,9 @@ export function resolveTarget(target, notePath, index) {
   return { status: "ambiguous", candidates: fitting };
 }
 
-export function collectMentions(notes, index) {
+// root: the vault's absolute path without a trailing slash; used to read
+// computer:// and file:// links that point into the vault.
+export function collectMentions(notes, index, { root } = {}) {
   const byFile = new Map();
   const ambiguous = [];
   const missing = [];
@@ -189,18 +216,20 @@ export function collectMentions(notes, index) {
     const hits = new Map(); // file path -> full?
     const add = (path, full) =>
       hits.set(path, (hits.get(path) ?? false) || full);
-    for (const m of findMentions(n.body)) {
-      const r = resolveTarget(m.target, n.path, index);
-      if (r.status === "ok") add(r.path, r.full);
+    for (const m of findMentions(n.body, index.extensions)) {
+      let target = m.target;
+      if (m.how === "abs") {
+        if (!root || !target.startsWith(`${root}/`)) continue;
+        target = target.slice(root.length + 1);
+      }
+      const r = resolveTarget(target, n.path, index);
+      if (r.status === "ok") add(r.path, m.how === "abs" ? true : r.full);
       else if (r.status === "ambiguous")
-        ambiguous.push({
-          note: n.path,
-          target: m.target,
-          candidates: r.candidates,
-        });
-      else missing.push({ note: n.path, target: m.target });
+        ambiguous.push({ note: n.path, target, candidates: r.candidates });
+      else missing.push({ note: n.path, target });
     }
-    for (const p of findPathMentions(n.body, n.path, index)) add(p, true);
+    for (const p of findPathMentions(n.body, n.path, index))
+      add(p.path, p.full);
     for (const [path, full] of hits) {
       if (!byFile.has(path)) byFile.set(path, []);
       byFile.get(path).push({ note: n.path, full });
@@ -315,8 +344,10 @@ export function planFiles({
         skip("changed on disk");
         continue;
       }
-      const missingRefs = refIds.filter(
-        (id) => !had.refs.has(id) && id !== home.id,
+      // A note is linked when it is the stored home or already a reference;
+      // the stored home never changes.
+      const missingRefs = [home.id, ...refIds].filter(
+        (id) => !had.refs.has(id) && id !== had.note_id,
       );
       if (missingRefs.length)
         actions.push({

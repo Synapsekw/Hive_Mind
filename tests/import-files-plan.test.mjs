@@ -46,17 +46,19 @@ test("findPathMentions finds written-out paths, spaces included", () => {
   const body =
     "- File: `outputs/proposals/Aldar/Aldar PSF V3.1.xlsx` (V3 stays)\n" +
     "see outputs/decks/a.pptx, and local.pdf, and outputs/none.pdf";
-  assert.deepEqual(findPathMentions(body, "Sessions/n.md", index).sort(), [
-    "outputs/decks/a.pptx",
-    "outputs/proposals/Aldar/Aldar PSF V3.1.xlsx",
-  ]);
+  assert.deepEqual(
+    findPathMentions(body, "Sessions/n.md", index)
+      .map((m) => m.path)
+      .sort(),
+    ["outputs/decks/a.pptx", "outputs/proposals/Aldar/Aldar PSF V3.1.xlsx"],
+  );
 });
 
 test("findPathMentions resolves a path relative to the note's folder", () => {
   const index = idx(["Projects/X/assets/plan.pdf"]);
   assert.deepEqual(
     findPathMentions("see `assets/plan.pdf`", "Projects/X/note.md", index),
-    ["Projects/X/assets/plan.pdf"],
+    [{ path: "Projects/X/assets/plan.pdf", full: false }],
   );
 });
 
@@ -193,8 +195,11 @@ test("planFiles: upload, add refs, already there, changed, too big, no note", ()
     ["orphan.pdf", [{ note: "gone.md", full: true }]],
   ]);
   const existing = new Map([
-    ["m/w/b.pdf", { id: "fb", size_bytes: 10, refs: new Set() }],
-    ["m/w/c.pdf", { id: "fc", size_bytes: 99, refs: new Set(["2"]) }],
+    ["m/w/b.pdf", { id: "fb", note_id: "1", size_bytes: 10, refs: new Set() }],
+    [
+      "m/w/c.pdf",
+      { id: "fc", note_id: "1", size_bytes: 99, refs: new Set(["2"]) },
+    ],
   ]);
   const actions = planFiles({
     files,
@@ -245,7 +250,10 @@ test("planFiles: a file already there with every reference is 'already there'", 
       ["n2.md", { id: "2", created_at: "2021-01-01T00:00:00Z" }],
     ]),
     existing: new Map([
-      ["m/w/a.pdf", { id: "f", size_bytes: 10, refs: new Set(["2"]) }],
+      [
+        "m/w/a.pdf",
+        { id: "f", note_id: "1", size_bytes: 10, refs: new Set(["2"]) },
+      ],
     ]),
     memberId: "m",
     workspaceId: "w",
@@ -273,4 +281,169 @@ test("walkVault skips dot paths and big notes, applies include/exclude to files"
     ["n.md"],
   );
   assert.deepEqual(r.files, [{ path: "a.pdf", size: 4 }]);
+});
+
+const found = (body, paths, note = "z.md") =>
+  findPathMentions(body, note, idx(paths)).map((m) => m.path);
+
+test("findPathMentions: a path may follow a quote, colon, comma, semicolon, =, bracket", () => {
+  const paths = ["out/c.pdf"];
+  for (const body of [
+    "'out/c.pdf'",
+    "File:out/c.pdf",
+    "a,out/c.pdf",
+    "a;out/c.pdf",
+    "k=out/c.pdf",
+    "\u201cout/c.pdf\u201d",
+    "\u2018out/c.pdf\u2019",
+    "{out/c.pdf}",
+    "**out/c.pdf**",
+  ])
+    assert.deepEqual(found(body, paths), ["out/c.pdf"], body);
+  assert.deepEqual(found("xout/c.pdf", paths), []);
+});
+
+test("findPathMentions: the longest candidate wins; full says vault-relative", () => {
+  const index = idx(["c.pdf/x", "b/c.pdf", "a/b/c.pdf", "n/b/c.pdf"]);
+  assert.deepEqual(findPathMentions("see a/b/c.pdf", "z.md", index), [
+    { path: "a/b/c.pdf", full: true },
+  ]);
+  assert.deepEqual(findPathMentions("see b/c.pdf", "n/z.md", index), [
+    { path: "b/c.pdf", full: true },
+  ]);
+  assert.deepEqual(
+    findPathMentions("see b/c.pdf", "n/z.md", idx(["n/b/c.pdf"])),
+    [{ path: "n/b/c.pdf", full: false }],
+  );
+});
+
+test("resolveTarget: a slash target has no suffix fallback", () => {
+  const index = idx(["deep/er/a/b.pdf"]);
+  assert.deepEqual(resolveTarget("a/b.pdf", "x.md", index), {
+    status: "missing",
+  });
+});
+
+test("resolveTarget: case-only twins prefer the exact case, else ambiguous", () => {
+  const index = idx(["a/X.pdf", "a/x.pdf", "b/Y.pdf", "c/y.PDF"]);
+  assert.equal(resolveTarget("a/X.pdf", "n.md", index).path, "a/X.pdf");
+  assert.equal(resolveTarget("a/x.pdf", "n.md", index).path, "a/x.pdf");
+  assert.equal(resolveTarget("a/x.PDF", "n.md", index).status, "ambiguous");
+  assert.equal(resolveTarget("Y.pdf", "n.md", index).path, "b/Y.pdf");
+});
+
+test("findMentions: with extensions, only extensions the vault has count", () => {
+  const exts = new Set(["pdf"]);
+  assert.deepEqual(
+    findMentions(
+      "[[Squad strategy v2.0]] [[a.pdf]] [[b.xyz]] [m](c.xyz)",
+      exts,
+    ),
+    [{ target: "a.pdf", how: "wiki" }],
+  );
+  assert.equal(findMentions("[[b.xyz]]").length, 1);
+});
+
+test("findMentions: backticked bare names and absolute links", () => {
+  const exts = new Set(["xlsx", "pdf"]);
+  assert.deepEqual(
+    findMentions("`Aldar PSF V3.xlsx` `a/b.pdf` `plain` Aldar.pdf", exts),
+    [{ target: "Aldar PSF V3.xlsx", how: "name" }],
+  );
+  assert.deepEqual(
+    findMentions(
+      "[x](computer:///V/My%20Vault/o/x.pdf) [y](file:///V/y.pdf) [z](computer://V/z.pdf)",
+      exts,
+    ),
+    [
+      { target: "/V/My Vault/o/x.pdf", how: "abs" },
+      { target: "/V/y.pdf", how: "abs" },
+      { target: "/V/z.pdf", how: "abs" },
+    ],
+  );
+});
+
+test("collectMentions: absolute links need the root; backtick names resolve by name", () => {
+  const index = idx([
+    "o/x.pdf",
+    "p/Aldar PSF V3.xlsx",
+    "t/tie.pdf",
+    "u/tie.pdf",
+  ]);
+  const notes = [
+    {
+      path: "n.md",
+      body:
+        "[x](computer:///V/My%20Vault/o/x.pdf) [o](computer:///Elsewhere/o/x.pdf) " +
+        "`Aldar PSF V3.xlsx` `tie.pdf` `nope.pdf` [[Some note.v2]]",
+    },
+  ];
+  const r = collectMentions(notes, index, { root: "/V/My Vault" });
+  assert.deepEqual(r.byFile.get("o/x.pdf"), [{ note: "n.md", full: true }]);
+  assert.deepEqual(r.byFile.get("p/Aldar PSF V3.xlsx"), [
+    { note: "n.md", full: false },
+  ]);
+  assert.equal(r.ambiguous.length, 1);
+  assert.deepEqual(r.missing, [{ note: "n.md", target: "nope.pdf" }]);
+  const none = collectMentions(notes, index);
+  assert.equal(none.byFile.has("o/x.pdf"), false);
+});
+
+test("collectMentions: a slash target that does not resolve is missing", () => {
+  const r = collectMentions(
+    [{ path: "n.md", body: "![[wrong/dir/a.pdf]]" }],
+    idx(["right/a.pdf"]),
+  );
+  assert.equal(r.byFile.size, 0);
+  assert.deepEqual(r.missing, [{ note: "n.md", target: "wrong/dir/a.pdf" }]);
+});
+
+test("planFiles: add-refs is idempotent when an older note outranks the stored home", () => {
+  const hiveNotes = new Map([
+    ["a.md", { id: "A", created_at: "2022-01-01T00:00:00Z" }],
+    ["b.md", { id: "B", created_at: "2020-01-01T00:00:00Z" }],
+  ]);
+  const args = (refs) => ({
+    files: [{ path: "f.pdf", size: 5 }],
+    byFile: new Map([
+      [
+        "f.pdf",
+        [
+          { note: "a.md", full: true },
+          { note: "b.md", full: true },
+        ],
+      ],
+    ]),
+    hiveNotes,
+    existing: new Map([
+      ["m/w/f.pdf", { id: "F", note_id: "A", size_bytes: 5, refs }],
+    ]),
+    memberId: "m",
+    workspaceId: "w",
+  });
+  assert.deepEqual(planFiles(args(new Set())), [
+    {
+      do: "add-refs",
+      path: "f.pdf",
+      key: "m/w/f.pdf",
+      fileId: "F",
+      refIds: ["B"],
+    },
+  ]);
+  assert.deepEqual(planFiles(args(new Set(["B"]))), [
+    { do: "skip", path: "f.pdf", reason: "already there", size: 5 },
+  ]);
+});
+
+test("walkVault include limits files to the listed folders", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vault-"));
+  for (const rel of ["keep/a.png", "keep/sub/b.png", "other/c.png", "d.png"]) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), "x");
+  }
+  const r = walkVault(dir, { include: ["Keep"] });
+  assert.deepEqual(
+    r.files.map((f) => f.path),
+    ["keep/a.png", "keep/sub/b.png"],
+  );
 });
