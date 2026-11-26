@@ -188,7 +188,8 @@ test("upload resumes from the server's offset after a failed chunk", async () =>
 test("upload replaces an orphan object once, then gives up", async () => {
   const { calls, fetchFn } = scripted([
     [409, { message: "The resource already exists" }],
-    [200, [{ name: "m/w/a.pdf" }]],
+    [200, []], // findFileByKey: no row
+    [200, [{ name: "m/w/a.pdf" }]], // DELETE
     [
       201,
       "",
@@ -210,9 +211,13 @@ test("upload replaces an orphan object once, then gives up", async () => {
     size: 4,
     mime: null,
   });
-  assert.equal(calls[1].init.method, "DELETE");
-  assert.equal(calls[1].url, "https://hive.example/storage/v1/object/files");
-  assert.deepEqual(JSON.parse(calls[1].init.body), { prefixes: ["m/w/a.pdf"] });
+  assert.match(
+    calls[1].url,
+    /\/rest\/v1\/files\?select=id,note_id&storage_path=eq\.m%2Fw%2Fa\.pdf&limit=1$/,
+  );
+  assert.equal(calls[2].init.method, "DELETE");
+  assert.equal(calls[2].url, "https://hive.example/storage/v1/object/files");
+  assert.deepEqual(JSON.parse(calls[2].init.body), { prefixes: ["m/w/a.pdf"] });
 });
 
 test("insertFile posts the row and returns its id; insertReferences posts one row per note", async () => {
@@ -247,6 +252,10 @@ test("insertFile posts the row and returns its id; insertReferences posts one ro
     size_bytes: 4,
   });
   await store.insertReferences("f1", ["n2", "n3"]);
+  assert.equal(
+    calls[1].init.headers.Prefer,
+    "return=minimal,resolution=ignore-duplicates",
+  );
   assert.deepEqual(JSON.parse(calls[1].init.body), [
     { file_id: "f1", note_id: "n2" },
     { file_id: "f1", note_id: "n3" },
@@ -360,11 +369,12 @@ test("upload: a 201 without Location throws", async () => {
 test("upload gives up on a second 409", async () => {
   const { calls, store } = mk([
     [409, { message: "The resource already exists" }],
-    [200, []],
+    [200, []], // findFileByKey: no row
+    [200, []], // DELETE
     [409, { message: "The resource already exists" }],
   ]);
   await assert.rejects(up(store), /409/);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 test("insertFile throws when no row comes back", async () => {
@@ -432,4 +442,50 @@ test("upload: a 204 that does not advance the offset is a failure, never a loop"
   });
   await assert.rejects(up(store), /failed at byte 0/);
   assert.ok(n <= 20);
+});
+
+test("upload on a 409 with a files row present deletes nothing", async () => {
+  const { calls, store } = mk([
+    [409, { message: "The resource already exists" }],
+    [200, [{ id: "f9", note_id: "n1" }]],
+  ]);
+  await assert.rejects(
+    up(store),
+    /Already stored by another run: m\/w\/a\.pdf/,
+  );
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((c) => c.init.method !== "DELETE"));
+});
+
+test("findFileByKey returns the row or null", async () => {
+  const { store } = mk([
+    [200, [{ id: "f1", note_id: "n1" }]],
+    [200, []],
+  ]);
+  assert.deepEqual(await store.findFileByKey("m/w/a b.pdf"), {
+    id: "f1",
+    note_id: "n1",
+  });
+  assert.equal(await store.findFileByKey("m/w/none.pdf"), null);
+});
+
+test("upload refuses a Location on another origin and sends no token there", async () => {
+  const { calls, store } = mk([
+    [201, "", { Location: "https://evil.example/upload/abc" }],
+  ]);
+  await assert.rejects(up(store), /Location/);
+  assert.equal(calls.length, 1);
+});
+
+test("upload sends PATCH and HEAD with a timeout signal; a timeout is a retried failure", async () => {
+  const { calls, store } = mk([
+    [201, "", LOC],
+    new Error("The operation timed out"),
+    [200, "", { "Upload-Offset": "0" }],
+    [204, "", { "Upload-Offset": "4" }],
+  ]);
+  await up(store);
+  assert.ok(calls[1].init.signal instanceof AbortSignal);
+  assert.equal(calls[2].init.method, "HEAD");
+  assert.ok(calls[2].init.signal instanceof AbortSignal);
 });

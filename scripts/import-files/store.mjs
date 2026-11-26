@@ -6,6 +6,7 @@ import { open } from "node:fs/promises";
 export const CHUNK_BYTES = 6 * 1024 * 1024; // Supabase's TUS chunk size
 const PAGE = 200;
 const RETRIES = 5;
+const REQUEST_TIMEOUT_MS = 120_000;
 
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
 const q = encodeURIComponent;
@@ -93,6 +94,7 @@ export function restFileStore({
   fetchFn = fetch,
   readChunk = readFromDisk,
   sleep = realSleep,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 }) {
   const headers = async (extra = {}) => ({
     apikey: anonKey,
@@ -135,6 +137,13 @@ export function restFileStore({
       );
   };
 
+  const findFileByKey = async (key) => {
+    const rows = await rest(
+      `files?select=id,note_id&storage_path=eq.${q(key)}&limit=1`,
+    );
+    return rows?.[0] ?? null;
+  };
+
   const create = async ({ key, size, mime }) =>
     fetchFn(`${url}/storage/v1/upload/resumable`, {
       method: "POST",
@@ -154,8 +163,11 @@ export function restFileStore({
   async function upload({ key, localPath, size, mime }) {
     let res = await create({ key, size, mime });
     if (res.status === 409) {
-      // An object with no row (an earlier run stopped between the two): the
-      // caller only uploads keys that have no row, so it is ours to replace.
+      // An object with no row is an earlier run that stopped between the two:
+      // ours to replace. With a row it belongs to a finished (or concurrent)
+      // import; never delete it.
+      if (await findFileByKey(key))
+        throw new Error(`Already stored by another run: ${key}`);
       await removeObject(key);
       res = await create({ key, size, mime });
     }
@@ -163,8 +175,17 @@ export function restFileStore({
       throw new Error(
         `Upload of ${key} refused: ${res.status} ${await detail(res)}`,
       );
-    const location = res.headers.get("Location");
-    if (!location) throw new Error(`Upload of ${key}: no Location returned`);
+    const raw = res.headers.get("Location");
+    if (!raw) throw new Error(`Upload of ${key}: no Location returned`);
+    // The bearer token only ever goes to the site it came from.
+    let location;
+    try {
+      const target = new URL(raw, url);
+      if (target.origin !== new URL(url).origin) throw new Error("origin");
+      location = target.href;
+    } catch {
+      throw new Error(`Upload of ${key}: Location is not on the hive's origin`);
+    }
     const valid = (h, from) => {
       const n = Number(h);
       return h !== null &&
@@ -190,6 +211,7 @@ export function restFileStore({
             "Content-Type": "application/offset+octet-stream",
           }),
           body: chunk,
+          signal: AbortSignal.timeout(timeoutMs),
         });
         if (patch.status === 204) {
           const next = valid(patch.headers.get("Upload-Offset"), offset + 1);
@@ -213,6 +235,7 @@ export function restFileStore({
         const head = await fetchFn(location, {
           method: "HEAD",
           headers: await headers({ "Tus-Resumable": "1.0.0" }),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         if (head.ok) {
           const at = valid(head.headers.get("Upload-Offset"), 0);
@@ -247,6 +270,7 @@ export function restFileStore({
     },
     upload,
     removeObject,
+    findFileByKey,
     async insertFile({ workspaceId, key, name, mime, size, homeId }) {
       const rows = await rest("files?select=id", {
         method: "POST",
@@ -269,7 +293,7 @@ export function restFileStore({
       if (!noteIds.length) return;
       await rest("file_references", {
         method: "POST",
-        prefer: "return=minimal",
+        prefer: "return=minimal,resolution=ignore-duplicates",
         body: noteIds.map((note_id) => ({ file_id: fileId, note_id })),
       });
     },
