@@ -198,7 +198,10 @@ export function restFileStore({
             failures = 0;
             continue;
           }
-          why = "204 with a bad Upload-Offset";
+          why =
+            valid(patch.headers.get("Upload-Offset"), 0) === null
+              ? "204 with a missing or invalid Upload-Offset"
+              : "204 without progress";
         } else why = `${patch.status} ${await detail(patch)}`;
       } catch (e) {
         why = e?.message ?? "network error";
@@ -234,7 +237,7 @@ export function restFileStore({
       all(`notes?select=id,path,created_at&workspace_id=eq.${ws}`, "path"),
     async listFiles(ws) {
       const rows = await all(
-        `files?select=id,storage_path,size_bytes,file_references(note_id)&workspace_id=eq.${ws}&member_id=eq.${memberId}`,
+        `files?select=id,storage_path,size_bytes,note_id,file_references(note_id)&workspace_id=eq.${ws}&member_id=eq.${memberId}`,
         "storage_path",
       );
       return rows.map(({ file_references, ...r }) => ({

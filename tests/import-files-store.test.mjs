@@ -68,6 +68,7 @@ test("listFiles pages and flattens the references", async () => {
     id: `f${i}`,
     storage_path: `m/w/${i}`,
     size_bytes: 1,
+    note_id: "n0",
     file_references: [],
   }));
   const { calls, fetchFn } = scripted([
@@ -79,6 +80,7 @@ test("listFiles pages and flattens the references", async () => {
           id: "last",
           storage_path: "m/w/z",
           size_bytes: 5,
+          note_id: "n9",
           file_references: [{ note_id: "n1" }],
         },
       ],
@@ -97,11 +99,12 @@ test("listFiles pages and flattens the references", async () => {
     id: "last",
     storage_path: "m/w/z",
     size_bytes: 5,
+    note_id: "n9",
     refs: ["n1"],
   });
   assert.match(
     calls[0].url,
-    /\/rest\/v1\/files\?select=id,storage_path,size_bytes,file_references\(note_id\)&workspace_id=eq\.w&member_id=eq\.m&order=storage_path&limit=200&offset=0$/,
+    /\/rest\/v1\/files\?select=id,storage_path,size_bytes,note_id,file_references\(note_id\)&workspace_id=eq\.w&member_id=eq\.m&order=storage_path&limit=200&offset=0$/,
   );
   assert.equal(calls[0].init.headers.Authorization, "Bearer jwt-1");
 });
