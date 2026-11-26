@@ -384,7 +384,7 @@ test("collectMentions: absolute links need the root; backtick names resolve by n
     { note: "n.md", full: false },
   ]);
   assert.equal(r.ambiguous.length, 1);
-  assert.deepEqual(r.missing, [{ note: "n.md", target: "nope.pdf" }]);
+  assert.deepEqual(r.missing, []);
   const none = collectMentions(notes, index);
   assert.equal(none.byFile.has("o/x.pdf"), false);
 });
@@ -446,4 +446,33 @@ test("walkVault include limits files to the listed folders", () => {
     r.files.map((f) => f.path),
     ["keep/a.png", "keep/sub/b.png"],
   );
+});
+
+test("findMentions: backtick spans count only when they are a single file name", () => {
+  const exts = new Set(["py", "txt", "webp", "xlsx", "pdf"]);
+  const body =
+    "`python3 extract.py` `.txt` `*.webp` `a?.pdf` `rm old.pdf` `Aldar PSF V3.xlsx` `ok.pdf`";
+  assert.deepEqual(findMentions(body, exts), [
+    { target: "Aldar PSF V3.xlsx", how: "name" },
+    { target: "ok.pdf", how: "name" },
+  ]);
+  assert.deepEqual(findMentions("[[.pdf]] [[*.pdf]] [a](.pdf)", exts), []);
+});
+
+test("collectMentions: an unresolved backtick name is ignored, an ambiguous one reported", () => {
+  const r = collectMentions(
+    [
+      {
+        path: "n.md",
+        body: "`nope.pdf` `tie.pdf` [[gone.pdf]] [x](computer:///V/gone2.pdf)",
+      },
+    ],
+    idx(["t/tie.pdf", "u/tie.pdf", "z.pdf"]),
+    { root: "/V" },
+  );
+  assert.equal(r.ambiguous.length, 1);
+  assert.deepEqual(r.missing, [
+    { note: "n.md", target: "gone.pdf" },
+    { note: "n.md", target: "gone2.pdf" },
+  ]);
 });

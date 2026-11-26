@@ -110,6 +110,8 @@ const isFileTarget = (t, extensions) =>
   !/^[a-z][a-z0-9+.-]*:/i.test(t) &&
   ext(t) &&
   ext(t) !== "md" &&
+  !/[*?]/.test(t) &&
+  !posix.basename(t).startsWith(".") &&
   (!extensions || extensions.has(ext(t)));
 
 // extensions: Set of lowercase extensions the vault's files have. When given,
@@ -132,7 +134,11 @@ export function findMentions(body, extensions) {
   if (extensions) {
     for (const m of body.matchAll(TICKS)) {
       const t = m[1].trim();
-      if (isFileTarget(t, extensions)) out.push({ target: t, how: "name" });
+      // `python3 extract.py` is a command, not a file name: a lowercase first
+      // word without an extension followed by more words.
+      const command = /^[a-z0-9_-]+\s+\S/.test(t);
+      if (!command && isFileTarget(t, extensions))
+        out.push({ target: t, how: "name" });
     }
   }
   return out;
@@ -226,7 +232,7 @@ export function collectMentions(notes, index, { root } = {}) {
       if (r.status === "ok") add(r.path, m.how === "abs" ? true : r.full);
       else if (r.status === "ambiguous")
         ambiguous.push({ note: n.path, target, candidates: r.candidates });
-      else missing.push({ note: n.path, target });
+      else if (m.how !== "name") missing.push({ note: n.path, target });
     }
     for (const p of findPathMentions(n.body, n.path, index))
       add(p.path, p.full);
