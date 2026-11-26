@@ -192,7 +192,7 @@ export function restFileStore({
           body: chunk,
         });
         if (patch.status === 204) {
-          const next = valid(patch.headers.get("Upload-Offset"), offset);
+          const next = valid(patch.headers.get("Upload-Offset"), offset + 1);
           if (next !== null) {
             offset = next;
             failures = 0;

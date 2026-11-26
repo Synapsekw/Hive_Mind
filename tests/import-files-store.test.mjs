@@ -406,3 +406,27 @@ test("sessionKeeper shares one in-flight refresh and rejects an answer with no t
   });
   await assert.rejects(bad.token(), /Session refresh failed \(no token\)/);
 });
+
+test("upload: a 204 that does not advance the offset is a failure, never a loop", async () => {
+  let n = 0;
+  const fetchFn = async (_u, init = {}) => {
+    if (++n > 40) throw new Error("looping");
+    if (init.method === "POST")
+      return new Response(null, { status: 201, headers: LOC });
+    return new Response(null, {
+      status: init.method === "PATCH" ? 204 : 200,
+      headers: { "Upload-Offset": "0" },
+    });
+  };
+  const store = restFileStore({
+    ...site,
+    session: fixedSession,
+    memberId: "m",
+    hiveId: "h",
+    fetchFn,
+    sleep: async () => {},
+    readChunk: async (_p, s, e) => new Uint8Array(e - s),
+  });
+  await assert.rejects(up(store), /failed at byte 0/);
+  assert.ok(n <= 20);
+});
