@@ -100,7 +100,7 @@ whose only mentions are such notes is reported as **no note in the hive** and no
 
 - `storage_path = <member_id>/<workspace_id>/<vault-relative path>`.
 - Supabase Storage refuses some characters in object keys. A path segment that is not plain
-  safe ASCII (`A–Z a–z 0–9 space ! - . * ' ( ) _ & $ @ = ; : + , ?` and `/`) is replaced by an
+  safe ASCII (`A–Z a–z 0–9 space ! - . * ' ( ) _ & $ @ = ; : + ,` and `/`) is replaced by an
   ASCII form: Unicode NFKD, accents dropped, other characters replaced by `_`, plus a short hash
   of the original segment so two different names never collide. The rule is a pure function, so
   a re-run computes the same key.

@@ -377,7 +377,7 @@ test("storageKey keeps safe paths and makes unsafe segments ASCII and distinct",
   );
   const a = storageKey("m", "w", "x/Price per m².pdf");
   const b = storageKey("m", "w", "x/Price per m2.pdf");
-  assert.match(a, /^m\/w\/x\/[A-Za-z0-9_ !\-.*'()&$@=;:+,?]+$/);
+  assert.match(a, /^m\/w\/x\/[A-Za-z0-9_ !\-.*'()&$@=;:+,]+$/);
   assert.notEqual(a, b);
   assert.equal(a, storageKey("m", "w", "x/Price per m².pdf"));
   assert.ok(a.endsWith(".pdf"));
@@ -748,7 +748,7 @@ export function chooseHome(mentions, hiveNotes) {
 
 // ------------------------------------------------------------------ key, mime
 
-const SAFE = /^[A-Za-z0-9_ !\-.*'()&$@=;:+,?]+$/;
+const SAFE = /^[A-Za-z0-9_ !\-.*'()&$@=;:+,]+$/;
 const asciiSegment = (seg) => {
   if (SAFE.test(seg)) return seg;
   const hash = createHash("sha256").update(seg).digest("hex").slice(0, 8);
@@ -759,7 +759,7 @@ const asciiSegment = (seg) => {
     s
       .normalize("NFKD")
       .replace(/[̀-ͯ]/g, "")
-      .replace(/[^A-Za-z0-9_ !\-.*'()&$@=;:+,?]/g, "_");
+      .replace(/[^A-Za-z0-9_ !\-.*'()&$@=;:+,]/g, "_");
   return `${fold(stem)}~${hash}${fold(tail)}`;
 };
 export function storageKey(memberId, workspaceId, relPath) {

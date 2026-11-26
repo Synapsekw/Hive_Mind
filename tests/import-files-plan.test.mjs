@@ -158,10 +158,15 @@ test("storageKey keeps safe paths and makes unsafe segments ASCII and distinct",
   );
   const a = storageKey("m", "w", "x/Price per m².pdf");
   const b = storageKey("m", "w", "x/Price per m2.pdf");
-  assert.match(a, /^m\/w\/x\/[A-Za-z0-9_ !\-.*'()&$@=;:+,?]+$/);
+  assert.match(a, /^m\/w\/x\/[A-Za-z0-9_ !\-.*'()&$@=;:+,]+$/);
   assert.notEqual(a, b);
   assert.equal(a, storageKey("m", "w", "x/Price per m².pdf"));
   assert.ok(a.endsWith(".pdf"));
+});
+
+test("storageKey hashes a segment with a question mark", () => {
+  const k = storageKey("m", "w", "x/what? now.pdf");
+  assert.match(k, /^m\/w\/x\/what_ now-[0-9a-f]{8}\.pdf$/);
 });
 
 test("mimeFor knows the common kinds", () => {
@@ -475,4 +480,21 @@ test("collectMentions: an unresolved backtick name is ignored, an ambiguous one 
     { note: "n.md", target: "gone.pdf" },
     { note: "n.md", target: "gone2.pdf" },
   ]);
+});
+
+test("findMentions: a backtick span that is a file's lowercase name counts even with spaces", () => {
+  const exts = new Set(["pptx", "py"]);
+  const body = "`client deck final.pptx` `python3 extract.py` `run it.py`";
+  const byName = new Map([
+    ["client deck final.pptx", ["a/Client Deck Final.pptx"]],
+  ]);
+  assert.deepEqual(findMentions(body, exts, { byName }), [
+    { target: "client deck final.pptx", how: "name" },
+  ]);
+  // A file literally named like a command counts too.
+  const named = new Map([["python3 extract.py", ["python3 extract.py"]]]);
+  assert.deepEqual(
+    findMentions("`python3 extract.py`", exts, { byName: named }),
+    [{ target: "python3 extract.py", how: "name" }],
+  );
 });

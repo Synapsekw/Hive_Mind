@@ -117,7 +117,7 @@ const isFileTarget = (t, extensions) =>
 // extensions: Set of lowercase extensions the vault's files have. When given,
 // only targets with such an extension count and backticked bare file names are
 // read too; when omitted, every non-.md target with an extension counts.
-export function findMentions(body, extensions) {
+export function findMentions(body, extensions, { byName } = {}) {
   const out = [];
   for (const m of body.matchAll(WIKI)) {
     const t = tidy(m[1]);
@@ -136,7 +136,8 @@ export function findMentions(body, extensions) {
       const t = m[1].trim();
       // `python3 extract.py` is a command, not a file name: a lowercase first
       // word without an extension followed by more words.
-      const command = /^[a-z0-9_-]+\s+\S/.test(t);
+      // Unless the vault has a file with exactly that (lowercased) name.
+      const command = /^[a-z0-9_-]+\s+\S/.test(t) && !byName?.has(lower(t));
       if (!command && isFileTarget(t, extensions))
         out.push({ target: t, how: "name" });
     }
@@ -222,7 +223,7 @@ export function collectMentions(notes, index, { root } = {}) {
     const hits = new Map(); // file path -> full?
     const add = (path, full) =>
       hits.set(path, (hits.get(path) ?? false) || full);
-    for (const m of findMentions(n.body, index.extensions)) {
+    for (const m of findMentions(n.body, index.extensions, index)) {
       let target = m.target;
       if (m.how === "abs") {
         if (!root || !target.startsWith(`${root}/`)) continue;
@@ -273,7 +274,7 @@ export function chooseHome(mentions, hiveNotes) {
 
 // ------------------------------------------------------------------ key, mime
 
-const SAFE = /^[A-Za-z0-9_ !\-.*'()&$@=;:+,?]+$/;
+const SAFE = /^[A-Za-z0-9_ !\-.*'()&$@=;:+,]+$/;
 const asciiSegment = (seg) => {
   if (SAFE.test(seg)) return seg;
   const hash = createHash("sha256").update(seg).digest("hex").slice(0, 8);
@@ -284,7 +285,7 @@ const asciiSegment = (seg) => {
     s
       .normalize("NFKD")
       .replace(/[̀-ͯ]/g, "")
-      .replace(/[^A-Za-z0-9_ !\-.*'()&$@=;:+,?]/g, "_");
+      .replace(/[^A-Za-z0-9_ !\-.*'()&$@=;:+,]/g, "_");
   return `${fold(stem)}-${hash}${fold(tail)}`;
 };
 export function storageKey(memberId, workspaceId, relPath) {
