@@ -31,39 +31,58 @@ export function sessionKeeper({
   let token = jwt;
   let refresh = refreshToken;
   let expiresAt = expiresIn ? now() + expiresIn * 1000 : Infinity;
+  let inflight = null;
+  const doRefresh = async () => {
+    const res = await fetchFn(`${url}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: { apikey: anonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refresh }),
+      redirect: "error",
+    });
+    if (!res.ok) throw new Error(`Session refresh failed (${res.status})`);
+    const data = await res.json();
+    if (typeof data?.access_token !== "string" || !data.access_token)
+      throw new Error("Session refresh failed (no token)");
+    token = data.access_token;
+    refresh = data.refresh_token ?? refresh;
+    expiresAt = now() + (data.expires_in ?? 3600) * 1000;
+  };
   return {
     async token() {
       if (refresh && expiresAt - now() < 5 * 60_000) {
-        const res = await fetchFn(
-          `${url}/auth/v1/token?grant_type=refresh_token`,
-          {
-            method: "POST",
-            headers: { apikey: anonKey, "Content-Type": "application/json" },
-            body: JSON.stringify({ refresh_token: refresh }),
-            redirect: "error",
-          },
-        );
-        if (!res.ok) throw new Error(`Session refresh failed (${res.status})`);
-        const data = await res.json();
-        token = data.access_token;
-        refresh = data.refresh_token ?? refresh;
-        expiresAt = now() + (data.expires_in ?? 3600) * 1000;
+        inflight ??= doRefresh().finally(() => {
+          inflight = null;
+        });
+        await inflight;
       }
       return token;
     },
   };
 }
 
-async function readFromDisk(localPath, start, end) {
+export async function readFromDisk(localPath, start, end) {
   const fh = await open(localPath, "r");
   try {
     const buf = Buffer.alloc(end - start);
-    await fh.read(buf, 0, end - start, start);
+    let got = 0;
+    while (got < buf.length) {
+      const { bytesRead } = await fh.read(
+        buf,
+        got,
+        buf.length - got,
+        start + got,
+      );
+      if (bytesRead === 0)
+        throw new Error(`File changed while uploading: ${localPath}`);
+      got += bytesRead;
+    }
     return buf;
   } finally {
     await fh.close();
   }
 }
+
+const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function restFileStore({
   url,
@@ -73,6 +92,7 @@ export function restFileStore({
   hiveId,
   fetchFn = fetch,
   readChunk = readFromDisk,
+  sleep = realSleep,
 }) {
   const headers = async (extra = {}) => ({
     apikey: anonKey,
@@ -144,35 +164,63 @@ export function restFileStore({
         `Upload of ${key} refused: ${res.status} ${await detail(res)}`,
       );
     const location = res.headers.get("Location");
+    if (!location) throw new Error(`Upload of ${key}: no Location returned`);
+    const valid = (h, from) => {
+      const n = Number(h);
+      return h !== null &&
+        h !== "" &&
+        Number.isInteger(n) &&
+        n >= from &&
+        n <= size
+        ? n
+        : null;
+    };
     let offset = 0;
     let failures = 0;
     while (offset < size) {
       const end = Math.min(offset + CHUNK_BYTES, size);
       const chunk = await readChunk(localPath, offset, end);
-      const patch = await fetchFn(location, {
-        method: "PATCH",
-        headers: await headers({
-          "Tus-Resumable": "1.0.0",
-          "Upload-Offset": String(offset),
-          "Content-Type": "application/offset+octet-stream",
-        }),
-        body: chunk,
-      }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
-      if (patch.status === 204) {
-        offset = Number(patch.headers.get("Upload-Offset"));
-        failures = 0;
-        continue;
+      let why;
+      try {
+        const patch = await fetchFn(location, {
+          method: "PATCH",
+          headers: await headers({
+            "Tus-Resumable": "1.0.0",
+            "Upload-Offset": String(offset),
+            "Content-Type": "application/offset+octet-stream",
+          }),
+          body: chunk,
+        });
+        if (patch.status === 204) {
+          const next = valid(patch.headers.get("Upload-Offset"), offset);
+          if (next !== null) {
+            offset = next;
+            failures = 0;
+            continue;
+          }
+          why = "204 with a bad Upload-Offset";
+        } else why = `${patch.status} ${await detail(patch)}`;
+      } catch (e) {
+        why = e?.message ?? "network error";
       }
       if (++failures > RETRIES)
-        throw new Error(
-          `Upload of ${key} failed at byte ${offset}: ${patch.status}`,
-        );
-      const head = await fetchFn(location, {
-        method: "HEAD",
-        headers: await headers({ "Tus-Resumable": "1.0.0" }),
-      });
-      if (head.ok) offset = Number(head.headers.get("Upload-Offset"));
+        throw new Error(`Upload of ${key} failed at byte ${offset}: ${why}`);
+      await sleep(Math.min(500 * 2 ** (failures - 1), 10_000));
+      try {
+        const head = await fetchFn(location, {
+          method: "HEAD",
+          headers: await headers({ "Tus-Resumable": "1.0.0" }),
+        });
+        if (head.ok) {
+          const at = valid(head.headers.get("Upload-Offset"), 0);
+          if (at !== null) offset = at;
+        }
+      } catch {
+        // counted as part of this failure; the next chunk attempt decides
+      }
     }
+    if (offset !== size)
+      throw new Error(`Upload of ${key} ended at byte ${offset} of ${size}`);
   }
 
   return {
@@ -211,6 +259,7 @@ export function restFileStore({
           size_bytes: size,
         },
       });
+      if (!rows?.[0]?.id) throw new Error(`File row not returned for ${key}`);
       return rows[0].id;
     },
     async insertReferences(fileId, noteIds) {

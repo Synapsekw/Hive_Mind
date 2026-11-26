@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   CHUNK_BYTES,
+  readFromDisk,
   restFileStore,
   sessionKeeper,
 } from "../scripts/import-files/store.mjs";
@@ -13,10 +17,9 @@ const scripted = (answers) => {
   const calls = [];
   const fetchFn = async (url, init = {}) => {
     calls.push({ url, init });
-    const [status, body, headers = {}] = answers.shift() ?? [
-      500,
-      "no answer left",
-    ];
+    const answer = answers.shift() ?? [500, "no answer left"];
+    if (answer instanceof Error) throw answer;
+    const [status, body, headers = {}] = answer;
     const text = typeof body === "string" ? body : JSON.stringify(body);
     return new Response(status === 204 || !text ? null : text, {
       status,
@@ -245,4 +248,161 @@ test("insertFile posts the row and returns its id; insertReferences posts one ro
     { file_id: "f1", note_id: "n2" },
     { file_id: "f1", note_id: "n3" },
   ]);
+});
+
+const LOC = {
+  Location: "https://hive.example/storage/v1/upload/resumable/abc",
+};
+const mk = (answers, extra = {}) => {
+  const { calls, fetchFn } = scripted(answers);
+  const store = restFileStore({
+    ...site,
+    session: fixedSession,
+    memberId: "m",
+    hiveId: "h",
+    fetchFn,
+    sleep: async () => {},
+    readChunk: async (_p, s, e) => new Uint8Array(e - s),
+    ...extra,
+  });
+  return { calls, store };
+};
+const up = (store, size = 4) =>
+  store.upload({ key: "m/w/a.pdf", localPath: "/x", size, mime: null });
+
+test("readFromDisk fills the buffer across short reads and rejects a shrunk file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rfd-"));
+  const f = join(dir, "f.bin");
+  writeFileSync(f, Buffer.from("0123456789"));
+  assert.equal(Buffer.from(await readFromDisk(f, 2, 7)).toString(), "23456");
+  await assert.rejects(
+    readFromDisk(f, 5, 20),
+    /File changed while uploading: /,
+  );
+});
+
+test("upload: a 204 with a missing, non-numeric or too-large offset is a failure that ends in an error", async () => {
+  for (const headers of [
+    {},
+    { "Upload-Offset": "abc" },
+    { "Upload-Offset": "99" },
+  ]) {
+    const answers = [[201, "", LOC]];
+    for (let i = 0; i < 20; i++) {
+      answers.push([204, "", headers]);
+      answers.push([200, "", headers]); // HEAD answers the same bad offset
+    }
+    const { store } = mk(answers);
+    await assert.rejects(up(store), /failed|Upload/);
+  }
+});
+
+test("upload: a bad offset from HEAD is a failure too", async () => {
+  const answers = [[201, "", LOC]];
+  for (let i = 0; i < 20; i++) {
+    answers.push([500, "boom"]);
+    answers.push([200, "", { "Upload-Offset": "-1" }]);
+  }
+  await assert.rejects(up(mk(answers).store), /failed/);
+});
+
+test("upload: a network rejection on the recovery HEAD counts as one failure", async () => {
+  const { calls, store } = mk([
+    [201, "", LOC],
+    new Error("net down"),
+    new Error("net down on head"),
+    [204, "", { "Upload-Offset": "4" }],
+  ]);
+  await up(store);
+  assert.equal(calls.length, 4);
+});
+
+test("upload: a network rejection on PATCH resumes and finishes", async () => {
+  const { calls, store } = mk([
+    [201, "", LOC],
+    new Error("socket hang up"),
+    [200, "", { "Upload-Offset": "0" }],
+    [204, "", { "Upload-Offset": "4" }],
+  ]);
+  await up(store);
+  assert.equal(calls[2].init.method, "HEAD");
+});
+
+test("upload: the failed-chunk error carries the status and detail", async () => {
+  const answers = [[201, "", LOC]];
+  for (let i = 0; i < 20; i++) {
+    answers.push([503, { message: "storage down" }]);
+    answers.push([200, "", { "Upload-Offset": "0" }]);
+  }
+  await assert.rejects(up(mk(answers).store), /503.*storage down/);
+});
+
+test("upload backs off exponentially, capped at 10 s", async () => {
+  const waits = [];
+  const answers = [[201, "", LOC]];
+  for (let i = 0; i < 20; i++) {
+    answers.push([500, "x"]);
+    answers.push([200, "", { "Upload-Offset": "0" }]);
+  }
+  const { store } = mk(answers, { sleep: async (ms) => waits.push(ms) });
+  await assert.rejects(up(store));
+  assert.deepEqual(waits, [500, 1000, 2000, 4000, 8000]);
+});
+
+test("upload: a 201 without Location throws", async () => {
+  const { store } = mk([[201, ""]]);
+  await assert.rejects(up(store), /Location/);
+});
+
+test("upload gives up on a second 409", async () => {
+  const { calls, store } = mk([
+    [409, { message: "The resource already exists" }],
+    [200, []],
+    [409, { message: "The resource already exists" }],
+  ]);
+  await assert.rejects(up(store), /409/);
+  assert.equal(calls.length, 3);
+});
+
+test("insertFile throws when no row comes back", async () => {
+  const { store } = mk([[201, []]]);
+  await assert.rejects(
+    store.insertFile({
+      workspaceId: "w",
+      key: "m/w/a.pdf",
+      name: "a.pdf",
+      mime: null,
+      size: 1,
+      homeId: "n",
+    }),
+    /File row not returned for m\/w\/a\.pdf/,
+  );
+});
+
+test("sessionKeeper shares one in-flight refresh and rejects an answer with no token", async () => {
+  let t = 0;
+  const { calls, fetchFn } = scripted([
+    [200, { access_token: "jwt-2", expires_in: 3600 }],
+  ]);
+  const s = sessionKeeper({
+    ...site,
+    jwt: "jwt-1",
+    refreshToken: "r-1",
+    expiresIn: 60,
+    now: () => t,
+    fetchFn,
+  });
+  const [a, b] = await Promise.all([s.token(), s.token()]);
+  assert.deepEqual([a, b], ["jwt-2", "jwt-2"]);
+  assert.equal(calls.length, 1);
+
+  const bad = sessionKeeper({
+    ...site,
+    jwt: "jwt-1",
+    refreshToken: "r-1",
+    expiresIn: 60,
+    now: () => t,
+    fetchFn: scripted([[200, {}]]).fetchFn,
+  });
+  await assert.rejects(bad.token(), /Session refresh failed \(no token\)/);
 });
