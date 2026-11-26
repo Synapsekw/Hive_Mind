@@ -181,7 +181,7 @@ export async function importFiles({
 // ------------------------------------------------------------------ CLI
 
 const USAGE =
-  "usage: import-files.mjs <folder> <workspace> [--include p]... [--exclude p]... [--dry-run] [--json] [--concurrency n]";
+  "usage: import-files.mjs <folder> <workspace> [--include p]... [--exclude p]... [--dry-run] [--json] [--concurrency n] [--hive name]";
 
 export function parseArgs(argv) {
   const opts = {
@@ -203,6 +203,7 @@ export function parseArgs(argv) {
     else if (a === "--exclude") opts.exclude.push(value());
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--json") opts.json = true;
+    else if (a === "--hive") opts.hive = value();
     else if (a === "--concurrency") opts.concurrency = Number(value());
     else opts.rest.push(a);
   }
@@ -243,6 +244,7 @@ async function main(argv) {
   const { hiveName, memberId, hiveId } = await ownMembership({
     ...site,
     ...signed,
+    hive: opts.hive,
   });
   console.error(`Importing files into hive "${hiveName}" as ${creds.email}`);
 

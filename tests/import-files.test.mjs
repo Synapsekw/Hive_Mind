@@ -287,3 +287,20 @@ test("parseArgs: a flag without a value is a usage error", () => {
   assert.deepEqual(ok.include, ["x"]);
   assert.equal(ok.concurrency, 2);
 });
+
+test("parseArgs: --hive takes a name, and a missing value is a usage error", () => {
+  assert.throws(() => parseArgs(["a", "b", "--hive"]), /usage/);
+  assert.throws(() => parseArgs(["a", "b", "--hive", "--json"]), /usage/);
+  assert.equal(parseArgs(["a", "b", "--hive", "Synapse"]).hive, "Synapse");
+  assert.equal(parseArgs(["a", "b"]).hive, undefined);
+  assert.match(
+    (() => {
+      try {
+        parseArgs([]);
+      } catch (e) {
+        return e.message;
+      }
+    })(),
+    /--hive/,
+  );
+});

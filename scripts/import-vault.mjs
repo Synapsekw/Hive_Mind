@@ -2,7 +2,7 @@
 // Import a folder of markdown notes into one workspace of a hive.
 //
 //   node --env-file=.env scripts/import-vault.mjs <folder> <workspace>
-//        [--include <path>]... [--exclude <path>]... [--dry-run]
+//        [--include <path>]... [--exclude <path>]... [--dry-run] [--hive <name>]
 //
 // One hive note per .md file, at the file's relative path. Running it again
 // updates the notes whose file changed (a new version) and touches nothing
@@ -387,14 +387,14 @@ export async function personSession(
 // hive the notes go under. The database decides what they may see. Someone in
 // more than one hive is refused: nothing here guesses where notes belong.
 export async function ownMembership(
-  { url, anonKey, jwt, userId },
+  { url, anonKey, jwt, userId, hive },
   fetchFn = fetch,
 ) {
   let res;
   try {
     res = await fetchFn(
       `${url}/rest/v1/members?user_id=eq.${encodeURIComponent(userId)}` +
-        "&order=created_at,id&limit=2&select=id,hive_id,hive:hives!hive_id(name)",
+        `&order=created_at,id&limit=${hive === undefined ? 2 : 50}&select=id,hive_id,hive:hives!hive_id(name)`,
       {
         headers: { apikey: anonKey, Authorization: `Bearer ${jwt}` },
         redirect: "error",
@@ -416,11 +416,23 @@ export async function ownMembership(
     }
     throw new Error(`Could not read your membership: ${res.status} ${detail}`);
   }
-  const rows = JSON.parse(text);
-  if (rows.length > 1)
-    throw new Error(
-      "You are in more than one hive; the importer cannot choose",
+  let rows = JSON.parse(text);
+  const names = rows.map((r) => r.hive?.name ?? "(unnamed)").join(", ");
+  if (hive === undefined) {
+    if (rows.length > 1)
+      throw new Error(
+        `You are in more than one hive; the importer cannot choose — pass --hive "<name>"; yours: ${names}`,
+      );
+  } else {
+    const want = hive.trim().toLowerCase();
+    rows = rows.filter(
+      (r) => (r.hive?.name ?? "").trim().toLowerCase() === want,
     );
+    if (rows.length > 1)
+      throw new Error(`More than one of your hives is named "${hive}"`);
+    if (rows.length === 0)
+      throw new Error(`You are not in a hive named "${hive}"; yours: ${names}`);
+  }
   const [row] = rows;
   if (!row) throw new Error("You are not in a hive");
   return {
@@ -489,8 +501,10 @@ async function main(argv) {
   const include = [];
   const exclude = [];
   let dryRun = false;
+  let hive;
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--include") include.push(argv[++i]);
+    if (argv[i] === "--hive") hive = argv[++i];
+    else if (argv[i] === "--include") include.push(argv[++i]);
     else if (argv[i] === "--exclude") exclude.push(argv[++i]);
     else if (argv[i] === "--dry-run") dryRun = true;
     else positional.push(argv[i]);
@@ -498,10 +512,16 @@ async function main(argv) {
   const [folder, workspace] = positional;
   const env = (n) => process.env[n];
   const missing = ["SUPABASE_URL", "SUPABASE_ANON_KEY"].filter((n) => !env(n));
-  if (!folder || !workspace || positional.length > 2 || missing.length) {
+  if (
+    !folder ||
+    !workspace ||
+    positional.length > 2 ||
+    missing.length ||
+    (argv.includes("--hive") && !hive)
+  ) {
     console.error(
       "Usage: node --env-file=.env scripts/import-vault.mjs <folder> <workspace> " +
-        "[--include <path>]... [--exclude <path>]... [--dry-run]\n" +
+        "[--include <path>]... [--exclude <path>]... [--dry-run] [--hive <name>]\n" +
         "Asks for your hive email and password, or reads HIVE_PERSON_EMAIL and " +
         "HIVE_PERSON_PASSWORD when both are set." +
         (missing.length
@@ -532,7 +552,11 @@ async function main(argv) {
     prompts.close?.();
     delete process.env.HIVE_PERSON_PASSWORD;
   }
-  const { hiveName, ...mine } = await ownMembership({ ...site, ...session });
+  const { hiveName, ...mine } = await ownMembership({
+    ...site,
+    ...session,
+    hive,
+  });
   // Said before anything is written, and on a dry run too.
   console.error(`Importing into hive "${hiveName}" as ${email}`);
 

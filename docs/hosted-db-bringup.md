@@ -269,7 +269,9 @@ publishable key. Put them in `web/.env.local` (copy `web/.env.example`) and run 
 The files a vault's notes mention go into the gallery with
 `pnpm import:files "<vault folder>" Main --dry-run` (report only), then without `--dry-run`.
 It signs in as you (email and password, or `HIVE_PERSON_EMAIL` / `HIVE_PERSON_PASSWORD`),
-uploads by resumable upload, and can be stopped and run again. Files up to 2 GB: the bucket
+uploads by resumable upload, and can be stopped and run again. If you are in more than one
+hive, add `--hive "<name>"` to say which one the files go into (the same flag works on
+`pnpm import:vault`). Files up to 2 GB: the bucket
 allows that since `files_bucket_2gb`, and the project-wide limit in the dashboard
 (Storage → Settings → Upload file size limit) must be at least 2 GB too.
 
