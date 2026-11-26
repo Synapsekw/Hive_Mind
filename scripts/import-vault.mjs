@@ -373,7 +373,14 @@ export async function personSession(
   const userId = data?.user?.id;
   if (typeof jwt !== "string" || !jwt || typeof userId !== "string" || !userId)
     throw new Error("Sign-in failed: the answer held no session");
-  return { jwt, userId };
+  return {
+    jwt,
+    userId,
+    ...(typeof data.refresh_token === "string" && data.refresh_token
+      ? { refreshToken: data.refresh_token }
+      : {}),
+    ...(Number.isFinite(data.expires_in) ? { expiresIn: data.expires_in } : {}),
+  };
 }
 
 // The person's own membership, read with their session: the member row and

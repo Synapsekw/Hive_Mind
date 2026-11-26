@@ -519,3 +519,19 @@ test("with no terminal and no credentials in the environment it refuses", async 
     },
   );
 });
+
+test("personSession also returns the refresh token and lifetime when given", async () => {
+  const { fetchFn } = recording(200, {
+    access_token: "session-jwt",
+    refresh_token: "refresh-1",
+    expires_in: 3600,
+    user: { id: "user-1" },
+  });
+  const session = await personSession({ ...site, ...who }, fetchFn);
+  assert.deepEqual(session, {
+    jwt: "session-jwt",
+    userId: "user-1",
+    refreshToken: "refresh-1",
+    expiresIn: 3600,
+  });
+});
