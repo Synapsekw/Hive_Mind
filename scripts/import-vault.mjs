@@ -453,7 +453,7 @@ export async function personCredentials({ env, isTTY, ask, askHidden }) {
 // The two prompts on the real terminal. Questions go to stderr so the report
 // on stdout stays clean. While the password is typed, nothing readline writes
 // reaches the screen.
-function terminalPrompts() {
+export function terminalPrompts() {
   let hidden = false;
   const output = new Writable({
     write(chunk, encoding, done) {

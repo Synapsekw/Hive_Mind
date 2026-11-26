@@ -264,6 +264,15 @@ publishable key. Put them in `web/.env.local` (copy `web/.env.example`) and run 
   them the invitation is still saved, and Settings answers "Invitation saved, but the email
   could not be sent. Use Send again."
 
+## Import a vault's files
+
+The files a vault's notes mention go into the gallery with
+`pnpm import:files "<vault folder>" Main --dry-run` (report only), then without `--dry-run`.
+It signs in as you (email and password, or `HIVE_PERSON_EMAIL` / `HIVE_PERSON_PASSWORD`),
+uploads by resumable upload, and can be stopped and run again. Files up to 2 GB: the bucket
+allows that since `files_bucket_2gb`, and the project-wide limit in the dashboard
+(Storage → Settings → Upload file size limit) must be at least 2 GB too.
+
 ## Hosting and the connector
 
 This puts the web app on the internet and lets a colleague connect Claude or ChatGPT by pasting
