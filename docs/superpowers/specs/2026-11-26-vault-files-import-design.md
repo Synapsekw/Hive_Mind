@@ -58,11 +58,22 @@ A note mentions a file when its body (frontmatter excluded) contains one of:
    ignored.
 3. A vault path written out, in backticks or plain text: `` `outputs/decks/Aldar/x.pptx` ``. A
    path counts when it names an existing file exactly (vault-relative, case-sensitive first,
-   then case-insensitive).
+   then case-insensitive). A path may start after a space, a quote (straight or curly), a
+   colon, a comma, a semicolon, `=` or any bracket.
+4. An absolute link into the vault: `[label](computer:///Users/…/<vault>/outputs/x.pdf)` or a
+   `file://` link. Percent escapes are decoded; when the path lies inside the vault folder it is
+   read as that vault-relative path (a full-path mention). Links outside the vault are ignored.
+5. A bare file name in backticks: `` `Aldar PSF V3.xlsx` `` (no `/`), resolved by the bare-name
+   rules below. Bare names in plain text outside backticks do not count.
+
+A wiki or markdown link counts as a file mention only when its extension is one some file in
+the vault has; `[[Squad strategy v2.0]]` is a link to a note, not a missing file.
 
 Resolution of a target to one file:
 
-- A target containing `/` is tried as vault-relative, then relative to the note's folder.
+- A target containing `/` is tried as vault-relative, then relative to the note's folder; if
+  neither names a file it is **missing** (no fuzzy matching on folders). An exact-case match is
+  preferred over a case-insensitive one; two files differing only in case are both kept.
 - A bare file name resolves when exactly one file in the vault has that name (case-insensitive).
   When several do, Obsidian's rule applies: the candidate in the note's own folder, else the one
   with the shortest path. If two candidates still tie, the mention is **ambiguous** and goes on
@@ -78,7 +89,7 @@ Files are walked with the same rules as notes: dot-folders and dot-files are ski
 For each file, the mentioning notes are sorted by the hive note's written date (`created_at`,
 which carries the real date since `20261124153504_note_dates.sql`), then by path:
 
-- **Home note:** the first note whose mention named the file by a full vault path (rule 1–3 with
+- **Home note:** the first note whose mention named the file by a full vault path (rules 1–4 with
   a `/`); if none did, the first mentioning note. It becomes `files.note_id`.
 - **References:** every other mentioning note, one `file_references` row each.
 
