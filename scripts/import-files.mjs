@@ -12,6 +12,7 @@
 // never deletes one, and never sets sharing: everything arrives private.
 // It signs in as a person, like scripts/import-vault.mjs. Spec:
 // docs/superpowers/specs/2026-11-26-vault-files-import-design.md
+import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -101,12 +102,27 @@ export async function importFiles({
       report.refsAdded.push({ path: a.path, count: a.refIds.length });
       return;
     }
+    const local = join(folder, a.path);
+    const stamp = () => {
+      const st = statSync(local);
+      return `${st.size}:${st.mtimeMs}`;
+    };
+    // Delete an object only when no files row points at it.
+    const removeIfNoRow = async () => {
+      if (await store.findFileByKey(a.key)) return;
+      await store.removeObject(a.key);
+    };
+    const before = stamp();
     await store.upload({
       key: a.key,
-      localPath: join(folder, a.path),
+      localPath: local,
       size: a.size,
       mime: a.mime,
     });
+    if (stamp() !== before) {
+      await removeIfNoRow().catch(() => {});
+      throw new Error("changed during upload");
+    }
     let id;
     try {
       id = await store.insertFile({
@@ -118,10 +134,27 @@ export async function importFiles({
         homeId: a.homeId,
       });
     } catch (e) {
-      await store.removeObject(a.key).catch(() => {});
-      throw e;
+      // The row may have been committed with only the response lost: then the
+      // object belongs to it. When we cannot tell, keep the object.
+      let row;
+      try {
+        row = await store.findFileByKey(a.key);
+      } catch {
+        throw e;
+      }
+      if (!row) {
+        await store.removeObject(a.key).catch(() => {});
+        throw e;
+      }
+      id = row.id;
     }
-    await store.insertReferences(id, a.refIds);
+    try {
+      await store.insertReferences(id, a.refIds);
+    } catch (e) {
+      throw new Error(
+        `uploaded; references not added (re-run to add them): ${message(e)}`,
+      );
+    }
     report.uploaded.push({ path: a.path, size: a.size });
     report.bytes += a.size;
   };
@@ -147,7 +180,10 @@ export async function importFiles({
 
 // ------------------------------------------------------------------ CLI
 
-function parseArgs(argv) {
+const USAGE =
+  "usage: import-files.mjs <folder> <workspace> [--include p]... [--exclude p]... [--dry-run] [--json] [--concurrency n]";
+
+export function parseArgs(argv) {
   const opts = {
     include: [],
     exclude: [],
@@ -158,17 +194,20 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--include") opts.include.push(argv[++i]);
-    else if (a === "--exclude") opts.exclude.push(argv[++i]);
+    const value = () => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--")) throw new Error(USAGE);
+      return v;
+    };
+    if (a === "--include") opts.include.push(value());
+    else if (a === "--exclude") opts.exclude.push(value());
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--json") opts.json = true;
-    else if (a === "--concurrency") opts.concurrency = Number(argv[++i]);
+    else if (a === "--concurrency") opts.concurrency = Number(value());
     else opts.rest.push(a);
   }
   if (opts.rest.length !== 2 || !(opts.concurrency >= 1))
-    throw new Error(
-      "usage: import-files.mjs <folder> <workspace> [--include p]... [--exclude p]... [--dry-run] [--json] [--concurrency n]",
-    );
+    throw new Error(USAGE);
   return opts;
 }
 
@@ -200,6 +239,7 @@ async function main(argv) {
     delete process.env.HIVE_PERSON_PASSWORD;
   }
   const signed = await personSession({ ...site, ...creds });
+  creds.password = undefined; // signed in; the password is no longer needed
   const { hiveName, memberId, hiveId } = await ownMembership({
     ...site,
     ...signed,

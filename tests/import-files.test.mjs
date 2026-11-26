@@ -1,10 +1,10 @@
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setupHive } from "./helpers/hive.mjs";
-import { importFiles } from "../scripts/import-files.mjs";
+import { importFiles, parseArgs } from "../scripts/import-files.mjs";
 
 const h = await setupHive();
 const dani = () => h.person("dani");
@@ -59,6 +59,14 @@ const pgStore = {
       [key],
     );
   },
+  async findFileByKey(key) {
+    const [r] = await h.as(
+      dani(),
+      `select id, note_id from public.files where storage_path = $1`,
+      [key],
+    );
+    return r ?? null;
+  },
   removeObject: (key) =>
     h.as(
       dani(),
@@ -95,7 +103,7 @@ const run = (extra = {}) =>
   });
 
 let older, newer;
-test("setup", async () => {
+before(async () => {
   put("out/deck.pptx", "pptx-bytes");
   put("out/fail-upload.pdf", "x");
   put("unmentioned.pdf", "x");
@@ -183,4 +191,99 @@ test("a row insert that fails removes the uploaded object again", async () => {
     `select name from storage.objects where name like '%other.pdf'`,
   );
   assert.equal(objs.length, 0);
+});
+
+const inFolder = (dir) => ({ include: [dir] });
+
+test("a row insert that throws after the row was written keeps the object and adds the references", async () => {
+  put("t1/a.pdf", "aaaa");
+  const home = await note("t1/home.md", "![[a.pdf]] `t1/a.pdf`", "2025-03-01");
+  const other = await note("t1/other.md", "![[a.pdf]]", "2025-03-02");
+  const lost = {
+    ...pgStore,
+    async insertFile(args) {
+      await pgStore.insertFile(args);
+      throw new Error("response lost");
+    },
+  };
+  const r = await run({ store: lost, ...inFolder("t1") });
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(
+    r.uploaded.map((u) => u.path),
+    ["t1/a.pdf"],
+  );
+  const objs = await h.as(
+    dani(),
+    `select name from storage.objects where name like '%t1/a.pdf'`,
+  );
+  assert.equal(objs.length, 1);
+  const [f] = await h.as(
+    dani(),
+    `select id, note_id from public.files where name = 'a.pdf'`,
+  );
+  assert.equal(f.note_id, home);
+  const refs = await h.as(
+    dani(),
+    `select note_id from public.file_references where file_id = $1`,
+    [f.id],
+  );
+  assert.deepEqual(
+    refs.map((x) => x.note_id),
+    [other],
+  );
+});
+
+test("a file that changes during the upload is removed and reported", async () => {
+  put("t2/b.pdf", "bbbb");
+  await note("t2/n.md", "![[b.pdf]]", "2025-03-03");
+  const racing = {
+    ...pgStore,
+    async upload(args) {
+      await pgStore.upload(args);
+      appendFileSync(join(folder, "t2/b.pdf"), "more");
+    },
+  };
+  const r = await run({ store: racing, ...inFolder("t2") });
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0].error, /changed during upload/);
+  const objs = await h.as(
+    dani(),
+    `select name from storage.objects where name like '%t2/b.pdf'`,
+  );
+  assert.equal(objs.length, 0);
+  const rows = await h.as(
+    dani(),
+    `select id from public.files where name = 'b.pdf'`,
+  );
+  assert.equal(rows.length, 0);
+});
+
+test("references that fail after a good upload are reported as failed with a re-run hint", async () => {
+  put("t3/c.pdf", "cccc");
+  await note("t3/h.md", "![[c.pdf]] `t3/c.pdf`", "2025-03-04");
+  await note("t3/o.md", "![[c.pdf]]", "2025-03-05");
+  const broken = {
+    ...pgStore,
+    insertReferences: async () => {
+      throw new Error("boom");
+    },
+  };
+  const r = await run({ store: broken, ...inFolder("t3") });
+  assert.deepEqual(r.failed, [
+    {
+      path: "t3/c.pdf",
+      error: "uploaded; references not added (re-run to add them): boom",
+    },
+  ]);
+  const again = await run({ ...inFolder("t3") });
+  assert.deepEqual(again.refsAdded, [{ path: "t3/c.pdf", count: 1 }]);
+});
+
+test("parseArgs: a flag without a value is a usage error", () => {
+  for (const f of ["--include", "--exclude", "--concurrency"])
+    assert.throws(() => parseArgs(["a", "b", f]), /usage/);
+  assert.throws(() => parseArgs(["a", "b", "--include", "--dry-run"]), /usage/);
+  const ok = parseArgs(["a", "b", "--include", "x", "--concurrency", "2"]);
+  assert.deepEqual(ok.include, ["x"]);
+  assert.equal(ok.concurrency, 2);
 });
