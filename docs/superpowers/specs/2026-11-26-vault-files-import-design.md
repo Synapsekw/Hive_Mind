@@ -93,8 +93,8 @@ whose only mentions are such notes is reported as **no note in the hive** and no
   ASCII form: Unicode NFKD, accents dropped, other characters replaced by `_`, plus a short hash
   of the original segment so two different names never collide. The rule is a pure function, so
   a re-run computes the same key.
-- `files.name` keeps the real file name; `files.mime` from the extension table already used by
-  the MCP server (`application/octet-stream` otherwise); `files.size_bytes` from disk.
+- `files.name` keeps the real file name; `files.mime` from an extension table (the MCP
+  server's, plus video, audio, webp and gif; none when unknown); `files.size_bytes` from disk.
 
 ## The run
 
@@ -122,8 +122,9 @@ Also as `pnpm import:files`. Steps:
 
 An upload that fails leaves no `files` row; the next run retries it. An object uploaded whose row
 insert fails is removed again (the person may delete their own objects) and reported as failed.
-Interrupted runs are safe to repeat: an object already in Storage without a row is uploaded
-again with `x-upsert` (TUS upsert) since the key is the person's own.
+Interrupted runs are safe to repeat: an object already in Storage without a row is removed and
+uploaded again (the bucket has no update policy, so nothing is ever overwritten in place). A
+run longer than the one-hour session refreshes it with the refresh token.
 
 ## Database change
 
