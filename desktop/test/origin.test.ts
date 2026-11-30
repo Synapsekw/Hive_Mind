@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   allowedSender,
+  checkRelease,
   checkSiteOrigin,
   permissionAllowed,
   sameOrigin,
@@ -87,4 +88,34 @@ test("only the site's main frame may write to the clipboard; nothing else is gra
     "openExternal",
   ])
     assert.equal(permissionAllowed(p, main, SITE), false);
+});
+
+test("checkRelease refuses a local site, http and the placeholder key", () => {
+  const ok = {
+    site: SITE,
+    supabaseUrl: "https://p.supabase.co",
+    key: "sb_publishable_x",
+  };
+  assert.doesNotThrow(() => checkRelease(ok));
+  assert.throws(
+    () => checkRelease({ ...ok, site: "http://localhost:3000" }),
+    /hosted https/,
+  );
+  assert.throws(
+    () => checkRelease({ ...ok, site: "http://example.com" }),
+    /hosted https/,
+  );
+  assert.throws(
+    () => checkRelease({ ...ok, site: "https://127.0.0.1" }),
+    /hosted https/,
+  );
+  assert.throws(() => checkRelease({ ...ok, site: "" }), /full https/);
+  assert.throws(
+    () => checkRelease({ ...ok, key: "sb_publishable_build_only" }),
+    /real HIVE_PUBLISHABLE_KEY/,
+  );
+  assert.throws(
+    () => checkRelease({ ...ok, supabaseUrl: "http://x.co" }),
+    /https/,
+  );
 });

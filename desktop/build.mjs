@@ -2,13 +2,19 @@
 // key are fixed here from the environment; nothing secret is read.
 import { build } from "esbuild";
 import { copyFileSync, mkdirSync } from "node:fs";
-import { checkSiteOrigin } from "./src/origin.ts";
+import { checkRelease, checkSiteOrigin } from "./src/origin.ts";
 
 const need = (k) => {
   const v = process.env[k];
   if (!v) throw new Error(`${k} is not set`);
   return v;
 };
+if (process.argv.includes("--release"))
+  checkRelease({
+    site: need("HIVE_SITE_URL"),
+    supabaseUrl: need("HIVE_SUPABASE_URL"),
+    key: need("HIVE_PUBLISHABLE_KEY"),
+  });
 const define = {
   __HIVE_SITE_ORIGIN__: JSON.stringify(checkSiteOrigin(need("HIVE_SITE_URL"))),
   __HIVE_SUPABASE_URL__: JSON.stringify(need("HIVE_SUPABASE_URL")),

@@ -31,3 +31,36 @@ export function checkSiteOrigin(raw: string): string {
   if (u.protocol !== "https:" && !local) throw new Error("site must be https");
   return u.origin;
 }
+
+export const PLACEHOLDER_KEY = "sb_publishable_build_only";
+
+/** A release must carry the real hosted site and key; throws a plain sentence otherwise. */
+export function checkRelease(v: {
+  site: string;
+  supabaseUrl: string;
+  key: string;
+}): void {
+  let site: URL;
+  try {
+    site = new URL(v.site);
+  } catch {
+    throw new Error("a release needs HIVE_SITE_URL to be a full https address");
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(
+    site.hostname,
+  );
+  if (site.protocol !== "https:" || local)
+    throw new Error(
+      "a release needs HIVE_SITE_URL to be the hosted https site",
+    );
+  if (v.key === PLACEHOLDER_KEY)
+    throw new Error("a release needs the real HIVE_PUBLISHABLE_KEY");
+  let db: URL;
+  try {
+    db = new URL(v.supabaseUrl);
+  } catch {
+    throw new Error("a release needs HIVE_SUPABASE_URL to be a full address");
+  }
+  if (db.protocol !== "https:")
+    throw new Error("a release needs HIVE_SUPABASE_URL to be https");
+}
