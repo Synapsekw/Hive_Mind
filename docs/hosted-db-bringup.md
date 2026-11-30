@@ -71,6 +71,11 @@ deleted is in [Hive deletion](#hive-deletion).
   They add agent sessions and session notes, `files.kind`, file references, `file_set_home` and
   personal gallery folders. `scripts/setup-session-sweep.sh` has been run: job
   `close-idle-sessions` every 15 minutes (pg_cron was already on).
+- Vault sync's migration `20261126092902_vault_sync` is applied (2026-11-27) with
+  `supabase db query --linked -f <file>` in one transaction, with its version recorded in the same
+  file: `db push` refused because `20261126090032_files_bucket_2gb` (from the unmerged
+  `vault-files-import` worktree) was already applied. The Edge Function `sync-session` is deployed
+  with JWT verification off, and `purge-hives` was redeployed with the orphan pass.
 - The Edge Function `mcp` (the remote connector) is deployed, with JWT verification off. It uses
   the same two secrets as `agent-session` and needs no other. The deployed `agent-session` is
   still the build from before its signing code moved to `_shared/`; behaviour is the same.
