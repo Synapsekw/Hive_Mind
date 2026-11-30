@@ -31,11 +31,11 @@ import {
 import { connect } from "./connect.ts";
 import { tildePath } from "./display.ts";
 import { keyStore } from "./keystore.ts";
-import { allowedSender, sameOrigin } from "./origin.ts";
-import { realRun, syncOnce } from "./runner.ts";
+import { allowedSender, permissionAllowed, sameOrigin } from "./origin.ts";
+import { realRunUntil, syncOnce } from "./runner.ts";
 import { createScheduler } from "./scheduler.ts";
 import { PUBLISHABLE_KEY, SITE_ORIGIN, SUPABASE_URL } from "./site.ts";
-import { stateOf } from "./status.ts";
+import { afterRun, stateOf, statusOf, type SetUp } from "./status.ts";
 import { makeTray } from "./tray.ts";
 
 const primary = app.requestSingleInstanceLock();
@@ -80,51 +80,58 @@ function setStatus(next: Partial<DesktopStatus>) {
   tray?.update(status);
 }
 
-function isSetUp(): boolean {
-  return config.loadConfig() !== null && keys.read() !== null;
-}
-
-/** What the files on this Mac say about the setup, merged over the in-memory state. */
-function setUpStatus(): Partial<DesktopStatus> {
+/** What the files on this Mac say about the setup; null without a config or a key. */
+function setUp(): SetUp {
   const c = config.loadConfig();
-  const st = config.loadState();
-  if (!c || !keys.read()) return { ...IDLE };
+  if (!c || !keys.read()) return null;
   return {
     folder: tildePath(c.folder, homedir()),
     workspaceId: readWorkspace(),
-    lastAt: st.last?.at ?? null,
-    held: st.last?.refused ?? 0,
-    state:
-      status.state === "idle"
-        ? st.last
-          ? st.last.refused > 0
-            ? "needs-you"
-            : "synced"
-          : "syncing"
-        : status.state,
+    last: config.loadState().last,
   };
 }
+const isSetUp = () => setUp() !== null;
+/** Show the in-memory state merged with the setup's facts (idle when not set up). */
+const refresh = (next: Partial<DesktopStatus> = {}) =>
+  setStatus(statusOf({ ...status, ...next }, setUp()));
+
+// Bumped by Stop and by a new setup: a run that started before it is cut off at the network
+// and its result is never shown.
+let generation = 0;
 
 const scheduler = createScheduler({
   everyMs: 900_000,
   run: async (confirm) => {
+    const startedGen = generation;
+    const current = () => generation === startedGen;
     if (!isSetUp()) return setStatus({ ...IDLE });
     const before = status.state;
     setStatus({ state: "syncing", progress: null });
+    let state: DesktopStatus["state"];
     try {
       const out = await syncOnce(
-        { config, keys, run: realRun, log },
+        { config, keys, run: realRunUntil(() => !current()), log },
         confirm,
-        (done, total) => setStatus({ progress: { done, total } }),
+        (done, total) => {
+          if (current()) setStatus({ progress: { done, total } });
+        },
       );
-      setStatus({
-        ...setUpStatus(),
-        state: stateOf(out, before),
-        progress: null,
-      });
+      state = stateOf(out, before);
     } catch {
       log("sync stopped");
-      setStatus({ state: "error", progress: null });
+      state = "error";
+    }
+    switch (afterRun({ startedGen, gen: generation, setUp: isSetUp() })) {
+      case "show":
+        return refresh({ state, progress: null });
+      case "refresh":
+        return refresh({ state: "idle", progress: null });
+      case "clear":
+        // The run wrote its state file after Stop cleared the setup; remove it again.
+        config.clearConfig();
+        return setStatus({ ...IDLE });
+      case "idle":
+        return setStatus({ ...IDLE });
     }
   },
 });
@@ -194,7 +201,8 @@ ipcMain.handle(
     });
     if (r === "ok") {
       picked = null;
-      setStatus(setUpStatus());
+      generation++; // a run for the old setup is cut off and not shown
+      refresh({ state: "idle", progress: null });
       scheduler.start();
       void scheduler.trigger();
     }
@@ -203,7 +211,7 @@ ipcMain.handle(
 );
 ipcMain.handle(
   CHANNELS.status,
-  guard(() => ({ ...status, ...setUpStatus(), state: status.state })),
+  guard(() => statusOf(status, setUp())),
 );
 ipcMain.handle(
   CHANNELS.syncNow,
@@ -220,6 +228,7 @@ ipcMain.handle(
 ipcMain.handle(
   CHANNELS.stop,
   guard(() => {
+    generation++; // a run in flight stops sending and its result is dropped
     scheduler.stop();
     keys.remove();
     config.clearConfig();
@@ -229,11 +238,17 @@ ipcMain.handle(
   }),
 );
 
-function openWindow(path = "/") {
+/**
+ * Shows the window, making it on first use. Only a given path navigates (the menu bar's Open while
+ * deletions are held); a Dock click or a second launch just brings back the page as it was.
+ */
+function openWindow(path?: string) {
   if (!app.isReady()) return;
   if (win && !win.isDestroyed()) {
-    void win.loadURL(`${SITE_ORIGIN}${path}`);
+    if (path !== undefined) void win.loadURL(`${SITE_ORIGIN}${path}`);
+    if (win.isMinimized()) win.restore();
     win.show();
+    win.focus();
     return;
   }
   win = new BrowserWindow({
@@ -267,8 +282,30 @@ function openWindow(path = "/") {
     if (!sameOrigin(url, SITE_ORIGIN)) e.preventDefault();
   });
   wc.on("will-attach-webview", (e) => e.preventDefault());
-  wc.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-  wc.session.setPermissionCheckHandler(() => false);
+  // Every permission is refused except the site's Copy buttons, from its main frame.
+  wc.session.setPermissionRequestHandler((from, perm, cb, details) =>
+    cb(
+      from === win?.webContents &&
+        permissionAllowed(
+          perm,
+          { url: details.requestingUrl, isMain: details.isMainFrame },
+          SITE_ORIGIN,
+        ),
+    ),
+  );
+  wc.session.setPermissionCheckHandler(
+    (from, perm, requestingOrigin, details) =>
+      from !== null &&
+      from === win?.webContents &&
+      permissionAllowed(
+        perm,
+        {
+          url: details.requestingUrl ?? requestingOrigin,
+          isMain: details.isMainFrame,
+        },
+        SITE_ORIGIN,
+      ),
+  );
   win.on("close", (e) => {
     if (!quitting) {
       e.preventDefault();
@@ -276,7 +313,7 @@ function openWindow(path = "/") {
     }
   });
   win.once("ready-to-show", () => win?.show());
-  void win.loadURL(`${SITE_ORIGIN}${path}`);
+  void win.loadURL(`${SITE_ORIGIN}${path ?? "/"}`);
 }
 
 app.on("before-quit", () => {
@@ -295,7 +332,7 @@ void app.whenReady().then(() => {
     onOpen: (p) => openWindow(p),
     onQuit: () => app.quit(),
   });
-  status = { ...IDLE, ...setUpStatus() };
+  status = statusOf(IDLE, setUp());
   tray.update(status);
   if (!atLogin) openWindow();
   if (isSetUp()) scheduler.start();

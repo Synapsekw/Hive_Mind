@@ -21,20 +21,30 @@ export type RunnerDeps = {
   log: (line: string) => void;
 };
 
-export const realRun: RunnerDeps["run"] = ({
-  config,
-  key,
-  confirmDeletes,
-  cachePath,
-  progress,
-}) =>
-  runOnce({
-    root: config.folder,
-    cachePath,
-    store: restStore(config, syncSession({ ...config, key })),
-    confirmDeletes,
-    progress,
-  });
+/** A fetch that refuses once `stopped()` is true, so nothing more leaves after Stop. */
+export function stoppable(
+  stopped: () => boolean,
+  fetchFn: typeof fetch = fetch,
+): typeof fetch {
+  return (input, init) =>
+    stopped() ? Promise.reject(new Error("stopped")) : fetchFn(input, init);
+}
+
+/** The engine's run, cut off at the network once `stopped()` is true. */
+export const realRunUntil =
+  (stopped: () => boolean): RunnerDeps["run"] =>
+  ({ config, key, confirmDeletes, cachePath, progress }) => {
+    const f = stoppable(stopped);
+    return runOnce({
+      root: config.folder,
+      cachePath,
+      store: restStore(config, syncSession({ ...config, key }, f), f),
+      confirmDeletes,
+      progress,
+    });
+  };
+
+export const realRun: RunnerDeps["run"] = realRunUntil(() => false);
 
 export async function syncOnce(
   d: RunnerDeps,

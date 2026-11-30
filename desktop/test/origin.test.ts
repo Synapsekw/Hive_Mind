@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allowedSender, checkSiteOrigin, sameOrigin } from "../src/origin.ts";
+import {
+  allowedSender,
+  checkSiteOrigin,
+  permissionAllowed,
+  sameOrigin,
+} from "../src/origin.ts";
 
 const SITE = "https://hive-mind-synapse.netlify.app";
 
@@ -46,4 +51,40 @@ test("the site origin must be https, or http on localhost", () => {
   );
   assert.throws(() => checkSiteOrigin("http://example.com"));
   assert.throws(() => checkSiteOrigin(""));
+});
+
+test("only the site's main frame may write to the clipboard; nothing else is granted", () => {
+  const main = { url: `${SITE}/vault`, isMain: true };
+  assert.equal(
+    permissionAllowed("clipboard-sanitized-write", main, SITE),
+    true,
+  );
+  assert.equal(
+    permissionAllowed(
+      "clipboard-sanitized-write",
+      { url: "https://evil.com/", isMain: true },
+      SITE,
+    ),
+    false,
+  );
+  assert.equal(
+    permissionAllowed(
+      "clipboard-sanitized-write",
+      { url: `${SITE}/vault`, isMain: false },
+      SITE,
+    ),
+    false,
+  );
+  assert.equal(
+    permissionAllowed("clipboard-sanitized-write", null, SITE),
+    false,
+  );
+  for (const p of [
+    "clipboard-read",
+    "media",
+    "notifications",
+    "geolocation",
+    "openExternal",
+  ])
+    assert.equal(permissionAllowed(p, main, SITE), false);
 });

@@ -14,6 +14,17 @@ export function allowedSender(
   return frame !== null && frame.isMain && sameOrigin(frame.url, origin);
 }
 
+/** The one browser permission the window grants: the site's Copy buttons, from its main frame. */
+export function permissionAllowed(
+  permission: string,
+  frame: { url: string; isMain: boolean } | null,
+  origin: string,
+): boolean {
+  return (
+    permission === "clipboard-sanitized-write" && allowedSender(frame, origin)
+  );
+}
+
 export function checkSiteOrigin(raw: string): string {
   const u = new URL(raw); // throws on ""
   const local = u.protocol === "http:" && u.hostname === "localhost";

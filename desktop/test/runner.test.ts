@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { configAt } from "../../sync/src/config.ts";
 import type { Report } from "../../sync/src/run.ts";
 import { Unreachable } from "../../sync/src/store.ts";
-import { syncOnce, type RunnerDeps } from "../src/runner.ts";
+import { stoppable, syncOnce, type RunnerDeps } from "../src/runner.ts";
 
 const KEY = `hsync_${"b2".repeat(32)}`;
 const okReport: Report = {
@@ -94,4 +94,17 @@ test("a second run while one holds the lock is skipped", async () => {
   assert.deepEqual(await syncOnce(d, false, () => {}), { kind: "skipped" });
   release();
   assert.equal((await first).kind, "ok");
+});
+
+test("after Stop, no request leaves: the run's fetch refuses", async () => {
+  let stopped = false;
+  const sent: string[] = [];
+  const f = stoppable(() => stopped, (async (u: string | URL | Request) => {
+    sent.push(String(u));
+    return new Response("{}");
+  }) as typeof fetch);
+  await f("https://p.supabase.co/a");
+  stopped = true;
+  await assert.rejects(() => f("https://p.supabase.co/b"));
+  assert.deepEqual(sent, ["https://p.supabase.co/a"]);
 });

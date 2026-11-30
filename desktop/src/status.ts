@@ -4,7 +4,52 @@ import {
   KeyRefused,
   Unreachable,
 } from "../../sync/src/store.ts";
-import type { DesktopState } from "../../web/src/settings/desktop.ts";
+import type { State } from "../../sync/src/config.ts";
+import {
+  IDLE,
+  type DesktopState,
+  type DesktopStatus,
+} from "../../web/src/settings/desktop.ts";
+
+/** What the files on this Mac say about its setup; null when there is no config or no key. */
+export type SetUp = {
+  folder: string; // display form, "~/…"
+  workspaceId: string | null;
+  last: State["last"];
+} | null;
+
+/** What the page and the menu bar are shown: idle whenever the Mac is not set up. */
+export function statusOf(mem: DesktopStatus, s: SetUp): DesktopStatus {
+  if (!s) return { ...IDLE };
+  return {
+    ...mem,
+    folder: s.folder,
+    workspaceId: s.workspaceId,
+    lastAt: s.last?.at ?? null,
+    held: s.last?.refused ?? 0,
+    state:
+      mem.state !== "idle"
+        ? mem.state
+        : !s.last
+          ? "syncing"
+          : s.last.refused > 0
+            ? "needs-you"
+            : "synced",
+  };
+}
+
+/**
+ * What to do with a run that just finished. Stop (or a new setup) bumps the generation, so a run
+ * that started before it is never shown; after a Stop, what it wrote is removed again.
+ */
+export function afterRun(o: {
+  startedGen: number;
+  gen: number;
+  setUp: boolean;
+}): "show" | "refresh" | "clear" | "idle" {
+  if (o.gen !== o.startedGen) return o.setUp ? "refresh" : "clear";
+  return o.setUp ? "show" : "idle";
+}
 
 export type Outcome =
   | { kind: "not-set-up" }
