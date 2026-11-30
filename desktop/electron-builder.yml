@@ -1,0 +1,28 @@
+appId: ai.synapse.hive-mind
+productName: Hive Mind
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - package.json
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [universal]
+    - target: zip
+      arch: [universal]
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  notarize: true
+  icon: build/icon.icns
+dmg:
+  title: Hive Mind
+publish:
+  provider: github
+  owner: Synapsekw
+  repo: Hive_Mind
+  releaseType: release

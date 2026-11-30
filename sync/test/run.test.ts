@@ -505,3 +505,24 @@ test("a title is cut by characters, never inside one", async () => {
   assert.equal(Array.from(got).length, 1000);
   assert.equal(got, "a".repeat(999) + "\u{1F600}");
 });
+
+test("progress counts file uploads against the run's file total", async () => {
+  const v = vault();
+  v.write("a.png", "1");
+  v.write("b.png", "2");
+  v.write("c.pdf", "3");
+  v.write("n.md", "# n");
+  const calls: [number, number][] = [];
+  await runOnce({
+    root: v.root,
+    cachePath: v.cachePath,
+    store: new FakeStore(),
+    confirmDeletes: false,
+    progress: (done, total) => calls.push([done, total]),
+  });
+  assert.deepEqual(calls, [
+    [1, 3],
+    [2, 3],
+    [3, 3],
+  ]);
+});

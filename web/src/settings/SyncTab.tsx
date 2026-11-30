@@ -7,9 +7,13 @@
 // live one. Everything shown comes from `SettingsData`: opening the tab asks the server for
 // nothing.
 import { useEffect, useRef, useState } from "react";
+import { DesktopSync } from "./DesktopSync";
+import type { HiveDesktop } from "./desktop";
 import { RowMenu } from "./RowMenu";
 import { newestFinished } from "./runs";
 import {
+  DESKTOP_DOWNLOAD,
+  DESKTOP_DOWNLOAD_URL,
   FAILED,
   SYNC_INTRO,
   SYNC_KEEP,
@@ -51,6 +55,11 @@ export function SyncTab({
   failed,
   onMake,
   onRevoke,
+  desktop,
+  desktopBusy,
+  desktopMessage,
+  onDesktopStart,
+  onDesktopStop,
 }: {
   workspaces: Workspace[];
   /** Newest first. */
@@ -63,6 +72,15 @@ export function SyncTab({
   failed: ReadonlySet<string>;
   onMake: (workspaceId: string) => void;
   onRevoke: (key: SyncKey) => void;
+  /**
+   * The Mac app's bridge, once the page knows it is inside the app; null in a browser; undefined
+   * before the page has looked (then neither the block nor the download line is drawn).
+   */
+  desktop: HiveDesktop | null | undefined;
+  desktopBusy: boolean;
+  desktopMessage: string | null;
+  onDesktopStart: (workspaceId: string) => void;
+  onDesktopStop: () => void;
 }) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const askedAt = useRef(0);
@@ -122,6 +140,28 @@ export function SyncTab({
           <p className={s.note}>{SYNC_INTRO}</p>
         </div>
       </div>
+      {desktop === undefined ? null : desktop ? (
+        <DesktopSync
+          desktop={desktop}
+          workspaces={workspaces}
+          liveKeyFor={(id) => live.find((k) => k.workspaceId === id) ?? null}
+          busy={desktopBusy}
+          onStart={onDesktopStart}
+          onStop={onDesktopStop}
+          message={desktopMessage}
+        />
+      ) : (
+        <p className={`${s.note} ${s.desktopBlock}`}>
+          <a
+            href={DESKTOP_DOWNLOAD_URL}
+            className={s.secondary}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {DESKTOP_DOWNLOAD}
+          </a>
+        </p>
+      )}
       <ul
         ref={list}
         role="list"

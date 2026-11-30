@@ -2,3 +2,7 @@ packages:
   - mcp
   - web
   - sync
+  - desktop
+
+onlyBuiltDependencies:
+  - electron

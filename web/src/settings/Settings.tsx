@@ -24,11 +24,14 @@ import { AgentsTab } from "./AgentsTab";
 import { HiveTab } from "./HiveTab";
 import { PeopleTab } from "./PeopleTab";
 import { SyncTab } from "./SyncTab";
+import { getDesktop, keyToRevoke, type HiveDesktop } from "./desktop";
 import { TokenDialog } from "./TokenDialog";
 import { Topics } from "./Topics";
 import { WorkspacesTab } from "./WorkspacesTab";
 import { TAB_NAMES, tabCount, tabsFor, type Tab } from "./tabs";
 import {
+  startMessage,
+  stopMessage,
   FAILED,
   SYNC_MADE_SAID,
   SYNC_REVOKED_SAID,
@@ -131,6 +134,14 @@ export function Settings({
     new Set(),
   );
   const [said, setSaid] = useState("");
+  // The Mac app's bridge. Read after mount only, so the first render matches the server's:
+  // undefined until then (the Sync tab draws neither the block nor the download line), null in a
+  // browser.
+  const [desktop, setDesktop] = useState<HiveDesktop | null | undefined>(
+    undefined,
+  );
+  const [desktopMessage, setDesktopMessage] = useState<string | null>(null);
+  useEffect(() => setDesktop(getDesktop()), []);
   // The same as `busy`, readable at once by a second press that arrives before the render.
   const running = useRef(false);
   const panel = useRef<HTMLElement>(null);
@@ -312,6 +323,71 @@ export function Settings({
       return;
     }
     setFresh({ token: answer.token, name: "", variant: "sync", workspaceId });
+  }
+
+  /**
+   * Makes a key and hands it straight to the Mac app. It is never put in state or drawn. Making
+   * it replaces the workspace's key on the server, so a Mac that does not take it is no longer
+   * syncing, and the words say so. (The app itself tries a sign-in that could not reach the hive
+   * once more before answering "unreachable".)
+   */
+  async function startDesktop(workspaceId: string) {
+    if (!desktop || running.current) return;
+    running.current = true;
+    setBusy("desktop");
+    setDesktopMessage(null);
+    let token: string | null = null;
+    try {
+      const answer = await actions.createSyncKey(workspaceId);
+      if (
+        answer.ok === true &&
+        typeof answer.token === "string" &&
+        answer.token !== ""
+      )
+        token = answer.token;
+    } catch {
+      token = null;
+    }
+    let failure: string | null;
+    if (token === null) failure = startMessage("no-key");
+    else
+      failure = startMessage(
+        await desktop.saveKey(token, workspaceId).catch(() => "threw" as const),
+      );
+    running.current = false;
+    setBusy(null);
+    setDesktopMessage(failure);
+    router.refresh();
+  }
+
+  /**
+   * Stops the app's sync and revokes the key it used. A signed-out Mac's key was already replaced
+   * by a newer one (another machine's or the CLI's), which Stop leaves working.
+   */
+  async function stopDesktop() {
+    if (!desktop || running.current) return;
+    running.current = true;
+    setBusy("desktop");
+    setDesktopMessage(null);
+    let revoked: boolean | null | "skipped" = null;
+    try {
+      const key = keyToRevoke(await desktop.status(), syncKeys);
+      if (key === "skip") revoked = "skipped";
+      else if (key) {
+        revoked = await actions
+          .revokeSyncKey(key.id)
+          .then((a) => a.ok === true)
+          .catch(() => false);
+      }
+      // The app stops either way: the key may already be gone.
+      await desktop.stop();
+      setDesktopMessage(stopMessage(revoked));
+    } catch {
+      setDesktopMessage(FAILED);
+    }
+    running.current = false;
+    setBusy(null);
+    router.refresh();
   }
 
   async function revokeSyncKey(key: SyncKey) {
@@ -647,6 +723,11 @@ export function Settings({
                 failed={failed}
                 onMake={(id) => void makeSyncKey(id)}
                 onRevoke={(k) => void revokeSyncKey(k)}
+                desktop={desktop}
+                desktopBusy={busy === "desktop"}
+                desktopMessage={desktopMessage}
+                onDesktopStart={(id) => void startDesktop(id)}
+                onDesktopStop={() => void stopDesktop()}
               />
             </section>
             {data.isOwner && (

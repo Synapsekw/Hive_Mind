@@ -1214,6 +1214,11 @@
   padding-top: 22px;
 }
 
+/* The Mac block or the download line, set off from the keys below it. */
+.desktopBlock {
+  padding-bottom: 22px;
+}
+
 .paths {
   margin: 0;
   padding: 0;

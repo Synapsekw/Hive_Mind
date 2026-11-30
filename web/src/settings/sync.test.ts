@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { fixtureSettings } from "./fixture";
 import { newestFinished } from "./runs";
-import { runSummary, setupCommand } from "./text";
+import { IDLE } from "./desktop";
+import {
+  DESKTOP_SAVE_DISCONNECTED,
+  DESKTOP_STOP_KEY_LEFT,
+  DESKTOP_STOP_SIGNED_OUT,
+  startMessage,
+  desktopHeld,
+  desktopState,
+  runSummary,
+  setupCommand,
+  stopMessage,
+} from "./text";
 
 describe("sync text", () => {
   it("the setup command names the address, the publishable key and no secret", () => {
@@ -65,5 +76,54 @@ describe("sync text", () => {
     expect(newestFinished([going, ...d.syncRuns])).toBe(d.syncRuns[0]);
     expect(newestFinished([going])).toBeNull();
     expect(newestFinished([])).toBeNull();
+  });
+  it("stop says so when the sync key was left live", () => {
+    expect(DESKTOP_STOP_KEY_LEFT).toBe(
+      "Stopped on this Mac. The sync key is still active; revoke it below.",
+    );
+    expect(stopMessage(null)).toBeNull();
+    expect(stopMessage(true)).toBeNull();
+    expect(stopMessage(false)).toBe(DESKTOP_STOP_KEY_LEFT);
+    expect(stopMessage("skipped")).toBe(DESKTOP_STOP_SIGNED_OUT);
+    expect(DESKTOP_STOP_SIGNED_OUT).toBe(
+      "Stopped on this Mac. Its key had already stopped working, so no key was revoked.",
+    );
+  });
+  it("start says plainly when the Mac did not take the new key", () => {
+    expect(startMessage("ok")).toBeNull();
+    // No key was made: nothing on the server changed.
+    expect(startMessage("no-key")).toBe(
+      "The key could not be made. Try again.",
+    );
+    // A key was made (the old one is revoked) but the Mac did not take it.
+    for (const r of [
+      "no-folder",
+      "bad-key",
+      "refused",
+      "unreachable",
+      "not-stored",
+    ] as const)
+      expect(startMessage(r)).toBe(DESKTOP_SAVE_DISCONNECTED);
+    expect(DESKTOP_SAVE_DISCONNECTED).toBe(
+      "This Mac could not take the new key, so it is no longer syncing. Choose the folder and start again.",
+    );
+    expect(startMessage("threw")).toBe(
+      "Something went wrong on this Mac. Choose the folder and start again.",
+    );
+  });
+  it("desktop words", () => {
+    expect(desktopHeld(1)).toBe(
+      "1 note is gone from your folder. Remove it from the hive too?",
+    );
+    expect(desktopState({ ...IDLE, state: "offline" })).toBe(
+      "Can't reach the hive. Will try again in 15 minutes.",
+    );
+    expect(
+      desktopState({
+        ...IDLE,
+        state: "syncing",
+        progress: { done: 1240, total: 12500 },
+      }),
+    ).toBe("Syncing… uploading files 1,240 / 12,500");
   });
 });
