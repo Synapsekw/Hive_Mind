@@ -39,3 +39,14 @@ test("paths are NFC, whatever form the disk gives", () => {
   assert.equal(entries[0].path, entries[0].path.normalize("NFC"));
   assert.equal(readFileSync(entries[0].abs, "utf8"), "x");
 });
+
+test("vault paths are joined with / at every depth", () => {
+  const root = mkdtempSync(join(tmpdir(), "hive-sync-"));
+  mkdirSync(join(root, "a", "b"), { recursive: true });
+  writeFileSync(join(root, "a", "b", "c.md"), "c");
+  const { entries } = walk(root, parseIgnore(""));
+  assert.deepEqual(
+    entries.map((e) => e.path),
+    ["a/b/c.md"],
+  );
+});

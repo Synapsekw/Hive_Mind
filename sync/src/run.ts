@@ -50,6 +50,7 @@ export type RunOptions = {
   now?: () => number;
   uploadBudget?: number;
   log?: (line: string) => void;
+  progress?: (done: number, total: number) => void;
 };
 
 export type Report = {
@@ -310,9 +311,9 @@ export async function runOnce(o: RunOptions): Promise<Report> {
     // Then files: upload, then record, at most the run's budget of bytes.
     const fileUps: FileUp[] = [];
     let spent = 0;
-    for (const path of [...newPaths, ...plan.changed].filter(
-      (p) => !isNote(p),
-    )) {
+    let uploaded = 0;
+    const toUpload = [...newPaths, ...plan.changed].filter((p) => !isNote(p));
+    for (const path of toUpload) {
       const e = byPath.get(path)!;
       const sha = prints.get(path)!.sha256;
       if (spent + e.size > budget) {
@@ -342,6 +343,7 @@ export async function runOnce(o: RunOptions): Promise<Report> {
         continue;
       }
       spent += e.size;
+      o.progress?.(++uploaded, toUpload.length);
       fileUps.push({
         path,
         name,
