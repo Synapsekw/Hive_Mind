@@ -16,7 +16,7 @@ const desktop = (over: Partial<HiveDesktop> = {}): HiveDesktop => ({
   ...over,
 });
 const ws = fixtureSettings().workspaces;
-const html = (initial: DesktopStatus = IDLE) =>
+const html = (initial: DesktopStatus | null = IDLE) =>
   renderToStaticMarkup(
     <DesktopSync
       desktop={desktop()}
@@ -47,6 +47,7 @@ describe("DesktopSync", () => {
       lastAt: new Date().toISOString(),
     });
     expect(h).toContain("~/Vault");
+    expect(h).toContain(`Workspace: ${ws[0].name}`);
     expect(h).toContain("Sync now");
     expect(h).toContain("Change folder");
     expect(h).toContain("Stop syncing on this Mac");
@@ -85,6 +86,9 @@ describe("DesktopSync", () => {
     });
     expect(set).toContain('data-focus="sync"');
     expect(set).toContain('data-focus="stop"');
+  });
+  it("renders nothing until the app first answers", () => {
+    expect(html(null)).toBe("");
   });
   it("never renders a key", () => {
     expect(html()).not.toMatch(/hsync_/);

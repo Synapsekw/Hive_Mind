@@ -63,6 +63,23 @@ const CALLS = [
   "onStatus",
 ] as const;
 
+/**
+ * The key Stop revokes: the workspace's live key, or null when it has none. "skip" when the Mac
+ * is signed out: its own key was already replaced (by another machine or the CLI), so the live
+ * key is that other one's and Stop must leave it working.
+ */
+export function keyToRevoke<K extends { status: string; workspaceId: string }>(
+  st: DesktopStatus,
+  keys: readonly K[],
+): K | "skip" | null {
+  if (st.state === "signed-out") return "skip";
+  return (
+    keys.find(
+      (k) => k.status === "active" && k.workspaceId === st.workspaceId,
+    ) ?? null
+  );
+}
+
 export function getDesktop(
   w: unknown = typeof window === "undefined" ? undefined : window,
 ): HiveDesktop | null {

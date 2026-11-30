@@ -401,21 +401,46 @@ export function desktopState(s: DesktopStatus): string {
   }
 }
 
-export const DESKTOP_SAVE_FAILED: Record<Exclude<SaveResult, "ok">, string> = {
-  "no-folder": "Choose a folder first.",
-  "bad-key": "The key could not be made. Try again.",
-  refused: "The hive refused the new key. Try again.",
-  unreachable: "Can't reach the hive. Check the connection and try again.",
-  "not-stored": "This Mac could not store the key safely.",
-};
+export const DESKTOP_KEY_NOT_MADE = "The key could not be made. Try again.";
+export const DESKTOP_SAVE_DISCONNECTED =
+  "This Mac could not take the new key, so it is no longer syncing. Choose the folder and start again.";
+export const DESKTOP_SAVE_THREW =
+  "Something went wrong on this Mac. Choose the folder and start again.";
+
+/**
+ * What to say after Start or Change folder. "no-key": the key could not be made, so nothing
+ * changed. Any other answer but "ok" comes after the key was made, and making it already replaced
+ * the workspace's key on the server: the Mac is not syncing until it is started again (its folder
+ * pick is used up, so it is chosen again). "threw": the app gave no answer at all.
+ */
+export function startMessage(
+  r: SaveResult | "no-key" | "threw",
+): string | null {
+  switch (r) {
+    case "ok":
+      return null;
+    case "no-key":
+      return DESKTOP_KEY_NOT_MADE;
+    case "threw":
+      return DESKTOP_SAVE_THREW;
+    default:
+      return DESKTOP_SAVE_DISCONNECTED;
+  }
+}
 
 export const DESKTOP_STOP_KEY_LEFT =
   "Stopped on this Mac. The sync key is still active; revoke it below.";
+export const DESKTOP_STOP_SIGNED_OUT =
+  "Stopped on this Mac. Its key had already stopped working, so no key was revoked.";
 
 /**
- * What to say after Stop: `revoked` is null when there was no live key to revoke, else whether
- * the revoke was accepted. The app stops either way; only a key left live needs saying.
+ * What to say after Stop: `revoked` is null when there was no live key to revoke, "skipped" when
+ * the Mac was signed out (the live key is someone else's newer one and is left alone), else
+ * whether the revoke was accepted. The app stops either way.
  */
-export function stopMessage(revoked: boolean | null): string | null {
+export function stopMessage(
+  revoked: boolean | null | "skipped",
+): string | null {
+  if (revoked === "skipped") return DESKTOP_STOP_SIGNED_OUT;
   return revoked === false ? DESKTOP_STOP_KEY_LEFT : null;
 }

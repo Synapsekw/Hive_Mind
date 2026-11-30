@@ -8,7 +8,7 @@
 // nothing.
 import { useEffect, useRef, useState } from "react";
 import { DesktopSync } from "./DesktopSync";
-import type { DesktopStatus, HiveDesktop } from "./desktop";
+import type { HiveDesktop } from "./desktop";
 import { RowMenu } from "./RowMenu";
 import { newestFinished } from "./runs";
 import {
@@ -56,7 +56,6 @@ export function SyncTab({
   onMake,
   onRevoke,
   desktop,
-  desktopStatus,
   desktopBusy,
   desktopMessage,
   onDesktopStart,
@@ -73,9 +72,11 @@ export function SyncTab({
   failed: ReadonlySet<string>;
   onMake: (workspaceId: string) => void;
   onRevoke: (key: SyncKey) => void;
-  /** The Mac app's bridge, once the page knows it is inside the app; null in a browser. */
-  desktop: HiveDesktop | null;
-  desktopStatus: DesktopStatus;
+  /**
+   * The Mac app's bridge, once the page knows it is inside the app; null in a browser; undefined
+   * before the page has looked (then neither the block nor the download line is drawn).
+   */
+  desktop: HiveDesktop | null | undefined;
   desktopBusy: boolean;
   desktopMessage: string | null;
   onDesktopStart: (workspaceId: string) => void;
@@ -139,10 +140,9 @@ export function SyncTab({
           <p className={s.note}>{SYNC_INTRO}</p>
         </div>
       </div>
-      {desktop ? (
+      {desktop === undefined ? null : desktop ? (
         <DesktopSync
           desktop={desktop}
-          initialStatus={desktopStatus}
           workspaces={workspaces}
           liveKeyFor={(id) => live.find((k) => k.workspaceId === id) ?? null}
           busy={desktopBusy}

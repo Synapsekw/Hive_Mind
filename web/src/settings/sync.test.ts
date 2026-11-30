@@ -3,7 +3,10 @@ import { fixtureSettings } from "./fixture";
 import { newestFinished } from "./runs";
 import { IDLE } from "./desktop";
 import {
+  DESKTOP_SAVE_DISCONNECTED,
   DESKTOP_STOP_KEY_LEFT,
+  DESKTOP_STOP_SIGNED_OUT,
+  startMessage,
   desktopHeld,
   desktopState,
   runSummary,
@@ -81,6 +84,32 @@ describe("sync text", () => {
     expect(stopMessage(null)).toBeNull();
     expect(stopMessage(true)).toBeNull();
     expect(stopMessage(false)).toBe(DESKTOP_STOP_KEY_LEFT);
+    expect(stopMessage("skipped")).toBe(DESKTOP_STOP_SIGNED_OUT);
+    expect(DESKTOP_STOP_SIGNED_OUT).toBe(
+      "Stopped on this Mac. Its key had already stopped working, so no key was revoked.",
+    );
+  });
+  it("start says plainly when the Mac did not take the new key", () => {
+    expect(startMessage("ok")).toBeNull();
+    // No key was made: nothing on the server changed.
+    expect(startMessage("no-key")).toBe(
+      "The key could not be made. Try again.",
+    );
+    // A key was made (the old one is revoked) but the Mac did not take it.
+    for (const r of [
+      "no-folder",
+      "bad-key",
+      "refused",
+      "unreachable",
+      "not-stored",
+    ] as const)
+      expect(startMessage(r)).toBe(DESKTOP_SAVE_DISCONNECTED);
+    expect(DESKTOP_SAVE_DISCONNECTED).toBe(
+      "This Mac could not take the new key, so it is no longer syncing. Choose the folder and start again.",
+    );
+    expect(startMessage("threw")).toBe(
+      "Something went wrong on this Mac. Choose the folder and start again.",
+    );
   });
   it("desktop words", () => {
     expect(desktopHeld(1)).toBe(

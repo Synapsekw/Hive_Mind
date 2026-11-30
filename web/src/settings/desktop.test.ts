@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDesktop, IDLE } from "./desktop";
+import { getDesktop, IDLE, keyToRevoke, type DesktopStatus } from "./desktop";
 
 const fake = {
   version: 1,
@@ -23,6 +23,24 @@ describe("getDesktop", () => {
       getDesktop({ hiveDesktop: { ...fake, stop: undefined } }),
     ).toBeNull();
     expect(getDesktop({ hiveDesktop: { ...fake, version: 2 } })).toBeNull();
+  });
+  it("Stop revokes the workspace's live key, unless this Mac is signed out", () => {
+    const keys = [
+      { id: "k0", status: "revoked", workspaceId: "w1" },
+      { id: "k1", status: "active", workspaceId: "w1" },
+      { id: "k2", status: "active", workspaceId: "w2" },
+    ];
+    const at = (state: DesktopStatus["state"], ws: string | null = "w1") => ({
+      ...IDLE,
+      state,
+      workspaceId: ws,
+    });
+    expect(keyToRevoke(at("synced"), keys)).toBe(keys[1]);
+    expect(keyToRevoke(at("error"), keys)).toBe(keys[1]);
+    expect(keyToRevoke(at("synced", "w3"), keys)).toBeNull();
+    expect(keyToRevoke(at("idle", null), keys)).toBeNull();
+    // Signed out: the live key is another machine's (or the CLI's) newer key. Leave it.
+    expect(keyToRevoke(at("signed-out"), keys)).toBe("skip");
   });
   it("IDLE is set up for nothing", () => {
     expect(IDLE).toEqual({

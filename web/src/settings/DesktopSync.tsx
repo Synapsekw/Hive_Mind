@@ -6,7 +6,7 @@
 // picker as "~/…" for showing) and never holds a key: `onStart` lets `Settings` make one and pass
 // it straight to the app.
 import { useEffect, useId, useRef, useState } from "react";
-import type { DesktopStatus, HiveDesktop } from "./desktop";
+import { IDLE, type DesktopStatus, type HiveDesktop } from "./desktop";
 import {
   DESKTOP_CHANGE,
   DESKTOP_CHOOSE,
@@ -32,7 +32,7 @@ const CONFIRM_AFTER_MS = 500;
 
 export function DesktopSync({
   desktop,
-  initialStatus,
+  initialStatus = null,
   workspaces,
   liveKeyFor,
   busy,
@@ -41,8 +41,8 @@ export function DesktopSync({
   message,
 }: {
   desktop: HiveDesktop;
-  /** What the first render shows, until the app answers. */
-  initialStatus: DesktopStatus;
+  /** What the first render shows; null (the default) draws nothing until the app first answers. */
+  initialStatus?: DesktopStatus | null;
   workspaces: Workspace[];
   liveKeyFor: (workspaceId: string) => SyncKey | null;
   busy: boolean;
@@ -54,11 +54,16 @@ export function DesktopSync({
   message: string | null;
 }) {
   const id = useId();
-  const [status, setStatus] = useState(initialStatus);
-  // The folder chosen in the picker, in its display form, before sync has started.
+  // Null until the app first answers: nothing is drawn, so no Start form flashes for a Mac that
+  // is already set up.
+  const [status, setStatus] = useState<DesktopStatus | null>(initialStatus);
+  // The app did not answer the first `status()`: say so instead of offering Start.
+  const [unread, setUnread] = useState(false);
+  // The folder chosen in the picker, in its display form, before sync has started. The app uses
+  // a pick for one Start only, whatever its answer, so a Start forgets it here too.
   const [picked, setPicked] = useState<string | null>(null);
   const [workspaceId, setWorkspaceId] = useState(
-    initialStatus.workspaceId ?? workspaces[0]?.id ?? "",
+    initialStatus?.workspaceId ?? workspaces[0]?.id ?? "",
   );
   // "Keep for now" hides the held-deletes question until the app next pushes a status.
   const [dismissed, setDismissed] = useState(false);
@@ -67,17 +72,27 @@ export function DesktopSync({
   const root = useRef<HTMLDivElement>(null);
   // Where the focus goes after the next render: a control marked `data-focus`.
   const target = useRef<string | null>(null);
-  const wasSetUp = useRef(initialStatus.state !== "idle");
+  // Null until the first status: its arrival is not a flip.
+  const wasSetUp = useRef<boolean | null>(
+    initialStatus ? initialStatus.state !== "idle" : null,
+  );
+  // Set by a press that starts or stops; only a flip it causes moves the focus.
+  const acted = useRef(false);
 
   useEffect(() => {
     let live = true;
+    let got = false;
     const take = (next: DesktopStatus) => {
       if (!live) return;
+      got = true;
+      setUnread(false);
       setStatus(next);
       setDismissed(false);
       if (next.workspaceId) setWorkspaceId(next.workspaceId);
     };
-    desktop.status().then(take, () => {});
+    desktop.status().then(take, () => {
+      if (live && !got) setUnread(true);
+    });
     const off = desktop.onStatus(take);
     return () => {
       live = false;
@@ -85,17 +100,23 @@ export function DesktopSync({
     };
   }, [desktop]);
 
-  const setUp = status.state !== "idle";
+  const setUp = status !== null && status.state !== "idle";
   const forWorkspace = setUp
     ? (status.workspaceId ?? workspaceId)
     : workspaceId;
   const ready = picked !== null && workspaceId !== "" && !busy;
 
+  function start(id: string) {
+    acted.current = true;
+    setPicked(null);
+    onStart(id);
+  }
+
   async function choose(then: "pick" | "restart") {
     const folder = await desktop.chooseFolder().catch(() => null);
     if (folder === null) return;
     setPicked(folder);
-    if (then === "restart" && forWorkspace !== "") onStart(forWorkspace);
+    if (then === "restart" && forWorkspace !== "") start(forWorkspace);
   }
 
   function ask() {
@@ -108,17 +129,21 @@ export function DesktopSync({
     if (Date.now() - askedAt.current < CONFIRM_AFTER_MS) return;
     target.current = "stop";
     setStopping(false);
+    acted.current = true;
     onStop();
   }
 
   useEffect(() => {
-    const flipped = wasSetUp.current !== setUp;
+    if (status === null) return;
+    const flipped = wasSetUp.current !== null && wasSetUp.current !== setUp;
     wasSetUp.current = setUp;
     let want = target.current;
     target.current = null;
-    // The block flipped (started or stopped): the pressed control is gone, so the focus,
-    // if it was left on the page, goes to the block's first control.
-    if (flipped) {
+    // The block flipped because of a press here (started or stopped): the pressed control is
+    // gone, so the focus, if it was left on the page, goes to the block's first control. The
+    // first status arriving on page load is not a press and takes no focus.
+    if (flipped && acted.current) {
+      acted.current = false;
       const at = document.activeElement;
       if (at === null || at === document.body || root.current?.contains(at))
         want = "first";
@@ -133,6 +158,18 @@ export function DesktopSync({
   });
 
   const single = workspaces.length === 1 ? workspaces[0]! : null;
+
+  if (status === null)
+    return unread ? (
+      <div className={`${s.syncBlock} ${s.desktopBlock}`}>
+        <h3 className={s.label}>{DESKTOP_TITLE}</h3>
+        <p className={s.meta} role="status">
+          {desktopState({ ...IDLE, state: "error" })}
+        </p>
+      </div>
+    ) : null;
+  const wsName =
+    workspaces.find((w) => w.id === status.workspaceId)?.name ?? null;
 
   return (
     <div
@@ -195,7 +232,7 @@ export function DesktopSync({
                   className={s.confirm}
                   aria-disabled={!ready || undefined}
                   onClick={() => {
-                    if (ready) onStart(workspaceId);
+                    if (ready) start(workspaceId);
                   }}
                 >
                   {DESKTOP_START}
@@ -215,6 +252,11 @@ export function DesktopSync({
                 <span className={s.name}>
                   {status.folder ?? picked ?? DESKTOP_FOLDER}
                 </span>
+                {wsName !== null && (
+                  <span className={s.aside}>
+                    {`${DESKTOP_WORKSPACE}: ${wsName}`}
+                  </span>
+                )}
               </p>
               <p className={s.meta} aria-live="polite">
                 {status.state === "needs-you" ? null : desktopState(status)}
