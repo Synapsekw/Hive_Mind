@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { fixtureSettings } from "./fixture";
 import { newestFinished } from "./runs";
 import { IDLE } from "./desktop";
-import { desktopHeld, desktopState, runSummary, setupCommand } from "./text";
+import {
+  DESKTOP_STOP_KEY_LEFT,
+  desktopHeld,
+  desktopState,
+  runSummary,
+  setupCommand,
+  stopMessage,
+} from "./text";
 
 describe("sync text", () => {
   it("the setup command names the address, the publishable key and no secret", () => {
@@ -66,6 +73,14 @@ describe("sync text", () => {
     expect(newestFinished([going, ...d.syncRuns])).toBe(d.syncRuns[0]);
     expect(newestFinished([going])).toBeNull();
     expect(newestFinished([])).toBeNull();
+  });
+  it("stop says so when the sync key was left live", () => {
+    expect(DESKTOP_STOP_KEY_LEFT).toBe(
+      "Stopped on this Mac. The sync key is still active; revoke it below.",
+    );
+    expect(stopMessage(null)).toBeNull();
+    expect(stopMessage(true)).toBeNull();
+    expect(stopMessage(false)).toBe(DESKTOP_STOP_KEY_LEFT);
   });
   it("desktop words", () => {
     expect(desktopHeld(1)).toBe(

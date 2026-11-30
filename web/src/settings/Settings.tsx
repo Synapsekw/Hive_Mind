@@ -31,6 +31,7 @@ import { WorkspacesTab } from "./WorkspacesTab";
 import { TAB_NAMES, tabCount, tabsFor, type Tab } from "./tabs";
 import {
   DESKTOP_SAVE_FAILED,
+  stopMessage,
   FAILED,
   SYNC_MADE_SAID,
   SYNC_REVOKED_SAID,
@@ -352,14 +353,21 @@ export function Settings({
     running.current = true;
     setBusy("desktop");
     setDesktopMessage(null);
+    let revoked: boolean | null = null;
     try {
       const st = await desktop.status();
       const key = syncKeys.find(
         (k) => k.status === "active" && k.workspaceId === st.workspaceId,
       );
-      // It may be gone already; the app stops either way.
-      if (key) await actions.revokeSyncKey(key.id).catch(() => undefined);
+      if (key) {
+        revoked = await actions
+          .revokeSyncKey(key.id)
+          .then((a) => a.ok === true)
+          .catch(() => false);
+      }
+      // The app stops either way: the key may already be gone.
       await desktop.stop();
+      setDesktopMessage(stopMessage(revoked));
     } catch {
       setDesktopMessage(FAILED);
     }

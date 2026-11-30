@@ -64,6 +64,10 @@ export function DesktopSync({
   const [dismissed, setDismissed] = useState(false);
   const [stopping, setStopping] = useState(false);
   const askedAt = useRef(0);
+  const root = useRef<HTMLDivElement>(null);
+  // Where the focus goes after the next render: a control marked `data-focus`.
+  const target = useRef<string | null>(null);
+  const wasSetUp = useRef(initialStatus.state !== "idle");
 
   useEffect(() => {
     let live = true;
@@ -96,19 +100,46 @@ export function DesktopSync({
 
   function ask() {
     askedAt.current = Date.now();
+    target.current = "keep";
     setStopping(true);
   }
 
   function confirmStop() {
     if (Date.now() - askedAt.current < CONFIRM_AFTER_MS) return;
+    target.current = "stop";
     setStopping(false);
     onStop();
   }
 
+  useEffect(() => {
+    const flipped = wasSetUp.current !== setUp;
+    wasSetUp.current = setUp;
+    let want = target.current;
+    target.current = null;
+    // The block flipped (started or stopped): the pressed control is gone, so the focus,
+    // if it was left on the page, goes to the block's first control.
+    if (flipped) {
+      const at = document.activeElement;
+      if (at === null || at === document.body || root.current?.contains(at))
+        want = "first";
+    }
+    if (!want || !root.current) return;
+    const all = root.current.querySelectorAll<HTMLElement>("[data-focus]");
+    const to =
+      want === "first"
+        ? all[0]
+        : [...all].find((el) => el.dataset.focus === want);
+    (to ?? root.current).focus();
+  });
+
   const single = workspaces.length === 1 ? workspaces[0]! : null;
 
   return (
-    <div className={`${s.syncBlock} ${s.desktopBlock}`}>
+    <div
+      ref={root}
+      tabIndex={-1}
+      className={`${s.syncBlock} ${s.desktopBlock}`}
+    >
       <h3 className={s.label}>{DESKTOP_TITLE}</h3>
       {!setUp ? (
         <ul role="list" aria-label={DESKTOP_TITLE} className={s.rows}>
@@ -130,6 +161,7 @@ export function DesktopSync({
                     className={s.select}
                     value={workspaceId}
                     onChange={(e) => setWorkspaceId(e.currentTarget.value)}
+                    data-focus="workspace"
                   >
                     {workspaces.map((w) => (
                       <option key={w.id} value={w.id}>
@@ -153,6 +185,7 @@ export function DesktopSync({
                 <button
                   type="button"
                   className={s.secondary}
+                  data-focus="choose"
                   onClick={() => void choose("pick")}
                 >
                   {picked === null ? DESKTOP_CHOOSE : DESKTOP_CHANGE}
@@ -192,6 +225,7 @@ export function DesktopSync({
                 <button
                   type="button"
                   className={s.secondary}
+                  data-focus="sync"
                   aria-disabled={busy || undefined}
                   onClick={() => {
                     if (!busy) void desktop.syncNow();
@@ -259,7 +293,11 @@ export function DesktopSync({
                   <button
                     type="button"
                     className={s.secondary}
-                    onClick={() => setStopping(false)}
+                    data-focus="keep"
+                    onClick={() => {
+                      target.current = "stop";
+                      setStopping(false);
+                    }}
                   >
                     {SYNC_KEEP}
                   </button>
@@ -268,6 +306,7 @@ export function DesktopSync({
                 <button
                   type="button"
                   className={s.secondary}
+                  data-focus="stop"
                   aria-disabled={busy || undefined}
                   onClick={() => {
                     if (!busy) ask();

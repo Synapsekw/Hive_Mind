@@ -408,3 +408,14 @@ export const DESKTOP_SAVE_FAILED: Record<Exclude<SaveResult, "ok">, string> = {
   unreachable: "Can't reach the hive. Check the connection and try again.",
   "not-stored": "This Mac could not store the key safely.",
 };
+
+export const DESKTOP_STOP_KEY_LEFT =
+  "Stopped on this Mac. The sync key is still active; revoke it below.";
+
+/**
+ * What to say after Stop: `revoked` is null when there was no live key to revoke, else whether
+ * the revoke was accepted. The app stops either way; only a key left live needs saying.
+ */
+export function stopMessage(revoked: boolean | null): string | null {
+  return revoked === false ? DESKTOP_STOP_KEY_LEFT : null;
+}

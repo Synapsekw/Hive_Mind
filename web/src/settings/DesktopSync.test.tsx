@@ -75,6 +75,17 @@ describe("DesktopSync", () => {
     });
     expect(h).toContain("uploading files 1,240 / 12,500");
   });
+  it("marks the controls focus returns to", () => {
+    expect(html()).toContain('data-focus="choose"');
+    const set = html({
+      ...IDLE,
+      state: "synced",
+      folder: "~/Vault",
+      workspaceId: ws[0].id,
+    });
+    expect(set).toContain('data-focus="sync"');
+    expect(set).toContain('data-focus="stop"');
+  });
   it("never renders a key", () => {
     expect(html()).not.toMatch(/hsync_/);
   });
