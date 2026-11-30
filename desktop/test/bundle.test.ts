@@ -23,6 +23,17 @@ test("the window is isolated and sandboxed", () => {
   assert.match(main, /nodeIntegration:\s*!1|nodeIntegration:\s*false/);
 });
 
+test("the release config signs, notarizes and publishes to this repo", () => {
+  const yml = readFileSync(`${dir}/electron-builder.yml`, "utf8");
+  assert.match(yml, /appId:\s*ai\.synapse\.hive-mind/);
+  assert.match(yml, /hardenedRuntime:\s*true/);
+  assert.match(yml, /notarize:\s*true/);
+  assert.match(yml, /provider:\s*github/);
+  assert.match(yml, /owner:\s*Synapsekw/);
+  assert.match(yml, /repo:\s*Hive_Mind/);
+  assert.match(yml, /target:[\s\S]*dmg[\s\S]*zip/);
+});
+
 test("the preload only exposes the bridge, only on the site", () => {
   assert.ok(preload.includes("https://hive-mind-synapse.netlify.app"));
   assert.ok(preload.includes("hiveDesktop"));

@@ -4,6 +4,10 @@ Keeps a Mac vault folder (Obsidian or any folder of notes and files) in one Hive
 Each run walks the folder, skips dot folders, videos and what `.hivesyncignore` names, fingerprints
 what changed, and sends only that.
 
+People should use the Mac app in `desktop/` (see `desktop/README.md`), which runs this same engine
+from the menu bar. The CLI below stays for development. Run `uninstall` before setting up the app
+on a Mac that used the CLI.
+
 Needs Node 23.6 or newer (it runs the TypeScript directly, no build).
 
 ## Commands

@@ -723,6 +723,16 @@ Run it in the SQL editor; the API roles cannot read that table. The hosted API e
 statement after 8 seconds. The steps are sized for that, but it has not been measured on a
 large real hive, so watch the first erase of one.
 
+## Mac app
+
+The Mac app (`desktop/`) needs no change on the server: it uses the existing sync key,
+`sync-session` and the `sync_*` functions. A release is built on a Mac with a Developer ID
+certificate and Apple notarizing credentials in the shell, with the site address, project URL
+and publishable key passed as `HIVE_SITE_URL`, `HIVE_SUPABASE_URL` and `HIVE_PUBLISHABLE_KEY`.
+`pnpm --filter @hive-mind/desktop release` signs, notarizes and publishes the universal `.dmg` and
+`.zip` and `latest-mac.yml` to this repo's GitHub releases; installed apps update from there. The
+steps are in `desktop/README.md`.
+
 ## What is proven, and what is not
 
 - `pnpm test:live` runs its checks against the hosted project: the MCP server signs in with an
