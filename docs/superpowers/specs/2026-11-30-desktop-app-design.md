@@ -1,6 +1,6 @@
 ---
 type: spec
-status: draft
+status: approved
 last-updated: 2026-11-30
 tags: [project/hive-mind, spec, desktop, sync, web]
 related: ["[[2026-11-26-vault-sync-design]]"]
