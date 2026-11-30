@@ -54,6 +54,8 @@ export function createScheduler(o: {
       if (handle !== null) timers.clear(handle);
       handle = null;
     },
+    /** Whether the schedule is on: `start` already runs once, so a caller triggers only then. */
+    started: () => handle !== null,
     trigger,
   };
 }

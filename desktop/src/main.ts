@@ -5,6 +5,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   powerMonitor,
   safeStorage,
   shell,
@@ -173,7 +174,10 @@ ipcMain.handle(
 ipcMain.handle(
   CHANNELS.saveKey,
   guard(async (key: unknown, workspaceId: unknown) => {
-    const folder = picked ?? config.loadConfig()?.folder ?? null; // Change folder reuses the setup's
+    // Only a folder just picked in the Mac's picker, used for this one attempt whatever its answer:
+    // no stored folder is reused, so no caller can repoint the sync without the picker.
+    const folder = picked;
+    picked = null;
     const r = await connect({
       folder,
       key: String(key),
@@ -200,11 +204,11 @@ ipcMain.handle(
         writeFileSync(workspaceFile, JSON.stringify({ id }), { mode: 0o600 }),
     });
     if (r === "ok") {
-      picked = null;
       generation++; // a run for the old setup is cut off and not shown
       refresh({ state: "idle", progress: null });
-      scheduler.start();
-      void scheduler.trigger();
+      // `start` runs once itself; an already running schedule is asked for one run.
+      if (scheduler.started()) void scheduler.trigger();
+      else scheduler.start();
     }
     return r;
   }),
@@ -265,6 +269,7 @@ function openWindow(path?: string) {
       webSecurity: true,
       allowRunningInsecureContent: false,
       webviewTag: false,
+      devTools: !app.isPackaged,
     },
   });
   const wc = win.webContents;
@@ -316,6 +321,49 @@ function openWindow(path?: string) {
   void win.loadURL(`${SITE_ORIGIN}${path ?? "/"}`);
 }
 
+/**
+ * The app's own menu in place of Electron's default, which carries Reload and the developer tools.
+ * Help → Show log points Finder at the log file (fixed words and counts only).
+ */
+function setMenu() {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: "Hive Mind",
+        submenu: [{ role: "about" }, { type: "separator" }, { role: "quit" }],
+      },
+      {
+        label: "Edit",
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+        ],
+      },
+      {
+        label: "Window",
+        submenu: [{ role: "minimize" }, { role: "close" }],
+      },
+      {
+        label: "Help",
+        submenu: [
+          {
+            label: "Show log",
+            click: () => {
+              log("log shown"); // makes sure there is a file to show
+              shell.showItemInFolder(logFile);
+            },
+          },
+        ],
+      },
+    ]),
+  );
+}
+
 app.on("before-quit", () => {
   quitting = true;
 });
@@ -327,6 +375,7 @@ void app.whenReady().then(() => {
   // Opened at login, it stays in the menu bar until asked (openAsHidden is gone on recent macOS).
   const atLogin = app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin;
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
+  setMenu();
   tray = makeTray({
     onSyncNow: () => void scheduler.trigger(),
     onOpen: (p) => openWindow(p),
@@ -337,8 +386,13 @@ void app.whenReady().then(() => {
   if (!atLogin) openWindow();
   if (isSetUp()) scheduler.start();
   powerMonitor.on("resume", () => void scheduler.trigger());
-  if (app.isPackaged)
-    void autoUpdater
-      .checkForUpdatesAndNotify()
-      .catch(() => log("update check failed"));
+  if (app.isPackaged) {
+    // At launch and every 6 hours: the app can stay open in the menu bar for weeks.
+    const check = () =>
+      void autoUpdater
+        .checkForUpdatesAndNotify()
+        .catch(() => log("update check failed"));
+    check();
+    setInterval(check, 6 * 60 * 60 * 1000);
+  }
 });

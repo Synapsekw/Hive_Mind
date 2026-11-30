@@ -81,3 +81,43 @@ test("nothing is stored unless every check passes", async () => {
     assert.equal(b.config.loadConfig(), null);
   }
 });
+
+test("a stored setup's folder is never reused: no fresh pick answers no-folder", async () => {
+  const b = base();
+  b.config.saveConfig({ url: "u", anonKey: "a", folder: "/Users/d/Old" });
+  assert.equal(await connect({ ...b.d, folder: null }), "no-folder");
+  assert.deepEqual(b.stored, []);
+  assert.equal(b.config.loadConfig()?.folder, "/Users/d/Old");
+});
+
+test("a sign-in that cannot reach the hive is tried once more", async () => {
+  const b = base();
+  let calls = 0;
+  const flaky = async () => {
+    calls++;
+    if (calls === 1) throw new Unreachable("x");
+  };
+  assert.equal(await connect({ ...b.d, signIn: flaky }), "ok");
+  assert.equal(calls, 2);
+
+  const c = base();
+  let tries = 0;
+  const down = async () => {
+    tries++;
+    throw new Unreachable("x");
+  };
+  assert.equal(await connect({ ...c.d, signIn: down }), "unreachable");
+  assert.equal(tries, 2);
+  assert.equal(c.config.loadConfig(), null);
+});
+
+test("a refused key is not tried again", async () => {
+  const b = base();
+  let calls = 0;
+  const refuse = async () => {
+    calls++;
+    throw new KeyRefused("x");
+  };
+  assert.equal(await connect({ ...b.d, signIn: refuse }), "refused");
+  assert.equal(calls, 1);
+});

@@ -67,3 +67,16 @@ test("a failing run does not reject trigger or stop later runs", async () => {
   await s.trigger();
   assert.equal(n, 2);
 });
+
+test("started says whether the schedule is on", () => {
+  const s = createScheduler({
+    run: async () => {},
+    everyMs: 1,
+    timers: fakeTimers(),
+  });
+  assert.equal(s.started(), false);
+  s.start();
+  assert.equal(s.started(), true);
+  s.stop();
+  assert.equal(s.started(), false);
+});
