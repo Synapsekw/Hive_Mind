@@ -10,8 +10,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "echo desktop build arrives with the shell",
-    "start": "node build.mjs && electron .",
+    "build": "HIVE_SITE_URL=${HIVE_SITE_URL:-https://hive-mind-synapse.netlify.app} HIVE_SUPABASE_URL=${HIVE_SUPABASE_URL:-https://tokyttkztrkjvkaksdnh.supabase.co} HIVE_PUBLISHABLE_KEY=${HIVE_PUBLISHABLE_KEY:-sb_publishable_build_only} node build.mjs",
+    "start": "pnpm run build && electron .",
     "dist": "node build.mjs && electron-builder --mac --publish never",
     "release": "node build.mjs && electron-builder --mac --publish always"
   },

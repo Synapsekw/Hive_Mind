@@ -1,0 +1,307 @@
+// The Mac app: one locked window on the Hive Mind site, a bridge only that site can call, the
+// menu-bar icon and the sync on a schedule. The key and any folder path stay in this process.
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  powerMonitor,
+  safeStorage,
+  shell,
+  type IpcMainInvokeEvent,
+} from "electron";
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { autoUpdater } from "electron-updater";
+import { configAt } from "../../sync/src/config.ts";
+import { syncSession } from "../../sync/src/session.ts";
+import {
+  CHANNELS,
+  IDLE,
+  type DesktopStatus,
+} from "../../web/src/settings/desktop.ts";
+import { connect } from "./connect.ts";
+import { tildePath } from "./display.ts";
+import { keyStore } from "./keystore.ts";
+import { allowedSender, sameOrigin } from "./origin.ts";
+import { realRun, syncOnce } from "./runner.ts";
+import { createScheduler } from "./scheduler.ts";
+import { PUBLISHABLE_KEY, SITE_ORIGIN, SUPABASE_URL } from "./site.ts";
+import { stateOf } from "./status.ts";
+import { makeTray } from "./tray.ts";
+
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
+
+const data = app.getPath("userData");
+const config = configAt(join(data, "sync"));
+const keys = keyStore(join(data, "sync", "key.bin"), {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (s) => safeStorage.encryptString(s),
+  decrypt: (b) => safeStorage.decryptString(b),
+});
+const logFile = join(app.getPath("logs"), "sync.log");
+/** Fixed words and counts only: never a path, a note's text or the key. */
+const log = (line: string) => {
+  try {
+    mkdirSync(app.getPath("logs"), { recursive: true });
+    appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // A log that cannot be written never stops the sync.
+  }
+};
+const workspaceFile = join(data, "sync", "workspace.json");
+const readWorkspace = (): string | null => {
+  try {
+    return JSON.parse(readFileSync(workspaceFile, "utf8")).id ?? null;
+  } catch {
+    return null;
+  }
+};
+
+let win: BrowserWindow | null = null;
+let picked: string | null = null; // the folder from the picker, held here, never sent by the page
+let status: DesktopStatus = IDLE;
+let quitting = false;
+let tray: ReturnType<typeof makeTray> | null = null;
+
+function setStatus(next: Partial<DesktopStatus>) {
+  status = { ...status, ...next };
+  if (win && !win.isDestroyed())
+    win.webContents.send(CHANNELS.pushStatus, status);
+  tray?.update(status);
+}
+
+function isSetUp(): boolean {
+  return config.loadConfig() !== null && keys.read() !== null;
+}
+
+/** What the files on this Mac say about the setup, merged over the in-memory state. */
+function setUpStatus(): Partial<DesktopStatus> {
+  const c = config.loadConfig();
+  const st = config.loadState();
+  if (!c || !keys.read()) return { ...IDLE };
+  return {
+    folder: tildePath(c.folder, homedir()),
+    workspaceId: readWorkspace(),
+    lastAt: st.last?.at ?? null,
+    held: st.last?.refused ?? 0,
+    state:
+      status.state === "idle"
+        ? st.last
+          ? st.last.refused > 0
+            ? "needs-you"
+            : "synced"
+          : "syncing"
+        : status.state,
+  };
+}
+
+const scheduler = createScheduler({
+  everyMs: 900_000,
+  run: async (confirm) => {
+    if (!isSetUp()) return setStatus({ ...IDLE });
+    const before = status.state;
+    setStatus({ state: "syncing", progress: null });
+    try {
+      const out = await syncOnce(
+        { config, keys, run: realRun, log },
+        confirm,
+        (done, total) => setStatus({ progress: { done, total } }),
+      );
+      setStatus({
+        ...setUpStatus(),
+        state: stateOf(out, before),
+        progress: null,
+      });
+    } catch {
+      log("sync stopped");
+      setStatus({ state: "error", progress: null });
+    }
+  },
+});
+
+/**
+ * Every bridge call goes through here: only the main frame of this window, on the site. A refused
+ * call, or one that fails, answers a fixed error with no detail (no path, no reason).
+ */
+function guard<A extends unknown[], R>(fn: (...a: A) => R | Promise<R>) {
+  return async (e: IpcMainInvokeEvent, ...a: A): Promise<R> => {
+    const f = e.senderFrame;
+    const ok =
+      win !== null &&
+      !win.isDestroyed() &&
+      e.sender === win.webContents &&
+      allowedSender(
+        f ? { url: f.url, isMain: f === win.webContents.mainFrame } : null,
+        SITE_ORIGIN,
+      );
+    if (!ok) throw new Error("not allowed");
+    try {
+      return await fn(...a);
+    } catch {
+      throw new Error("failed");
+    }
+  };
+}
+
+ipcMain.handle(
+  CHANNELS.chooseFolder,
+  guard(async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      properties: ["openDirectory"],
+    });
+    picked = r.canceled ? null : (r.filePaths[0] ?? null);
+    return picked ? tildePath(picked, homedir()) : null;
+  }),
+);
+ipcMain.handle(
+  CHANNELS.saveKey,
+  guard(async (key: unknown, workspaceId: unknown) => {
+    const folder = picked ?? config.loadConfig()?.folder ?? null; // Change folder reuses the setup's
+    const r = await connect({
+      folder,
+      key: String(key),
+      workspaceId: String(workspaceId),
+      url: SUPABASE_URL,
+      anonKey: PUBLISHABLE_KEY,
+      isDirectory: (p) => {
+        try {
+          return statSync(p).isDirectory();
+        } catch {
+          return false;
+        }
+      },
+      signIn: async (k) => {
+        await syncSession({
+          url: SUPABASE_URL,
+          anonKey: PUBLISHABLE_KEY,
+          key: k,
+        }).token();
+      },
+      keys,
+      config,
+      saveWorkspace: (id) =>
+        writeFileSync(workspaceFile, JSON.stringify({ id }), { mode: 0o600 }),
+    });
+    if (r === "ok") {
+      picked = null;
+      setStatus(setUpStatus());
+      scheduler.start();
+      void scheduler.trigger();
+    }
+    return r;
+  }),
+);
+ipcMain.handle(
+  CHANNELS.status,
+  guard(() => ({ ...status, ...setUpStatus(), state: status.state })),
+);
+ipcMain.handle(
+  CHANNELS.syncNow,
+  guard(() => {
+    void scheduler.trigger();
+  }),
+);
+ipcMain.handle(
+  CHANNELS.confirmDeletes,
+  guard(() => {
+    void scheduler.trigger(true);
+  }),
+);
+ipcMain.handle(
+  CHANNELS.stop,
+  guard(() => {
+    scheduler.stop();
+    keys.remove();
+    config.clearConfig();
+    rmSync(workspaceFile, { force: true });
+    picked = null;
+    setStatus({ ...IDLE });
+  }),
+);
+
+function openWindow(path = "/") {
+  if (!app.isReady()) return;
+  if (win && !win.isDestroyed()) {
+    void win.loadURL(`${SITE_ORIGIN}${path}`);
+    win.show();
+    return;
+  }
+  win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    show: false,
+    title: "Hive Mind",
+    webPreferences: {
+      preload: join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+    },
+  });
+  const wc = win.webContents;
+  wc.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  wc.on("will-navigate", (e, url) => {
+    if (!sameOrigin(url, SITE_ORIGIN)) {
+      e.preventDefault();
+      if (url.startsWith("https://")) void shell.openExternal(url);
+    }
+  });
+  wc.on("will-redirect", (e, url) => {
+    if (!sameOrigin(url, SITE_ORIGIN)) e.preventDefault();
+  });
+  wc.on("will-attach-webview", (e) => e.preventDefault());
+  wc.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  wc.session.setPermissionCheckHandler(() => false);
+  win.on("close", (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      win?.hide();
+    }
+  });
+  win.once("ready-to-show", () => win?.show());
+  void win.loadURL(`${SITE_ORIGIN}${path}`);
+}
+
+app.on("before-quit", () => {
+  quitting = true;
+});
+app.on("second-instance", () => openWindow());
+app.on("activate", () => openWindow());
+void app.whenReady().then(() => {
+  if (!primary) return;
+  // Only the installed app opens at login; a dev run must not register the bare Electron binary.
+  // Opened at login, it stays in the menu bar until asked (openAsHidden is gone on recent macOS).
+  const atLogin = app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin;
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
+  tray = makeTray({
+    onSyncNow: () => void scheduler.trigger(),
+    onOpen: (p) => openWindow(p),
+    onQuit: () => app.quit(),
+  });
+  status = { ...IDLE, ...setUpStatus() };
+  tray.update(status);
+  if (!atLogin) openWindow();
+  if (isSetUp()) scheduler.start();
+  powerMonitor.on("resume", () => void scheduler.trigger());
+  if (app.isPackaged)
+    void autoUpdater
+      .checkForUpdatesAndNotify()
+      .catch(() => log("update check failed"));
+});
