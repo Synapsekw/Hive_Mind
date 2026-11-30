@@ -24,11 +24,13 @@ import { AgentsTab } from "./AgentsTab";
 import { HiveTab } from "./HiveTab";
 import { PeopleTab } from "./PeopleTab";
 import { SyncTab } from "./SyncTab";
+import { IDLE, getDesktop, type HiveDesktop } from "./desktop";
 import { TokenDialog } from "./TokenDialog";
 import { Topics } from "./Topics";
 import { WorkspacesTab } from "./WorkspacesTab";
 import { TAB_NAMES, tabCount, tabsFor, type Tab } from "./tabs";
 import {
+  DESKTOP_SAVE_FAILED,
   FAILED,
   SYNC_MADE_SAID,
   SYNC_REVOKED_SAID,
@@ -131,6 +133,10 @@ export function Settings({
     new Set(),
   );
   const [said, setSaid] = useState("");
+  // The Mac app's bridge. Read after mount only, so the first render matches the server's.
+  const [desktop, setDesktop] = useState<HiveDesktop | null>(null);
+  const [desktopMessage, setDesktopMessage] = useState<string | null>(null);
+  useEffect(() => setDesktop(getDesktop()), []);
   // The same as `busy`, readable at once by a second press that arrives before the render.
   const running = useRef(false);
   const panel = useRef<HTMLElement>(null);
@@ -312,6 +318,54 @@ export function Settings({
       return;
     }
     setFresh({ token: answer.token, name: "", variant: "sync", workspaceId });
+  }
+
+  /** Makes a key and hands it straight to the Mac app. It is never put in state or drawn. */
+  async function startDesktop(workspaceId: string) {
+    if (!desktop || running.current) return;
+    running.current = true;
+    setBusy("desktop");
+    setDesktopMessage(null);
+    let failure: string | null = DESKTOP_SAVE_FAILED.refused;
+    try {
+      const answer = await actions.createSyncKey(workspaceId);
+      if (
+        answer.ok === true &&
+        typeof answer.token === "string" &&
+        answer.token !== ""
+      ) {
+        const r = await desktop.saveKey(answer.token, workspaceId);
+        failure = r === "ok" ? null : DESKTOP_SAVE_FAILED[r];
+      }
+    } catch {
+      failure = DESKTOP_SAVE_FAILED.refused;
+    }
+    running.current = false;
+    setBusy(null);
+    setDesktopMessage(failure);
+    router.refresh();
+  }
+
+  /** Stops the app's sync and revokes the key it used. */
+  async function stopDesktop() {
+    if (!desktop || running.current) return;
+    running.current = true;
+    setBusy("desktop");
+    setDesktopMessage(null);
+    try {
+      const st = await desktop.status();
+      const key = syncKeys.find(
+        (k) => k.status === "active" && k.workspaceId === st.workspaceId,
+      );
+      // It may be gone already; the app stops either way.
+      if (key) await actions.revokeSyncKey(key.id).catch(() => undefined);
+      await desktop.stop();
+    } catch {
+      setDesktopMessage(FAILED);
+    }
+    running.current = false;
+    setBusy(null);
+    router.refresh();
   }
 
   async function revokeSyncKey(key: SyncKey) {
@@ -647,6 +701,12 @@ export function Settings({
                 failed={failed}
                 onMake={(id) => void makeSyncKey(id)}
                 onRevoke={(k) => void revokeSyncKey(k)}
+                desktop={desktop}
+                desktopStatus={IDLE}
+                desktopBusy={busy === "desktop"}
+                desktopMessage={desktopMessage}
+                onDesktopStart={(id) => void startDesktop(id)}
+                onDesktopStop={() => void stopDesktop()}
               />
             </section>
             {data.isOwner && (

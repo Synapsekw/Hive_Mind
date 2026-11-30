@@ -1,6 +1,7 @@
 // The sentences and labels of the settings screen, and the order of its agents. Plain functions,
 // so the screen and the tests read the same words.
 import { shortDate } from "../vault/format";
+import type { DesktopStatus, SaveResult } from "./desktop";
 import type {
   Agent,
   AgentStatus,
@@ -353,3 +354,57 @@ export function runLength(start: string, end: string | null): string | null {
     ? `${sec} s`
     : `${Math.floor(sec / 60)} min ${String(sec % 60)} s`;
 }
+
+// ---- The Sync tab inside the Mac app, and the download line in a browser ----
+
+export const DESKTOP_TITLE = "Sync a folder on this Mac";
+export const DESKTOP_WORKSPACE = "Workspace";
+export const DESKTOP_FOLDER = "Folder";
+export const DESKTOP_CHOOSE = "Choose folder…";
+export const DESKTOP_CHANGE = "Change folder";
+export const DESKTOP_START = "Start syncing";
+export const DESKTOP_REPLACES =
+  "This replaces the workspace's current sync key.";
+export const DESKTOP_SYNC_NOW = "Sync now";
+export const DESKTOP_STOP = "Stop syncing on this Mac";
+export const DESKTOP_STOP_ASIDE = "Notes already in the hive stay.";
+export const DESKTOP_REMOVE = "Remove";
+export const DESKTOP_KEEP_FOR_NOW = "Keep for now";
+export const DESKTOP_DOWNLOAD = "Download Hive Mind for Mac";
+export const DESKTOP_DOWNLOAD_URL =
+  "https://github.com/Synapsekw/Hive_Mind/releases/latest";
+
+export function desktopHeld(n: number): string {
+  return `${n} ${n === 1 ? "note is" : "notes are"} gone from your folder. Remove ${n === 1 ? "it" : "them"} from the hive too?`;
+}
+
+export function desktopState(s: DesktopStatus): string {
+  switch (s.state) {
+    case "idle":
+      return "Not syncing yet.";
+    case "synced":
+      return s.lastAt ? `Synced ${runWhen(s.lastAt)}.` : "Synced.";
+    case "syncing":
+      return s.progress
+        ? `Syncing… uploading files ${s.progress.done.toLocaleString("en-US")} / ${s.progress.total.toLocaleString("en-US")}`
+        : "Syncing…";
+    case "needs-you":
+      return desktopHeld(s.held);
+    case "offline":
+      return "Can't reach the hive. Will try again in 15 minutes.";
+    case "folder-missing":
+      return "Your folder is missing. Plug in the drive or choose it again.";
+    case "signed-out":
+      return "This Mac was disconnected. Set up sync again.";
+    case "error":
+      return "The last sync stopped. It will try again in 15 minutes.";
+  }
+}
+
+export const DESKTOP_SAVE_FAILED: Record<Exclude<SaveResult, "ok">, string> = {
+  "no-folder": "Choose a folder first.",
+  "bad-key": "The key could not be made. Try again.",
+  refused: "The hive refused the new key. Try again.",
+  unreachable: "Can't reach the hive. Check the connection and try again.",
+  "not-stored": "This Mac could not store the key safely.",
+};

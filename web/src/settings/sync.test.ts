@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fixtureSettings } from "./fixture";
 import { newestFinished } from "./runs";
-import { runSummary, setupCommand } from "./text";
+import { IDLE } from "./desktop";
+import { desktopHeld, desktopState, runSummary, setupCommand } from "./text";
 
 describe("sync text", () => {
   it("the setup command names the address, the publishable key and no secret", () => {
@@ -65,5 +66,20 @@ describe("sync text", () => {
     expect(newestFinished([going, ...d.syncRuns])).toBe(d.syncRuns[0]);
     expect(newestFinished([going])).toBeNull();
     expect(newestFinished([])).toBeNull();
+  });
+  it("desktop words", () => {
+    expect(desktopHeld(1)).toBe(
+      "1 note is gone from your folder. Remove it from the hive too?",
+    );
+    expect(desktopState({ ...IDLE, state: "offline" })).toBe(
+      "Can't reach the hive. Will try again in 15 minutes.",
+    );
+    expect(
+      desktopState({
+        ...IDLE,
+        state: "syncing",
+        progress: { done: 1240, total: 12500 },
+      }),
+    ).toBe("Syncing… uploading files 1,240 / 12,500");
   });
 });
