@@ -1,0 +1,70 @@
+// One run of the engine for the app: `now` with the app's own config folder, key store, lock and
+// log. The app shows state in its window and menu bar, so `now`'s notifications are dropped.
+import { acquireLock } from "../../sync/src/lock.ts";
+import { now } from "../../sync/src/now.ts";
+import type { Config, ConfigStore } from "../../sync/src/config.ts";
+import { restStore } from "../../sync/src/rest-store.ts";
+import { runOnce, type Report } from "../../sync/src/run.ts";
+import { syncSession } from "../../sync/src/session.ts";
+import type { Outcome } from "./status.ts";
+
+export type RunnerDeps = {
+  config: ConfigStore;
+  keys: { read(): string | null };
+  run: (o: {
+    config: Config;
+    key: string;
+    confirmDeletes: boolean;
+    cachePath: string;
+    progress: (done: number, total: number) => void;
+  }) => Promise<Report>;
+  log: (line: string) => void;
+};
+
+export const realRun: RunnerDeps["run"] = ({
+  config,
+  key,
+  confirmDeletes,
+  cachePath,
+  progress,
+}) =>
+  runOnce({
+    root: config.folder,
+    cachePath,
+    store: restStore(config, syncSession({ ...config, key })),
+    confirmDeletes,
+    progress,
+  });
+
+export async function syncOnce(
+  d: RunnerDeps,
+  confirmDeletes: boolean,
+  progress: (done: number, total: number) => void,
+): Promise<Outcome> {
+  let ran: Outcome | null = null;
+  const code = await now(confirmDeletes, {
+    loadConfig: d.config.loadConfig,
+    loadState: d.config.loadState,
+    saveState: d.config.saveState,
+    keychainRead: () => d.keys.read(),
+    acquireLock: () => acquireLock(d.config.paths.lock),
+    run: async (o) => {
+      try {
+        const report = await d.run({
+          ...o,
+          cachePath: d.config.paths.cache,
+          progress,
+        });
+        ran = { kind: "ok", report };
+        return report;
+      } catch (error) {
+        ran = { kind: "error", error };
+        throw error;
+      }
+    },
+    notify: () => {},
+    log: d.log,
+  });
+  if (ran) return ran;
+  return code === 2 ? { kind: "not-set-up" } : { kind: "skipped" };
+}
