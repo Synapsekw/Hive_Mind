@@ -25,6 +25,8 @@ type FoldApi = {
   openPanel(): void;
   /** Opens the rail; nothing happens when it is already open. */
   openRail(): void;
+  /** Shuts the rail for now (the map, zoomed in) without touching the cookie; false gives it back. */
+  holdRail(on: boolean): void;
 };
 
 const FoldContext = createContext<FoldApi | null>(null);
@@ -83,19 +85,44 @@ export function FoldProvider({
   // The latest fold, so two changes in one tick both land and the side effects stay out of
   // the state updater.
   const latest = useRef(initial);
+  // The map holds the rail shut while it is zoomed in. The hold is not the person's choice, so
+  // it is never written to the cookie and ends when the map lets go.
+  const [held, setHeld] = useState(false);
+  const heldNow = useRef(false);
+  const shown = (f: Fold): Fold =>
+    heldNow.current ? { ...f, rail: "shut" } : f;
+  const holdRail = useCallback((on: boolean) => {
+    if (heldNow.current === on) return;
+    heldNow.current = on;
+    if (latest.current.rail === "open" && foldWide()) startFold();
+    paint(shown(latest.current));
+    setHeld(on);
+  }, []);
   const change = useCallback((patch: Partial<Fold>) => {
     const next = { ...latest.current, ...patch };
     if (formatFold(next) === formatFold(latest.current)) return;
     if (next.rail !== latest.current.rail && foldWide()) startFold();
     latest.current = next;
     apply(next);
+    paint(shown(next));
     set(next);
   }, []);
 
-  const toggleRail = useCallback(
-    () => change({ rail: latest.current.rail === "open" ? "shut" : "open" }),
-    [change],
-  );
+  const toggleRail = useCallback(() => {
+    if (heldNow.current) {
+      // Asked for while the map holds it shut: the person wants it open, so the hold ends.
+      heldNow.current = false;
+      setHeld(false);
+      if (latest.current.rail === "open") {
+        if (foldWide()) startFold();
+        paint(latest.current);
+        return;
+      }
+      change({ rail: "open" });
+      return;
+    }
+    change({ rail: latest.current.rail === "open" ? "shut" : "open" });
+  }, [change]);
   const togglePanel = useCallback(
     () => change({ panel: latest.current.panel === "open" ? "shut" : "open" }),
     [change],
@@ -108,7 +135,7 @@ export function FoldProvider({
   const key = formatFold(initial);
   useEffect(() => {
     latest.current = initial;
-    paint(initial);
+    paint(shown(initial));
     set(initial);
     // `key` stands for `initial`'s two values; a new object with the same fold is no change.
   }, [key]);
@@ -135,8 +162,15 @@ export function FoldProvider({
   }, [toggleRail]);
 
   const api = useMemo(
-    () => ({ fold, toggleRail, togglePanel, openPanel, openRail }),
-    [fold, toggleRail, togglePanel, openPanel, openRail],
+    () => ({
+      fold: held ? { ...fold, rail: "shut" as const } : fold,
+      toggleRail,
+      togglePanel,
+      openPanel,
+      openRail,
+      holdRail,
+    }),
+    [fold, held, toggleRail, togglePanel, openPanel, openRail, holdRail],
   );
   const presence = useMemo(() => ({ mount, present }), [mount]);
   return (
@@ -178,6 +212,7 @@ const STILL: FoldApi = {
   togglePanel: NOOP,
   openPanel: NOOP,
   openRail: NOOP,
+  holdRail: NOOP,
 };
 
 /** The fold and its switches. Outside a FoldProvider everything is open and stays so. */
