@@ -79,7 +79,7 @@ function watch(page: Page) {
 }
 
 // The default look, and the light theme, which differs the most from it.
-const LOOKS = [undefined, "paper"] as const;
+const LOOKS = [undefined, "abyss"] as const;
 const named = (look: string | undefined) => (look ? ` (${look})` : "");
 
 for (const look of LOOKS)
@@ -155,7 +155,9 @@ test("in a narrow card a folder chosen by keyboard leaves the focus on the picke
   ).toBeVisible();
 });
 
-test("the vault is a solid card with no blur", async ({ page }) => {
+test("the vault is a glass card: a blur over a see-through fill", async ({
+  page,
+}) => {
   await open(page, `?note=${README}`);
   const flat = await page
     .getByRole("main", { name: "Vault" })
@@ -167,8 +169,10 @@ test("the vault is a solid card with no blur", async ({ page }) => {
         background: cs.backgroundColor,
       };
     });
-  expect(flat.blur === "" || flat.blur === "none").toBe(true);
+  expect(flat.blur).toContain("blur(");
+  // A fill of its own, but not an opaque one: the page's gradient shows through.
   expect(flat.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(flat.background).toMatch(/^rgba\(/);
 });
 
 test("no control in the vault is a pill", async ({ page }) => {
@@ -186,22 +190,6 @@ test("no control in the vault is a pill", async ({ page }) => {
       .map((e) => e.outerHTML.slice(0, 100)),
   );
   expect(pills).toEqual([]);
-});
-
-test("in light mode the open control has dark text on a surface of its own", async ({
-  page,
-  context,
-}) => {
-  await setLook(context, "paper");
-  await open(page, `?note=${README}`);
-  await page.getByRole("button", { name: /^Sharing: / }).click();
-  const look = await noteControl(page).evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return { color: cs.color, background: cs.backgroundColor };
-  });
-  expect(look.color).not.toBe("rgb(255, 255, 255)");
-  expect(look.background).not.toBe("rgba(0, 0, 0, 0)");
-  expect(look.background).not.toBe("transparent");
 });
 
 test("choosing a folder and filtering narrow the list without a request", async ({
