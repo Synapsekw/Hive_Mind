@@ -269,6 +269,30 @@ test("hovering a dot peeks at it and makes it hot", async ({ page }) => {
   await expect(page.locator("[data-map-peek]")).toBeHidden();
 });
 
+test("in Rings a note is picked anywhere along its title, not only at its dot", async ({
+  page,
+}) => {
+  await open(page);
+  await viewButton(page, "Rings").click();
+  const note = page
+    .locator('[data-map-dot][data-kind="note"]:not([data-locked])')
+    .first();
+  const x = Number(await note.getAttribute("data-x"));
+  const y = Number(await note.getAttribute("data-y"));
+  // 25 box units further out along the note's own ray: still inside the band (68 wide, the dot
+  // in its middle), and well outside the dot's 6 px reach.
+  const d = Math.hypot(x - 500, y - 380);
+  const p = await mapPoint(
+    page,
+    x + ((x - 500) / d) * 25,
+    y + ((y - 380) / d) * 25,
+  );
+  await page.mouse.move(p.x, p.y);
+  await expect(page.locator("[data-map-peek]")).toBeVisible();
+  await page.mouse.click(p.x, p.y);
+  await expect(note).toHaveAttribute("aria-pressed", "true");
+});
+
 test("a locked dot's peek shows only that it is private", async ({ page }) => {
   await open(page);
   await page

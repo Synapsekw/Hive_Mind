@@ -24,6 +24,7 @@ import {
 } from "./ambient";
 import { toScreen } from "./camera";
 import { buildHitGrid, hitTest, type HitGrid } from "./hitGrid";
+import { rimHit, spikeLength } from "./rim";
 import { projectOrbit, type OrbitProjection } from "./orbit3d";
 import {
   canvasDpr,
@@ -124,6 +125,8 @@ const MAX_REACH = 24;
 const MIN_REACH = 8;
 /** The smallest hit radius in Rings, whose big hives pack dots tighter. */
 const MIN_REACH_RINGS = 6;
+/** How far outside its own slot a pointer still picks a note on the rim, in screen px. */
+const RIM_SLOP = 4;
 const THEME_ATTRS = ["data-theme"];
 const GLIDE_MS = 900;
 /** A move within one view (the timeline's columns as the day turns): no wave. */
@@ -828,10 +831,22 @@ export function MapCanvas(props: Props): JSX.Element {
         (dotDiameter(n, p.scene.dotScale) / 2) * (i === p.hot ? 1.7 : 1);
       return Math.max(min, r) / sc;
     };
-    return hitTest(grid, bx, by, MAX_REACH / sc, (i) => {
+    const dot = hitTest(grid, bx, by, MAX_REACH / sc, (i) => {
       if (!eligible(i)) return false;
       const [x, y] = pos[i] ?? CENTRE;
       return Math.hypot(x - bx, y - by) <= reach(i);
+    });
+    // The instrument ring draws a note as a tick or a title across the band and a spike beyond
+    // it: the whole of that is the note, not only the point its dot would sit on.
+    const rim = p.view === "rings" ? p.scene.rim : null;
+    if (dot !== null || !rim) return dot;
+    return rimHit(rim, bx, by, {
+      eligible,
+      out: (i) =>
+        p.model.nodes[i]?.locked
+          ? 0
+          : spikeLength(p.scene.marks?.spike[i] ?? 0),
+      slop: RIM_SLOP / sc,
     });
   };
 

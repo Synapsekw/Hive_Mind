@@ -4,7 +4,7 @@
 // note is being written to now. Geometry that only changes with the scene, the filter or the
 // zoom step is kept as Path2Ds; a frame is a few dozen strokes and the titles that have room.
 import type { Animating, FrameState, Palette } from "./renderer";
-import { RIM, type RimLayout } from "./rim";
+import { RIM, STUB, spikeLength, type RimLayout } from "./rim";
 import type { Scene } from "./scene";
 import type { MapModel } from "./types";
 import { hotCounts } from "./writes";
@@ -14,8 +14,6 @@ const TAU = Math.PI * 2;
 const WEB_MAX = 2000;
 /** Neighbouring titles are at least this far apart on screen (px). */
 const TITLE_GAP = 15;
-/** A note with no writes still shows where its spike would be. */
-const STUB = 3;
 const DIM = 0.12;
 /** A node outside the preview/hover keep-set. */
 const SOFT = 0.32;
@@ -205,7 +203,7 @@ function build(
       }
       if (!on) return;
       const reach = n.locked ? 0 : (scene.marks?.spike[i] ?? 0);
-      const len = reach > 0 ? STUB + (RIM.SPIKE - STUB) * reach : STUB;
+      const len = spikeLength(reach);
       if (len > longest[t]!) longest[t] = len;
       const p = dimmed ? softSpikes : hot ? hotSpikes[t]!.path : spikes;
       p.moveTo(...polar(out, a));
