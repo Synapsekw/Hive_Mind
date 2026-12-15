@@ -264,6 +264,47 @@ publishable key. Put them in `web/.env.local` (copy `web/.env.example`) and run 
   them the invitation is still saved, and Settings answers "Invitation saved, but the email
   could not be sent. Use Send again."
 
+## Import a vault's files
+
+The files a vault's notes mention go into the gallery with
+`pnpm import:files "<vault folder>" Main --dry-run` (report only), then without `--dry-run`.
+It signs in as you (email and password, or `HIVE_PERSON_EMAIL` / `HIVE_PERSON_PASSWORD`),
+uploads by resumable upload, and can be stopped and run again. If you are in more than one
+hive, add `--hive "<name>"` to say which one the files go into (the same flag works on
+`pnpm import:vault`). Files up to 2 GB: the bucket
+allows that since `files_bucket_2gb`, and the project-wide limit in the dashboard
+(Storage → Settings → Upload file size limit) must be at least 2 GB too.
+
+**First real run: try 1 to 3 files first.** Point the import at one folder or file with
+`--include <folder or file>` and use `--concurrency 3` or lower. Pick files that prove the
+risky parts:
+
+- [ ] A file whose name has spaces and `( ) + , ;` (such a name is kept as it is in the key).
+- [ ] A file over 50 MB. This proves the project-wide upload limit in the dashboard was raised.
+- [ ] Stop one upload partway (Ctrl-C), then run the same command again. An interrupted file
+      starts again from byte 0 on the next run; nothing is left half-registered.
+- [ ] Open each imported file in the gallery and check it opens.
+
+Then run it over the whole vault. After a run, check in the SQL editor (replace `<member>` and
+`<workspace>` with your member id and workspace id):
+
+```sql
+-- every imported files row has an object in storage (expect 0 rows)
+select f.storage_path from public.files f
+ where f.storage_path like '<member>/<workspace>/%'
+   and not exists (select 1 from storage.objects o
+                    where o.bucket_id = 'files' and o.name = f.storage_path);
+
+-- every object under your folder has a files row (expect 0 rows)
+select o.name from storage.objects o
+ where o.bucket_id = 'files' and o.name like '<member>/<workspace>/%'
+   and not exists (select 1 from public.files f where f.storage_path = o.name);
+
+-- every file is homed on a note (expect 0 rows)
+select id, storage_path from public.files
+ where workspace_id = '<workspace>' and note_id is null;
+```
+
 ## Hosting and the connector
 
 This puts the web app on the internet and lets a colleague connect Claude or ChatGPT by pasting
