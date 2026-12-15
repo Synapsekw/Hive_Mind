@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { fixturePayload } from "../../../map/fixture";
 import { HiveMap } from "../../../map/Map";
+import { EMPTY_WRITES } from "../../../map/types";
 import { fixtureWrites } from "../../../map/writes";
 
 /** A whole number above zero from a query value, at most `max`; anything else is undefined. */
@@ -16,7 +17,9 @@ function count(param: string | string[] | undefined, max: number) {
 // `?items=5000` grows the fixture (up to 5,000 items) for the performance test. `?inbox=2` says
 // that many wait in the inbox, so the panel's "Needs you" row and the folded strip's badge show.
 // `?old=1` gives the sample notes created dates spread over the last 1,000 days, so the Timeline
-// picks a wider scale than days. The map gets the fixture's sample write history.
+// picks a wider scale than days. The map gets the fixture's sample write history; `?nowrites=1`
+// gives it none, as a database from before the write history would, so the panels' empty words
+// show.
 export default async function DevMapPage({
   searchParams,
 }: {
@@ -24,6 +27,7 @@ export default async function DevMapPage({
     items?: string | string[];
     inbox?: string | string[];
     old?: string | string[];
+    nowrites?: string | string[];
   }>;
 }) {
   if (process.env.NODE_ENV === "production") notFound();
@@ -32,6 +36,7 @@ export default async function DevMapPage({
   const items = count(params.items, 5000);
   const inbox = count(params.inbox, 99);
   const old = count(params.old, 1) !== undefined;
+  const nowrites = count(params.nowrites, 1) !== undefined;
   const now = Date.now();
   const payload = fixturePayload(now, {
     ...(items !== undefined ? { items } : {}),
@@ -42,7 +47,7 @@ export default async function DevMapPage({
       payload={payload}
       now={now}
       inbox={inbox}
-      writes={fixtureWrites(payload, now)}
+      writes={nowrites ? EMPTY_WRITES : fixtureWrites(payload, now)}
     />
   );
 }
