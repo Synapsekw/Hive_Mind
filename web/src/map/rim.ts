@@ -14,7 +14,7 @@ export const RIM = {
   /** A full-length spike. */
   SPIKE: 76,
   HUB: 174,
-  AGENT: 64,
+  AGENT: 80,
   /** The circle the group names sit on. */
   LABEL: 350,
 } as const;
@@ -113,7 +113,7 @@ export function rimLayout(model: MapModel): RimLayout {
   });
 
   p.agents.forEach((i, j) => {
-    pos[i] = polar(RIM.AGENT, -TAU / 4 + (j * TAU) / p.agents.length);
+    pos[i] = polar(RIM.AGENT, -0.96 + (j * TAU) / p.agents.length);
   });
   return { pos, angle, lane, lanes, sectors, order, labels };
 }

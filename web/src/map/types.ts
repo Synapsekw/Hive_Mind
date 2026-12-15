@@ -42,7 +42,7 @@ export type MapNode = {
   topics?: string[];
 };
 
-export type View = "rings" | "timeline" | "orbit";
+export type View = "rings" | "timeline";
 export type NodeKind = "root" | "hub" | "note" | "file" | "agent";
 
 export type ModelNode = {

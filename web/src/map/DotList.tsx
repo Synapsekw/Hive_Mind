@@ -1,60 +1,10 @@
-// The map's dots as real buttons, for the keyboard and screen readers. The list is visually
-// hidden; the canvas draws what it means (a focused button makes its dot hot and ringed). Each
-// item is memoised and takes plain values only (never the model or a node object), so a filter,
-// a selection or a new arrangement touches only the attributes that moved, and React never has
-// to compare a 5,000-node model once per item.
-import { memo } from "react";
+// The keyboard equivalent of the canvas. Reuse one native button per slot and
+// delegate the events to the list. Regrouping a dense hive can change 5,000
+// positions at once, without mounting or reconciling 5,000 React subtrees.
+import { memo, useLayoutEffect, useRef } from "react";
 import { ariaLabels } from "./nodeShape";
-import type { MapModel, NodeKind } from "./types";
+import type { MapModel } from "./types";
 import s from "./map.module.css";
-
-const f1 = (v: number) => v.toFixed(1);
-
-const Item = memo(function Item({
-  i,
-  label,
-  kind,
-  topic,
-  locked,
-  on,
-  sel,
-  x,
-  y,
-  onFocusDot,
-  onPick,
-}: {
-  i: number;
-  label: string;
-  kind: NodeKind;
-  topic: number;
-  locked: boolean;
-  on: boolean;
-  sel: boolean;
-  x: string;
-  y: string;
-  onFocusDot: (i: number | null) => void;
-  onPick: (i: number) => void;
-}) {
-  return (
-    <li>
-      <button
-        type="button"
-        aria-label={label}
-        aria-pressed={sel}
-        data-map-dot=""
-        data-kind={kind}
-        data-topic={topic}
-        data-locked={locked ? "" : undefined}
-        data-lit={on ? "" : undefined}
-        data-x={x}
-        data-y={y}
-        onFocus={() => onFocusDot(i)}
-        onBlur={() => onFocusDot(null)}
-        onClick={() => onPick(i)}
-      />
-    </li>
-  );
-});
 
 export const DotList = memo(function DotList({
   model,
@@ -74,28 +24,73 @@ export const DotList = memo(function DotList({
   onFocusDot(i: number | null): void;
   onPick(i: number): void;
 }) {
-  const labels = ariaLabels(model);
+  const list = useRef<HTMLUListElement>(null);
+  const buttons = useRef<HTMLButtonElement[]>([]);
+  const previous = useRef<{
+    model: MapModel;
+    pos: typeof pos;
+    lit: boolean[];
+    sel: number | null;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    const ul = list.current!;
+    const nodes = buttons.current;
+    const prev = previous.current;
+    const rebuild = prev?.model !== model;
+    const labels = ariaLabels(model);
+    const fresh = document.createDocumentFragment();
+    while (nodes.length > model.nodes.length)
+      nodes.pop()!.parentElement!.remove();
+    for (const n of model.nodes) {
+      const i = n.i;
+      let button = nodes[i];
+      if (!button) {
+        const li = document.createElement("li");
+        button = document.createElement("button");
+        button.type = "button";
+        button.value = String(i);
+        button.dataset.mapDot = "";
+        li.append(button);
+        fresh.append(li);
+        nodes.push(button);
+      }
+      if (rebuild) {
+        // Only the model's safe, plain-text label can reach the accessible name.
+        button.setAttribute("aria-label", labels[i]!);
+        button.dataset.kind = n.kind;
+        button.dataset.topic = String(n.topic);
+        button.toggleAttribute("data-locked", n.locked);
+      }
+      if (rebuild || prev?.pos !== pos) {
+        const [x, y] = pos[i] ?? [500, 380];
+        button.dataset.x = x.toFixed(1);
+        button.dataset.y = y.toFixed(1);
+      }
+      if (rebuild || lit[i] !== prev?.lit[i])
+        button.toggleAttribute("data-lit", !!lit[i]);
+      if (rebuild || i === sel || i === prev?.sel)
+        button.setAttribute("aria-pressed", String(i === sel));
+    }
+    if (fresh.firstChild) ul.append(fresh);
+    previous.current = { model, pos, lit, sel };
+  }, [model, pos, lit, sel]);
+
   return (
-    <ul aria-label="Items on the map" className={s.srList} data-view={view}>
-      {model.nodes.map((n, k) => {
-        const [x, y] = pos[n.i] ?? [500, 380];
-        return (
-          <Item
-            key={n.i}
-            i={n.i}
-            label={labels[k]!}
-            kind={n.kind}
-            topic={n.topic}
-            locked={n.locked}
-            on={!!lit[n.i]}
-            sel={sel === n.i}
-            x={f1(x)}
-            y={f1(y)}
-            onFocusDot={onFocusDot}
-            onPick={onPick}
-          />
-        );
-      })}
-    </ul>
+    <ul
+      aria-label="Items on the map"
+      className={s.srList}
+      data-view={view}
+      ref={list}
+      onFocus={(event) => {
+        if (event.target instanceof HTMLButtonElement)
+          onFocusDot(Number(event.target.value));
+      }}
+      onBlur={() => onFocusDot(null)}
+      onClick={(event) => {
+        if (event.target instanceof HTMLButtonElement)
+          onPick(Number(event.target.value));
+      }}
+    />
   );
 });

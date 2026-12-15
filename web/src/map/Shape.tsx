@@ -1,4 +1,4 @@
-// A node's mark as a small DOM element, for the detail rail (at 9 px) and the Orbit view. The map
+// A node's mark as a small DOM element, for the detail rail (at 9 px). The map
 // itself draws its marks on the canvas (renderer.ts).
 import type { CSSProperties } from "react";
 import { colour, size } from "./nodeShape";

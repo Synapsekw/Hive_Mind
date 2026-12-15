@@ -5,7 +5,7 @@
 // its default URL check drops `javascript:` and friends, links open in a new tab, and an image
 // becomes a link to it so nothing remote is fetched just by opening a note. An image that is
 // already inside a link becomes plain text, so an anchor never sits inside an anchor.
-import { createContext, useContext } from "react";
+import { memo, createContext, useContext } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { stripFrontmatter } from "./format";
@@ -42,7 +42,7 @@ const components: Components = {
   img: ({ src, alt }) => <Image src={src} alt={alt} />,
 };
 
-export function Markdown({ body }: { body: string }) {
+export const Markdown = memo(function Markdown({ body }: { body: string }) {
   return (
     <div className={s.markdown}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
@@ -50,4 +50,4 @@ export function Markdown({ body }: { body: string }) {
       </ReactMarkdown>
     </div>
   );
-}
+});

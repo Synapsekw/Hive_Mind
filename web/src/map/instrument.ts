@@ -6,12 +6,23 @@
 import type { Animating, FrameState, Palette } from "./renderer";
 import { RIM, STUB, spikeLength, type RimLayout } from "./rim";
 import type { Scene } from "./scene";
+import {
+  drawCore,
+  drawMark,
+  drawTrail,
+  traceWire,
+  wire,
+  type Wire,
+} from "./ringMotion";
+import { agentMark } from "./ringSignals";
 import type { MapModel } from "./types";
 import { hotCounts } from "./writes";
 
 const TAU = Math.PI * 2;
 /** At most this many links are drawn at rest. */
 const WEB_MAX = 2000;
+/** Only these links need moving control points. The remainder stay cached. */
+const MOVING_LINKS = 360;
 /** Neighbouring titles are at least this far apart on screen (px). */
 const TITLE_GAP = 15;
 const DIM = 0.12;
@@ -59,6 +70,9 @@ type Paths = {
 
 type Cache = {
   web: Path2D;
+  resting: Path2D;
+  wires: Map<number, Wire>;
+  byId: Map<string, number>;
   bands: Path2D[];
   hotBand: boolean[];
   paths: Paths | null;
@@ -115,15 +129,27 @@ const onRim = (model: MapModel, i: number) => {
   return k === "note" || k === "file";
 };
 
+// The same curve is used in both directions, including during hover.
+function edgeKey(model: MapModel, u: number, v: number) {
+  return Math.min(u, v) * model.nodes.length + Math.max(u, v);
+}
+
 function cacheFor(scene: Scene, model: MapModel, rim: RimLayout): Cache {
   let c = caches.get(scene);
   if (c) return c;
   const web = new Path2D();
+  const resting = new Path2D();
+  const wires = new Map<number, Wire>();
   let drawn = 0;
   for (const [u, v] of model.edges) {
     if (drawn >= WEB_MAX) break;
     if (!onRim(model, u) || !onRim(model, v)) continue;
-    curve(web, rim.angle[u]!, rim.angle[v]!);
+    const a = rim.angle[u]!,
+      b = rim.angle[v]!;
+    if (drawn < MOVING_LINKS) {
+      wires.set(edgeKey(model, u, v), wire(a, b, drawn));
+      curve(resting, a, b);
+    } else curve(web, a, b);
     drawn++;
   }
   const bands = rim.sectors.map((s) => {
@@ -140,10 +166,16 @@ function cacheFor(scene: Scene, model: MapModel, rim: RimLayout): Cache {
   const glow =
     top === 0 ? -1 : (counts[busy] ?? 0) > 0 ? busy : counts.indexOf(top);
   const offRim: number[] = [];
-  for (const n of model.nodes)
+  const byId = new Map<string, number>();
+  for (const n of model.nodes) {
     if (n.kind === "hub" || n.kind === "agent") offRim.push(n.i);
+    if (n.id !== null) byId.set(n.id, n.i);
+  }
   c = {
     web,
+    resting,
+    wires,
+    byId,
     bands,
     hotBand,
     paths: null,
@@ -203,7 +235,7 @@ function build(
       }
       if (!on) return;
       const reach = n.locked ? 0 : (scene.marks?.spike[i] ?? 0);
-      const len = spikeLength(reach);
+      const len = spikeLength(reach) * (hot ? 0.62 : 0.4);
       if (len > longest[t]!) longest[t] = len;
       const p = dimmed ? softSpikes : hot ? hotSpikes[t]!.path : spikes;
       p.moveTo(...polar(out, a));
@@ -231,7 +263,7 @@ const ROOM_STEP = 8;
  * `text` cut to fit `room` px (rounded down to a ROOM_STEP), with an ellipsis; "" when not even
  * one letter fits. Measured once per font, room step and text.
  */
-function cutText(
+export function cutText(
   ctx: CanvasRenderingContext2D,
   text: string,
   roomPx: number,
@@ -321,7 +353,19 @@ function paint(
   const cssW = ctx.canvas.width / dpr;
   const cssH = ctx.canvas.height / dpr;
   const c = cacheFor(scene, model, rim);
-  const wanted = rim.sectors.map((_, t) => titleEvery(rim, t, s));
+  const radius = RIM.R * s;
+  const fontPx = Math.min(12, Math.max(8, radius * 0.042));
+  const wanted = rim.sectors.map((sector) =>
+    f.labelsOn === false || rim.lanes > 1 || radius < 115
+      ? 0
+      : Math.max(
+          1,
+          Math.ceil(
+            (fontPx * 1.25) / (sector.step * (RIM.R + RIM.BAND / 2) * s),
+          ),
+        ),
+  );
+  const focus = f.hot === null ? -1 : (model.nodes[f.hot]?.topic ?? -1);
   // While the camera moves the titles keep the step they had; they are chosen again at rest.
   const stale =
     !c.paths ||
@@ -370,28 +414,44 @@ function paint(
     );
   }
 
+  const overview = f.full || f.cam.k < 1.8;
+  const active = overview && !f.reducedMotion && f.sel === null;
+  const seconds = active ? (f.clock ?? f.time) / 1000 : 0;
+  const web = active && c.wires.size > 0;
+
   // The web of links, then the links of the hovered and the selected note, bright.
-  ctx.globalAlpha = 0.12;
+  ctx.globalAlpha = focus >= 0 ? 0.05 : 0.105;
   ctx.strokeStyle = pal.fg;
-  ctx.lineWidth = 0.6 * px;
+  ctx.lineWidth = 0.64 * px;
   ctx.stroke(c.web);
+  if (web) {
+    ctx.beginPath();
+    for (const w of c.wires.values()) traceWire(ctx, w, seconds);
+    ctx.stroke();
+  } else ctx.stroke(c.resting);
   for (const i of [f.sel, f.hot]) {
     if (i === null || !onRim(model, i)) continue;
     const p = new Path2D();
-    for (const j of model.nodes[i]!.nb)
-      if (onRim(model, j)) curve(p, rim.angle[i]!, rim.angle[j]!);
+    ctx.beginPath();
+    for (const j of model.nodes[i]!.nb) {
+      if (!onRim(model, j)) continue;
+      const w = web ? c.wires.get(edgeKey(model, i, j)) : undefined;
+      if (w) traceWire(ctx, w, seconds);
+      else curve(p, rim.angle[i]!, rim.angle[j]!);
+    }
     ctx.globalAlpha = 0.85;
     ctx.strokeStyle = pal.accent;
     ctx.lineWidth = 1.2 * px;
     ctx.stroke(p);
+    ctx.stroke();
   }
 
   // The band, sector by sector.
   ctx.lineWidth = px;
   c.bands.forEach((band, t) => {
-    const busy = c.hotBand[t];
+    const busy = c.hotBand[t] || t === focus;
     ctx.fillStyle = busy ? pal.accent : pal.fg;
-    ctx.globalAlpha = busy ? 0.08 : 0.04;
+    ctx.globalAlpha = t === focus ? 0.096 : busy ? 0.065 : 0.045;
     ctx.fill(band);
     ctx.strokeStyle = busy ? pal.accent : pal.fg;
     ctx.globalAlpha = (busy ? 0.75 : 0.22) * (paths.groupOn[t] ? 1 : 0.4);
@@ -408,7 +468,7 @@ function paint(
   }
 
   // Ticks by freshness, then the spikes.
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = focus >= 0 ? 0.45 : 0.78;
   paths.ticks.forEach((p, level) => {
     ctx.strokeStyle = pal.fresh[level]!;
     ctx.stroke(p);
@@ -433,28 +493,46 @@ function paint(
     ctx.stroke(h.path);
   }
 
-  // Hubs, agents, the swarm and the index.
+  // Keep the same core and agent identities in the reduced-motion frame.
+  if (overview) drawCore(ctx, pal, px, seconds);
+  if (scene.agents.length) {
+    ctx.globalAlpha = 0.12;
+    ctx.strokeStyle = pal.fg;
+    ctx.lineWidth = 0.8 * px;
+    ctx.beginPath();
+    ctx.arc(RIM.CX, RIM.CY, RIM.AGENT, 0, TAU);
+    ctx.stroke();
+  }
+
+  // Hubs, agents and the index.
   for (const i of c.offRim) {
     const n = model.nodes[i]!;
     const [x, y] = posOf(n.i);
-    ctx.globalAlpha =
-      (f.lit[n.i] === false ? DIM : soft && !soft.has(n.i) ? SOFT : 1) *
-      (n.kind === "agent" ? 0.8 : 1);
-    ctx.fillStyle = n.kind === "hub" ? pal.hub : pal.fg2;
+    const alpha = f.lit[i] === false ? DIM : soft && !soft.has(i) ? SOFT : 1;
+    const mark =
+      n.kind === "agent" && n.id ? f.signals?.live.get(n.id) : undefined;
+    if (mark) {
+      drawMark(ctx, pal, x, y, px, mark, seconds, alpha);
+      continue;
+    }
+    ctx.globalAlpha = alpha * (n.kind === "agent" ? 0.8 : 1);
+    ctx.fillStyle =
+      n.kind !== "hub"
+        ? pal.fg2
+        : !f.full
+          ? pal.hub
+          : c.hotBand[n.topic] || n.topic === focus
+            ? pal.accent
+            : pal.fg2;
     ctx.beginPath();
     ctx.arc(
       x,
       y,
-      (n.kind === "hub" ? 4.5 : 3.2) * (n.i === f.hot ? 1.4 : 1),
+      (n.kind === "hub" ? (n.topic === focus ? 4 : 3) : 2.1) * px,
       0,
       TAU,
     );
     ctx.fill();
-  }
-  if (f.cam.k < 1.8) {
-    ctx.globalAlpha = 0.6;
-    ctx.fillStyle = pal.brand;
-    for (const [x, y] of scene.core) ctx.fillRect(x - 0.6, y - 0.6, 1.2, 1.2);
   }
   ctx.globalAlpha = 1;
   ctx.fillStyle = pal.fg;
@@ -466,9 +544,49 @@ function paint(
   ctx.closePath();
   ctx.fill();
 
+  // Resolve both endpoints against this layout. A different grouping can
+  // omit the target, or paint a different note in its slot.
+  let flying = false;
+  if (active && f.signals) {
+    for (const trail of f.signals.trails) {
+      const from = c.byId.get(trail.agentId),
+        to = c.byId.get(trail.noteId);
+      if (from === undefined || to === undefined || !f.lit[from] || !f.lit[to])
+        continue;
+      const agent = model.nodes[from]!,
+        note = model.nodes[to]!;
+      if (
+        agent.kind !== "agent" ||
+        !agent.mine ||
+        note.kind !== "note" ||
+        note.locked ||
+        !note.mine
+      )
+        continue;
+      const angle = rim.angle[to]!;
+      const dest =
+        rim.lanes === 1 ? polar(RIM.R + RIM.BAND + 6, angle) : posOf(to);
+      const mark =
+        f.signals.live.get(trail.agentId) ?? agentMark(trail.agentId);
+      if (
+        drawTrail(
+          ctx,
+          pal,
+          px,
+          mark,
+          posOf(from),
+          angle,
+          dest,
+          f.time - trail.t0,
+        )
+      )
+        flying = true;
+    }
+  }
+
   // The slot of the hovered, the selected and the keyboard-focused note.
   const marked: [number | null, string, number][] = [
-    [f.hot, pal.accent, 0.28],
+    [f.hot, pal.accent, 1],
     [f.sel, pal.fg, 0],
     [f.focusRing, pal.accent, 0],
   ];
@@ -479,8 +597,8 @@ function paint(
     const p = new Path2D();
     wedge(
       p,
-      rim.angle[i]! - step / 2,
-      rim.angle[i]! + step / 2,
+      rim.angle[i]! - step * (i === f.hot ? 0.77 : 0.5),
+      rim.angle[i]! + step * (i === f.hot ? 0.77 : 0.5),
       r0 - 2,
       r1 + 2,
     );
@@ -549,8 +667,6 @@ function paint(
   rim.order.forEach((list, t) => {
     const every = c.every[t]!;
     if (every === 0) return;
-    const stepPx = rim.sectors[t]!.step * (RIM.R + RIM.BAND / 2) * s;
-    const fontPx = Math.round(Math.max(9, Math.min(12, stepPx * every * 0.82)));
     list.forEach((i, j) => {
       const n = model.nodes[i]!;
       const forced = wantsLabel(i);
@@ -559,7 +675,12 @@ function paint(
       const [x, y] = screen(...polar(RIM.R + 6, a));
       if (x < -room || x > cssW + room || y < -room || y > cssH + room) return;
       ctx.font = `${forced ? 600 : 400} ${fontPx}px ${font}`;
-      const text = cutText(ctx, n.title, room);
+      const chars = Math.max(
+        4,
+        Math.floor((RIM.BAND * s - 11) / (fontPx * 0.55)),
+      );
+      const text =
+        n.title.length > chars ? n.title.slice(0, chars - 1) + "…" : n.title;
       // A slot is a tick or a title, never neither: a titled slot whose title has no room gets
       // the tick `build` left out for it.
       if (!text) {
@@ -572,13 +693,16 @@ function paint(
       ctx.rotate(flip ? a + Math.PI : a);
       ctx.textAlign = flip ? "right" : "left";
       ctx.globalAlpha =
-        f.lit[i] === false ? DIM : !forced && soft && !soft.has(i) ? SOFT : 1;
-      ctx.fillStyle = forced
-        ? pal.fg
-        : hot(i)
-          ? pal.accent
-          : pal.fresh[Math.max(2, scene.fresh[i] ?? 0)]!;
-      ctx.fillText(text, 0, 0);
+        f.lit[i] === false
+          ? DIM
+          : forced
+            ? 1
+            : soft && !soft.has(i)
+              ? SOFT
+              : (0.35 + (0.6 * (scene.fresh[i] ?? 0)) / 7) *
+                (focus !== -1 && focus !== t ? 0.53 : 1);
+      ctx.fillStyle = i === f.hot ? pal.bg : hot(i) ? pal.accent : pal.fg;
+      ctx.fillText(text, 0, 0, Math.max(1, RIM.BAND * s - 10));
       ctx.restore();
     });
   });
@@ -622,19 +746,35 @@ function paint(
   }
 
   if (f.labelsOn !== false) {
-    ctx.font = `600 12px ${font}`;
     scene.groupLabels.forEach((g, t) => {
       const sec = rim.sectors[t];
       if (!sec) return;
-      const [gx, gy] = screen(
-        ...polar(RIM.R + RIM.BAND + 4 + paths.longest[t]! + 18, sec.mid),
+      ctx.font =
+        (focus === t ? "600 " : "500 ") +
+        (cssW < 680 ? 10.5 : 12.5) +
+        "px " +
+        font;
+      const [x, gy] = screen(...polar(RIM.R * 1.61, sec.mid));
+      const width = ctx.measureText(g.text).width;
+      const gx = Math.min(
+        cssW - width / 2 - 10,
+        Math.max(width / 2 + 10, x + Math.cos(sec.mid) * width * 0.32),
       );
-      ctx.textAlign = g.align === "centre" ? "center" : g.align;
-      ctx.globalAlpha = paths.groupOn[t] ? 1 : 0.4;
-      ctx.fillStyle = c.hotBand[t] ? pal.accent : pal.fg;
-      ctx.fillText(g.text, gx, gy);
+      ctx.textAlign = "center";
+      ctx.globalAlpha = paths.groupOn[t] ? 0.92 : 0.4;
+      ctx.fillStyle = c.hotBand[t] || t === focus ? pal.accent : pal.fg;
+      if (cssW < 680) {
+        // Keep names tangent to the rim on phones, away from the floating rail.
+        const room = Math.max(0, radius * 1.61 * (sec.a1 - sec.a0) - 5);
+        if (room < 18) return;
+        ctx.save();
+        ctx.translate(x, gy);
+        ctx.rotate(sec.mid + ((Math.sin(sec.mid) > 0 ? -1 : 1) * Math.PI) / 2);
+        ctx.fillText(cutText(ctx, g.text, room), 0, 0, room);
+        ctx.restore();
+      } else ctx.fillText(g.text, gx, gy);
     });
   }
   ctx.globalAlpha = 1;
-  return false;
+  return flying ? "motion" : active ? "ambient" : false;
 }

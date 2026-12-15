@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { framesFor, framesOf, openBig } from "./frames";
+import { framesFor, openBig } from "./frames";
 
 test("a 5,000-item map zooms smoothly", async ({ page }) => {
   await page.goto("/dev/map?items=5000", { waitUntil: "networkidle" });
@@ -54,7 +54,7 @@ test("switching Rings to Timeline at 5,000 items stays smooth", async ({
   page,
 }) => {
   await openBig(page);
-  const { f, p95, longest } = await framesOf(page, () =>
+  const { f, p95, longest } = await framesFor(page, () =>
     page
       .getByRole("group", { name: "View" })
       .getByRole("button", { name: "Timeline", exact: true })

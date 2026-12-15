@@ -21,6 +21,11 @@ export function TodayButton({
     <button
       type="button"
       data-today=""
+      title={
+        (open ? "Fit map" : "Zoom in to browse") +
+        " · " +
+        todayName(today, needs)
+      }
       className={s.todayBtn}
       aria-label={todayName(today, needs)}
       aria-expanded={open}
@@ -28,9 +33,9 @@ export function TodayButton({
       onClick={onToggle}
     >
       <span aria-hidden="true" className={s.todayBtnWord}>
-        Today
+        {open ? "Overview" : "Zoom in"}
       </span>
-      <span aria-hidden="true">{today}</span>
+      <span aria-hidden="true">{open ? "−" : "+"}</span>
       {needs > 0 && <span aria-hidden="true" className={s.todayBtnDot} />}
     </button>
   );

@@ -966,3 +966,60 @@
 .closing .refused {
   margin: 0;
 }
+
+/* On the map, keep the navigation floating beside the drawing. */
+:global([data-map-shell]) .rail {
+  box-sizing: border-box;
+}
+:global([data-map-shell]) .foot {
+  margin-top: 0;
+}
+:global([data-map-shell]) .row {
+  min-height: 36px;
+}
+@media (max-width: 699px) {
+  :global([data-map-shell]) .rail {
+    width: 48px !important;
+    padding: 7px 4px !important;
+    gap: 7px !important;
+    border-radius: 16px;
+  }
+  :global([data-map-shell]) .row {
+    justify-content: center;
+  }
+  :global([data-map-shell]) .rowLabel,
+  :global([data-map-shell]) .accountText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  :global([data-map-shell]) .brand,
+  :global([data-map-shell]) .agents,
+  :global([data-map-shell]) .chevron {
+    display: none;
+  }
+  :global([data-map-shell]) .accountButton {
+    justify-content: center;
+    padding: 2px;
+    min-height: 34px;
+  }
+  :global([data-map-shell]) .accountButton > .accountName {
+    display: none;
+  }
+  :global([data-map-shell]) .avatarBlank {
+    display: flex;
+    background: var(--fill-on);
+    color: var(--fg);
+  }
+  :global([data-map-shell]) .account .menu {
+    right: auto;
+    width: min(245px, 76vw);
+  }
+  :global([data-map-shell]) .count {
+    position: absolute;
+    right: 0;
+    top: 0;
+  }
+}

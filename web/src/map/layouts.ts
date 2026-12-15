@@ -1,4 +1,4 @@
-// One pure function per view, from the model to positions in the 1000 x 760 box (orbit: 3D).
+// One pure function per view, from the model to positions in the 1000 x 760 box.
 // Ported from the prototype's geometry in docs/ui/map.dc.html (`build()`).
 import { BOX } from "./graph";
 import { rimLayout } from "./rim";
@@ -6,7 +6,6 @@ import { COLUMNS, columnOf, pickScale, type Scale } from "./timescale";
 import type { MapModel } from "./types";
 
 type P2 = [number, number];
-type P3 = [number, number, number];
 export type Sector = { a0: number; w: number; mid: number };
 
 const CX = 500;
@@ -307,32 +306,4 @@ export function layout(
         timeline(model, parts(model), scale ?? timelineScale(model, now)),
       );
   }
-}
-
-/** 3D positions around the origin, one per model node. */
-export function orbit(model: MapModel): [number, number, number][] {
-  const p = parts(model);
-  const out = new Array<P3>(model.nodes.length);
-  out[0] = [0, 0, 0];
-  const A = p.agents.length;
-  p.agents.forEach((id, t) => {
-    const an = (t * TAU) / A;
-    out[id] = [340 * Math.cos(an), 0, 340 * Math.sin(an)];
-  });
-  p.items.forEach((list, i) => {
-    const s = p.sec[i]!;
-    out[p.hubs[i]!] = [140 * Math.cos(s.mid), 0, 140 * Math.sin(s.mid)];
-    list.forEach((id, j) => {
-      const lon = s.a0 + s.w * ((j * 0.618034) % 1);
-      const u = Math.max(-1, Math.min(1, (2 * (j + 0.5)) / list.length - 1));
-      const lat = Math.asin(u) * 0.82;
-      const R = model.nodes[id]!.kind === "file" ? 285 : 250;
-      out[id] = [
-        R * Math.cos(lat) * Math.cos(lon),
-        R * Math.sin(lat),
-        R * Math.cos(lat) * Math.sin(lon),
-      ];
-    });
-  });
-  return Array.from(out, (q): P3 => q ?? [0, 0, 0]);
 }

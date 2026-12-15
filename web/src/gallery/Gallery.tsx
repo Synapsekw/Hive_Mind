@@ -12,6 +12,7 @@
 // may do, and the screen changes only when the server agrees.
 import {
   useEffect,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -148,7 +149,10 @@ export function Gallery({
   const views = useRef<HTMLDivElement>(null);
   const pill = useSlidingPill(views, '[aria-pressed="true"]', filters.view);
 
-  const folderFiles = (id: string) => memberships.get(id) ?? EMPTY;
+  const folderFiles = useCallback(
+    (id: string) => memberships.get(id) ?? EMPTY,
+    [memberships],
+  );
   const tree = useMemo(() => folderTree(folders), [folders]);
   const ordered = useMemo(
     () => tree.flatMap((t) => [t.folder, ...t.children]),
@@ -190,23 +194,30 @@ export function Gallery({
     serverKey !== null && serverResult?.key === serverKey
       ? serverResult.files
       : files;
-  const shown = applyFilters(pool, filters, sessions, folderFiles, now);
-  const groups =
-    filters.view === "session" ? groupBySession(shown, sessions) : null;
-  const inOrder = groups
-    ? groups.flatMap((g) => g.files)
-    : [...shown].sort(newestFirst);
-  const slides = inOrder.filter(viewable);
+  // Opening a file or moving through the viewer leaves the visible order intact.
+  const { shown, groups, inOrder, slides } = useMemo(() => {
+    const shown = applyFilters(pool, filters, sessions, folderFiles, now);
+    const groups =
+      filters.view === "session" ? groupBySession(shown, sessions) : null;
+    const inOrder = groups
+      ? groups.flatMap((g) => g.files)
+      : [...shown].sort(newestFirst);
+    return { shown, groups, inOrder, slides: inOrder.filter(viewable) };
+  }, [pool, filters, sessions, folderFiles, now]);
   const slide = viewing ? slides.findIndex((f) => f.id === viewing) : -1;
   const picked = shown.find((f) => f.id === selected) ?? null;
 
-  const counts = scopeCounts(files);
+  const counts = useMemo(() => scopeCounts(files), [files]);
   const loadedIds = useMemo(() => new Set(files.map((f) => f.id)), [files]);
-  const folderCounts = new Map(
-    folders.map((f) => [
-      f.id,
-      [...folderFiles(f.id)].filter((id) => loadedIds.has(id)).length,
-    ]),
+  const folderCounts = useMemo(
+    () =>
+      new Map(
+        folders.map((f) => [
+          f.id,
+          [...folderFiles(f.id)].filter((id) => loadedIds.has(id)).length,
+        ]),
+      ),
+    [folders, folderFiles, loadedIds],
   );
   const holdingOf = (fileId: string) =>
     new Set(

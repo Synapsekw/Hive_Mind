@@ -15,7 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { longDate } from "./format";
 import { folderMark, noteMark } from "./marks";
-import { Markdown } from "./Markdown";
+import dynamic from "next/dynamic";
 import { NoteMenu } from "./NoteMenu";
 import { NoteTopics } from "./NoteTopics";
 import {
@@ -52,6 +52,10 @@ import { withoutTitle } from "./withoutTitle";
  * A confirming press sooner than this after the question opened, or after the press before it,
  * is taken as part of a double click or a burst, not as an answer.
  */
+const Markdown = dynamic(() => import("./Markdown").then((m) => m.Markdown), {
+  loading: () => <p role="status">Loading note…</p>,
+});
+
 const CONFIRM_AFTER_MS = 500;
 
 function Release({

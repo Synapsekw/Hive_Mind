@@ -20,6 +20,21 @@ async function setFold(context: BrowserContext, fold: string) {
 
 async function open(page: Page, path = "/dev/map") {
   await page.goto(path, { waitUntil: "networkidle" });
+  if (path.startsWith("/dev/map")) {
+    await page.getByRole("button", { name: "Search and filter" }).click();
+    await page.locator("#hv-search").blur();
+    // Exercise explicit navigation expansion only when this test starts with the open preference.
+    const cookie = (await page.context().cookies()).find(
+      (c) => c.name === "hive-fold",
+    );
+    const expand = page.getByRole("button", { name: "Unfold navigation" });
+    if (!cookie?.value.startsWith("shut") && (await expand.isVisible()))
+      await expand.click();
+    await expect(page.locator("html")).not.toHaveAttribute(
+      "data-folding",
+      /.*/,
+    );
+  }
   await expect(
     page.getByRole("complementary", { name: "Navigation" }),
   ).toBeVisible();
@@ -131,6 +146,7 @@ test("a reload keeps the fold: the server already draws it", async ({
   await page.getByRole("button", { name: "Fold navigation" }).click();
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
   await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Search and filter" }).click();
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
   await widthIs(leftRail(page), 60);
   const cookies = await context.cookies(ORIGIN);
@@ -182,9 +198,9 @@ test("a window narrower than 700 px does not fold and shows no fold button", asy
   await expect(railButton(page)).toBeHidden();
   await expect(panelButton(page)).toBeHidden();
   await expect(todayButton(page)).toBeHidden();
-  // The rail is not the 60 px strip: it keeps its labels.
+  // On a phone the rail remains a compact row of icons with accessible names.
   const box = (await leftRail(page).boundingBox())!;
-  expect(box.width).toBeGreaterThan(100);
+  expect(box.width).toBeLessThan(60);
   await expect(
     page
       .getByRole("navigation", { name: "Main" })
@@ -196,7 +212,7 @@ test("a window narrower than 700 px does not fold and shows no fold button", asy
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
   await expect(html(page)).toHaveAttribute("data-panel", "shut");
   const box2 = (await leftRail(page).boundingBox())!;
-  expect(box2.width).toBeGreaterThan(100);
+  expect(box2.width).toBeLessThan(60);
 });
 
 // ---- The right panel ----
@@ -238,14 +254,14 @@ test("the ] key toggles the panel, and holding it toggles once", async ({
   await expect(html(page)).toHaveAttribute("data-panel", "open");
 });
 
-test("a cookie of open.open starts with the panel open", async ({
+test("a restored open panel does not reserve space without a selection", async ({
   page,
   context,
 }) => {
   await setFold(context, "open.open");
   await open(page);
   await expect(html(page)).toHaveAttribute("data-panel", "open");
-  await expect(rightPanel(page)).toBeVisible();
+  await expect(rightPanel(page)).toBeHidden();
 });
 
 test("] does nothing on a page without a panel", async ({ page }) => {
@@ -294,7 +310,7 @@ test("the Today button's dot shows only when something waits, in the accent colo
   const [bg, acc] = await page.evaluate(() => {
     const d = document.querySelector('[class*="todayBtnDot"]')!;
     const probe = document.createElement("span");
-    probe.style.color = "var(--acc)";
+    probe.style.color = "var(--on-brand)";
     document.body.append(probe);
     const c = getComputedStyle(probe).color;
     probe.remove();
@@ -305,7 +321,7 @@ test("the Today button's dot shows only when something waits, in the accent colo
     "color",
     await page.evaluate(() => {
       const probe = document.createElement("span");
-      probe.style.color = "var(--muted)";
+      probe.style.color = "var(--on-brand)";
       document.body.append(probe);
       const c = getComputedStyle(probe).color;
       probe.remove();

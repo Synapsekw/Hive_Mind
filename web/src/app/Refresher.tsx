@@ -1,31 +1,35 @@
 "use client";
 
-// Renders nothing. Asks the server for a fresh map when the window regains focus, at most once
-// a minute.
+// Refresh visible maps independently of gestures. Never queue overlapping reads.
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useTransition, useRef } from "react";
 
-const MIN_GAP_MS = 60_000;
+const MIN_GAP_MS = 30_000;
 
 export function Refresher() {
   const router = useRouter();
+  const [pending, transition] = useTransition();
+  const busy = useRef(false);
+  busy.current = pending;
   useEffect(() => {
     let last = Date.now();
     const refresh = () => {
       const t = Date.now();
-      if (t - last < MIN_GAP_MS) return;
+      if (document.hidden || busy.current || t - last < MIN_GAP_MS) return;
       last = t;
-      router.refresh();
+      transition(() => router.refresh());
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();
     };
+    const timer = window.setInterval(refresh, MIN_GAP_MS);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [router]);
+  }, [router, transition]);
   return null;
 }

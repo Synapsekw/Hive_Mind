@@ -12,7 +12,6 @@ import s from "./map.module.css";
 export const VIEWS: [View, string][] = [
   ["rings", "Rings"],
   ["timeline", "Timeline"],
-  ["orbit", "Orbit"],
 ];
 
 export function TopBar({
@@ -25,7 +24,15 @@ export function TopBar({
   onKind,
   filter,
   today,
+  full,
+  onWorkspace,
+  onFull,
+  filtered,
 }: {
+  full: boolean;
+  onWorkspace: (search: boolean) => void;
+  onFull: () => void;
+  filtered: boolean;
   view: View;
   onView: (v: View) => void;
   arrange: Arrange;
@@ -53,28 +60,95 @@ export function TopBar({
             aria-pressed={view === v}
             onClick={() => onView(v)}
           >
+            <svg
+              aria-hidden="true"
+              width="17"
+              height="17"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.55"
+              strokeLinecap="round"
+            >
+              {v === "rings" ? (
+                <>
+                  <circle cx="10" cy="10" r="7.8" />
+                  <circle cx="10" cy="10" r="4.3" strokeDasharray="8 4" />
+                </>
+              ) : (
+                <path d="M2 16h16M4 12V9m4 3V4m4 8V7m4 5V2" />
+              )}
+            </svg>
             {name}
           </button>
         ))}
       </div>
-      {view === "rings" && (
-        <GroupMenu
-          label="Group by"
-          options={ARRANGES}
-          value={arrange}
-          onChange={onArrange}
-        />
+      {full ? (
+        <div className={s.headTools}>
+          <button
+            type="button"
+            id="hv-tools"
+            aria-label="Search and filter"
+            title="Search and filter (/)"
+            data-filtered={filtered ? "" : undefined}
+            onClick={() => onWorkspace(true)}
+          >
+            <svg
+              aria-hidden="true"
+              width="19"
+              height="19"
+              viewBox="0 0 20 20"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              fill="none"
+              strokeLinecap="round"
+            >
+              <circle cx="8.5" cy="8.5" r="6.4" />
+              <path d="M13.5 13.5 18 18" />
+            </svg>
+          </button>
+        </div>
+      ) : (
+        <>
+          {view === "rings" && (
+            <GroupMenu
+              label="Group by"
+              options={ARRANGES}
+              value={arrange}
+              onChange={onArrange}
+            />
+          )}
+          {view === "rings" && arrange === "topic" && kinds.length > 0 && (
+            <GroupMenu
+              label="Kind"
+              options={kinds}
+              value={kind}
+              onChange={onKind}
+            />
+          )}
+          {filter}
+          {today}
+          <button
+            type="button"
+            className={s.fullButton}
+            title="Close search and filters"
+            aria-label="Close search and filters"
+            onClick={onFull}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              aria-hidden="true"
+            >
+              <path d="M5 5l10 10M5 15 15 5" />
+            </svg>
+          </button>
+        </>
       )}
-      {view === "rings" && arrange === "topic" && kinds.length > 0 && (
-        <GroupMenu
-          label="Kind"
-          options={kinds}
-          value={kind}
-          onChange={onKind}
-        />
-      )}
-      {filter}
-      {today}
     </div>
   );
 }

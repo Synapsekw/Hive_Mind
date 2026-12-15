@@ -59,6 +59,7 @@ export function useInsets(
       const bleed =
         getComputedStyle(el).getPropertyValue("--bleed").trim() === "1";
       const inset = bleed ? insetsOf(el) : NO_INSET;
+      el.style.setProperty("--inset-left", `${inset.left}px`);
       el.style.setProperty("--inset-top", `${inset.top}px`);
       el.style.setProperty("--inset-right", `${inset.right}px`);
       el.style.setProperty("--inset-bottom", `${inset.bottom}px`);

@@ -3,7 +3,7 @@ import { fixturePayload } from "./fixture";
 import { buildModel } from "./graph";
 import { drawInstrument, pathsOf, titleEvery } from "./instrument";
 import type { FrameState, Palette } from "./renderer";
-import { rimLayout } from "./rim";
+import { RIM, rimLayout } from "./rim";
 import { buildScene } from "./scene";
 import { activity } from "./graph";
 import {
@@ -345,4 +345,140 @@ describe("what the old Rings drawing honoured", () => {
     const t = locked.topic;
     expect(got.paths!.longest[t]).toBeLessThan(76);
   });
+});
+
+describe("Ring motion", () => {
+  it("keeps the wheel moving at rest and stops for reduced motion, selection or reading zoom", () => {
+    const { scene, model, f } = world();
+    const render = (props: Partial<FrameState>) =>
+      drawInstrument(
+        fake().ctx,
+        1,
+        scene,
+        model,
+        { ...f, reducedMotion: false, ...props },
+        PAL,
+        "sans-serif",
+      );
+    expect(render({})).toBe("ambient");
+    expect(render({ reducedMotion: true })).toBe(false);
+    expect(render({ sel: model.nodes.find((n) => n.kind === "note")!.i })).toBe(
+      false,
+    );
+    expect(render({ cam: { ...f.cam, k: 1.8 } })).toBe(false);
+  });
+});
+
+it("animates a trail only while both endpoints are visible and only for its short lifetime", () => {
+  const { model, scene, f } = world();
+  const note = model.nodes.find((n) => n.kind === "note" && n.mine)!;
+  const agent = model.nodes.find((n) => n.kind === "agent" && n.mine)!;
+  const signals = {
+    live: new Map(),
+    trails: [{ noteId: note.id!, agentId: agent.id!, t0: 100 }],
+    through: 0,
+  };
+  const render = (time: number, props: Partial<FrameState> = {}) =>
+    drawInstrument(
+      fake().ctx,
+      1,
+      scene,
+      model,
+      { ...f, reducedMotion: false, time, signals, ...props },
+      PAL,
+      "sans-serif",
+    );
+  expect(render(900)).toBe("motion");
+  expect(render(900, { reducedMotion: true })).toBe(false);
+  expect(
+    render(900, { lit: f.lit.map((v, i) => (i === note.i ? false : v)) }),
+  ).toBe("ambient");
+  expect(render(4000)).toBe("ambient");
+});
+
+it("animates the core and web together", () => {
+  const { scene, model, f } = world();
+  const draw = (time: number) => {
+    const { ctx } = fake();
+    const lines: number[][] = [];
+    const curves: number[][] = [];
+    ctx.lineTo = (...args) => {
+      lines.push(args);
+    };
+    ctx.quadraticCurveTo = (...args) => {
+      curves.push(args);
+    };
+    drawInstrument(
+      ctx,
+      1,
+      scene,
+      model,
+      { ...f, reducedMotion: false, time },
+      PAL,
+      "sans-serif",
+    );
+    return { lines, curves };
+  };
+  const initial = draw(0);
+  const later = draw(2000);
+  expect(initial.lines).not.toEqual(later.lines);
+  expect(initial.curves).not.toEqual(later.curves);
+});
+
+it("leaves each agent in place and turns its distinct arcs only when motion is enabled", () => {
+  const { scene, model, f } = world();
+  const agent = model.nodes.find((n) => n.kind === "agent")!;
+  const [x, y] = f.pos[agent.i]!;
+  const signals = {
+    live: new Map([[agent.id!, { arcs: 3, phase: 0, spin: -2 }]]),
+    trails: [],
+    through: NOW,
+  };
+  const arcsAt = (time: number, reducedMotion = false) => {
+    const { ctx, arcs } = fake();
+    drawInstrument(
+      ctx,
+      1,
+      scene,
+      model,
+      { ...f, signals, reducedMotion, time },
+      PAL,
+      "sans-serif",
+    );
+    return arcs.filter(
+      ([ax, ay, , , end]) => ax === x && ay === y && end !== 2 * Math.PI,
+    );
+  };
+  expect(arcsAt(0)).toHaveLength(3);
+  expect(arcsAt(0)).not.toEqual(arcsAt(1000));
+  expect(arcsAt(500, true)).toEqual(arcsAt(1000, true));
+});
+
+it("keeps highlighted links on the same curve as the moving web", () => {
+  const { scene, model, f } = world();
+  const [from, to] = model.edges.find(([u, v]) =>
+    [u, v].every((i) => ["note", "file"].includes(model.nodes[i]!.kind)),
+  )!;
+  const { ctx } = fake();
+  const ends: number[][] = [];
+  ctx.quadraticCurveTo = (...curve) => {
+    ends.push(curve);
+  };
+  drawInstrument(
+    ctx,
+    1,
+    scene,
+    model,
+    { ...f, reducedMotion: false, time: 1400, hot: from },
+    PAL,
+    "sans-serif",
+  );
+  const angle = scene.rim!.angle[to]!;
+  const ending = ends.filter(
+    ([, , x, y]) =>
+      x === RIM.CX + (RIM.R - 2) * Math.cos(angle) &&
+      y === RIM.CY + (RIM.R - 2) * Math.sin(angle),
+  );
+  expect(ending.length).toBeGreaterThan(1);
+  expect(ending.slice(1)).toContainEqual(ending[0]);
 });
