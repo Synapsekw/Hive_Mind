@@ -10909,7 +10909,7 @@ test("the last workspace still goes with its member, and the database's owner is
 });
 
 // ---------------------------------------------------------------- topics
-// 20261215105840_topics.sql. A topic is a row of public.entities; a note is attached
+// <stamp>_topics.sql. A topic is a row of public.entities; a note is attached
 // to it by a row of public.note_entities.
 
 const TP_POLICY = /row-level security/;
@@ -11228,7 +11228,7 @@ test("an agent never removes a note from a topic: only the note's owner, as a pe
 });
 
 // ---------------------------------------------------------------- topics on the map
-// 20261215105840_topics_view.sql. Two more kinds, and map_graph carries each
+// <stamp>_topics_view.sql. Two more kinds, and map_graph carries each
 // readable note's topics and the hive's topic list.
 
 const TV_KINDS = [
