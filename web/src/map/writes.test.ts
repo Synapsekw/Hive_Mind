@@ -253,4 +253,15 @@ describe("fixtureWrites", () => {
     expect(a.recent.length).toBeLessThanOrEqual(50);
     expect(Object.keys(a.counts).length).toBeGreaterThan(0);
   });
+  it("is busy in one group only: every hot note shares the newest note's group", () => {
+    const m = writeMarks(model, fixtureWrites(payload, NOW), NOW);
+    const groups = new Set(
+      model.nodes.filter((n) => m.hot[n.i] === 1).map((n) => n.topic),
+    );
+    expect(groups.size).toBe(1);
+    const newest = model.nodes
+      .filter((n) => n.kind === "note" && !n.locked)
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0]!;
+    expect([...groups]).toEqual([newest.topic]);
+  });
 });

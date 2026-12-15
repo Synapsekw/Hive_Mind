@@ -164,17 +164,30 @@ function hash(id: string): number {
   return h >>> 0;
 }
 
-/** Sample write history for the fixture hive: the development map and the tests. */
+/**
+ * Sample write history for the fixture hive: the development map and the tests. Only one group is
+ * being written to now (the group of the most recently changed readable note), so the ring at rest
+ * is grey with colour in one place: every other note changed within the hour gets its last write
+ * an hour and a minute earlier and no 24-hour count, so it is not "hot".
+ */
 export function fixtureWrites(payload: MapPayload, now: number): MapWrites {
   const counts: Record<string, number> = {};
   const recent: MapWrites["recent"] = [];
   const days: MapWrites["days"] = [];
+  let busy: { at: number; topic: string } | null = null;
+  for (const n of payload.nodes) {
+    if (n.kind !== "note" || n.locked) continue;
+    const at = Date.parse(n.updated_at);
+    if (Number.isFinite(at) && (!busy || at > busy.at))
+      busy = { at, topic: n.topic };
+  }
   for (const n of payload.nodes) {
     if (n.kind !== "note" || n.locked) continue;
     const at = Date.parse(n.updated_at);
     const age = now - at;
     const h = hash(n.id);
-    if (age >= 0 && age < DAY_MS) counts[n.id] = 1 + (h % 7);
+    const calm = age >= 0 && age <= HOT_MS && n.topic !== busy?.topic;
+    if (age >= 0 && age < DAY_MS && !calm) counts[n.id] = 1 + (h % 7);
     if (age >= 0 && age < 28 * DAY_MS)
       days.push({
         note_id: n.id,
@@ -183,7 +196,7 @@ export function fixtureWrites(payload: MapPayload, now: number): MapWrites {
       });
     recent.push({
       note_id: n.id,
-      at: n.updated_at,
+      at: calm ? new Date(at - HOT_MS - 60_000).toISOString() : n.updated_at,
       member_id: n.member_id,
       by_agent: n.by_agent === true,
       agent_id: n.agent_id,
