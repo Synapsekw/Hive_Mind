@@ -50,6 +50,8 @@
   border: 1px solid var(--edge-card);
   border-radius: 20px;
   background: var(--glow), var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
@@ -326,6 +328,8 @@
   border: 1px solid var(--line-hi);
   border-radius: 10px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   font-size: 12px;
 }
 
@@ -369,6 +373,8 @@
   border: 1px solid var(--line-hi);
   border-radius: 12px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   color: var(--fg);
 }
@@ -850,6 +856,8 @@
   padding: 12px 14px 16px;
   border-left: 1px solid var(--line);
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   color: var(--fg);
   overflow-y: auto;
   scrollbar-width: thin;
@@ -1047,6 +1055,8 @@
   border: 1px solid var(--line-hi);
   border-radius: 16px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   color: var(--fg);
 }
@@ -1370,6 +1380,8 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
 }
 
 .stageNote {

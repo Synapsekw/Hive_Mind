@@ -55,6 +55,8 @@
   border: 1px solid var(--edge-card);
   border-radius: 20px;
   background: var(--glow), var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   display: flex;
   flex-direction: column;
@@ -194,6 +196,8 @@
   border: 1px solid var(--line);
   border-radius: 13px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
 }
 
@@ -1166,6 +1170,8 @@
   padding: 12px 20px;
   border-top: 1px solid var(--line);
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
 }
 
 /* In the dialog the dialog does the scrolling, not each kind. */
@@ -1251,6 +1257,8 @@
   border: 1px solid var(--line-hi);
   border-radius: 20px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   color: var(--fg);
   display: flex;

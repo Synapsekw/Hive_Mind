@@ -125,3 +125,14 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
+
+/* A browser without backdrop blur: glass becomes a solid dark fill with the same line. */
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  :root {
+    --glass: #17181b;
+    --glass2: #17181b;
+    --surface: #18191c;
+  }
+}

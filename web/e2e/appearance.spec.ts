@@ -320,3 +320,21 @@ test("printing in dark mode gives dark text on a light page", async ({
   expect(brightness(printed)).toBeLessThan(0.3);
   expect(brightness(body)).toBeGreaterThan(0.8);
 });
+
+test("the page is a gradient and the rail and card are glass over it", async ({
+  page,
+}) => {
+  await page.goto("/dev/vault", { waitUntil: "networkidle" });
+  const look = await page.evaluate(() => {
+    const blur = (el: Element | null) =>
+      el ? getComputedStyle(el).backdropFilter : "";
+    return {
+      page: getComputedStyle(document.body).backgroundImage,
+      rail: blur(document.querySelector('[aria-label="Navigation"]')),
+      card: blur(document.querySelector("main")),
+    };
+  });
+  expect(look.page).toContain("gradient");
+  expect(look.rail).toContain("blur(");
+  expect(look.card).toContain("blur(");
+});

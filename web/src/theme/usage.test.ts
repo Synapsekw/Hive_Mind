@@ -87,13 +87,11 @@ describe("token usage under web/src", () => {
     expect([...new Set(hits)]).toEqual([]);
   });
 
-  it("uses no glass and no theme scope", () => {
+  it("uses no theme scope and none of the old glass tokens", () => {
     const hits: string[] = [];
     for (const { file, src } of all) {
       if (file === "theme/usage.test.ts") continue;
       for (const gone of [
-        "backdrop-filter",
-        "backdropFilter",
         "data-scope",
         "data-reach",
         "data-dots",
