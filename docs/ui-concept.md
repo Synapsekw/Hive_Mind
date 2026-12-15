@@ -43,20 +43,20 @@ replaced the Keystone glass look ([[2026-11-22-decision-13-keystone-glass-look-w
 which replaced the navy look the first map was built with. The fixed colours are in
 [`ui/base.json`](ui/base.json); a theme changes only its accent.
 
-| Token      | Choice                                                                                                                                                                                                                                                                                                                                                                               |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Background | The page gradient (`--page`): two soft lights, one at the top left and one at the bottom right, over a diagonal of dark greys. It is the same in every theme                                                                                                                                                                                                                         |
-| Map card   | Glass: 5.5% white over the page, a backdrop blur of 22 px with 150% saturation, a 1 px line, 20 px radius. In the full-bleed layout the map canvas runs under the glass (section 3)                                                                                                                                                                                                  |
-| Side panel | The same glass and line as the card                                                                                                                                                                                                                                                                                                                                                  |
-| Left rail  | The same glass and line as the card                                                                                                                                                                                                                                                                                                                                                  |
-| Popovers   | Menus, the filter list and the account popover use `--pop`, a 99% opaque dark fill with no blur, because text behind a 90% fill showed through. A browser without backdrop blur gets solid fills everywhere                                                                                                                                                                          |
-| Text       | The same in every theme: `text`, a second text grey, `muted` and `quiet`, all from `base.json`                                                                                                                                                                                                                                                                                       |
-| Accent     | The theme's one accent. Fills that mark "active" or "primary" use it as a single colour; an active nav row is the accent at 10% with the theme's own active text                                                                                                                                                                                                                     |
-| Type       | Geist 400 / 500 / 600, self-hosted, with tabular figures for counts. Counts and labels are Geist in sentence case; there are no uppercase labels. JetBrains Mono is kept only for code-like text (paths, tokens, code)                                                                                                                                                               |
-| Controls   | 8 px radius (7 px inside the 10 px view-switch track). Hairlines brighten on hover, never thicken: the line moves from 11% to 20% white                                                                                                                                                                                                                                              |
-| Nav rows   | 24 px icon slot, then the label. Active row: the accent fill plus a 3 px bar of the accent on the rail's outer edge                                                                                                                                                                                                                                                                  |
-| Depth      | Depth is the glass itself and the blur behind it. No drop shadows on controls. Backdrop blur costs the GPU on every frame; section 7 says how that is measured                                                                                                                                                                                                                       |
-| Motion     | Dots glide between views in a staggered wave; in Timeline and Orbit hubs and the freshest dots breathe, the orbit turns and links fire a pulse. The Rings ring does not rotate and its links fire no pulses; the swarm at its centre is still, and is drawn only below 180% zoom. Shared tokens `--dur-fast`, `--dur`, `--dur-slow`, `.rise`; easing `cubic-bezier(0.16, 1, 0.3, 1)` |
+| Token      | Choice                                                                                                                                                                                                                                                                                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Background | The page gradient (`--page`): two soft lights, one at the top left and one at the bottom right, over a diagonal of dark greys. It is the same in every theme                                                                                                                                                                                                   |
+| Map card   | Glass: 5.5% white over the page, a backdrop blur of 22 px with 150% saturation, a 1 px line, 20 px radius. In the full-bleed layout the map canvas runs under the glass (section 3)                                                                                                                                                                            |
+| Side panel | The same glass and line as the card                                                                                                                                                                                                                                                                                                                            |
+| Left rail  | The same glass and line as the card                                                                                                                                                                                                                                                                                                                            |
+| Popovers   | Menus, the filter list and the account popover use `--pop`, a 99% opaque dark fill with no blur, because text behind a 90% fill showed through. A browser without backdrop blur gets solid fills everywhere                                                                                                                                                    |
+| Text       | The same in every theme: `text`, a second text grey, `muted` and `quiet`, all from `base.json`                                                                                                                                                                                                                                                                 |
+| Accent     | The theme's one accent. Fills that mark "active" or "primary" use it as a single colour; an active nav row is the accent at 10% with the theme's own active text                                                                                                                                                                                               |
+| Type       | Geist 400 / 500 / 600, self-hosted, with tabular figures for counts. Counts and labels are Geist in sentence case; there are no uppercase labels. JetBrains Mono is kept only for code-like text (paths, tokens, code)                                                                                                                                         |
+| Controls   | 8 px radius (7 px inside the 10 px view-switch track). Hairlines brighten on hover, never thicken: the line moves from 11% to 20% white                                                                                                                                                                                                                        |
+| Nav rows   | 24 px icon slot, then the label. Active row: the accent fill plus a 3 px bar of the accent on the rail's outer edge                                                                                                                                                                                                                                            |
+| Depth      | Depth is the glass itself and the blur behind it. No drop shadows on controls. Backdrop blur costs the GPU on every frame; section 7 says how that is measured                                                                                                                                                                                                 |
+| Motion     | Dots glide between views in a staggered wave; in Timeline and Orbit hubs breathe, the orbit turns and links fire a pulse. The Rings ring does not rotate and its links fire no pulses; the swarm at its centre is still, and is drawn only below 180% zoom. Shared tokens `--dur-fast`, `--dur`, `--dur-slow`, `.rise`; easing `cubic-bezier(0.16, 1, 0.3, 1)` |
 
 ### Themes
 
@@ -559,22 +559,22 @@ the plain force graph ([[2026-11-20-decision-07-brain-dashboard-is-the-map]]).
 
 ## 5. Overlays and states
 
-| Overlay or state         | Behaviour                                                              |
-| ------------------------ | ---------------------------------------------------------------------- |
-| Command palette          | Not built. Searches notes, entities, files and actions                 |
-| Share dialog             | Private, group or named members; shows what will change                |
-| Handshake                | Not built. Names the entity only; share or decline; a decline is final |
-| Contradiction resolver   | Not built. Two facts side by side with owners and dates                |
-| Token dialog             | Name, workspace, trust tier, expiry; token shown once                  |
-| First run                | Not built. Empty map with the onboarding steps and a connect action    |
-| No hive yet              | The home page's empty state with the New hive form                     |
-| Hive switcher            | Popover from the hive's name: hives, role, tick, New hive              |
-| Hive being deleted       | Banner on every screen with the date; an owner can cancel              |
-| Import a folder          | Panel in the vault: pick, summary, destination, progress               |
-| Token revoked or expired | Not built. Inbox item with a regenerate action                         |
-| Write rejected           | Not built. Inbox item with the attempted path and the reason           |
-| Synthesis failed         | Not built. Entity page shows the last good version with a retry        |
-| Offline                  | Not built. Map freezes with a reconnect notice                         |
+| Overlay or state         | Behaviour                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Command palette          | Not built. Searches notes, entities, files and actions                                                          |
+| Share dialog             | Private, group or named members; shows what will change                                                         |
+| Handshake                | Not built. Names the entity only; share or decline; a decline is final                                          |
+| Contradiction resolver   | Not built. Two facts side by side with owners and dates                                                         |
+| Token dialog             | Name, workspace, trust tier, expiry; token shown once                                                           |
+| First run                | Not built. Empty map with the onboarding steps and a connect action                                             |
+| No hive yet              | The home page's empty state with the New hive form                                                              |
+| Hive switcher            | Popover from the hive's name: hives, role, tick, New hive                                                       |
+| Hive being deleted       | Banner on every screen with the date; an owner can cancel                                                       |
+| Import a folder          | Panel in the vault: pick, summary, destination, progress                                                        |
+| Token revoked or expired | Settings lists revoked and expired agents under the Agents tab; there is no inbox item and no regenerate action |
+| Write rejected           | Not built. Inbox item with the attempted path and the reason                                                    |
+| Synthesis failed         | Not built. Entity page shows the last good version with a retry                                                 |
+| Offline                  | Not built. Map freezes with a reconnect notice                                                                  |
 
 ## 6. Accessibility
 
@@ -603,12 +603,12 @@ drawn on demand; ambient motion (hub breathing, orbit turn) is throttled to abou
 ticks and spikes into paths cached per scene, writes titles only where there is room and only on
 screen, and draws at most 2,000 links at rest. A browser check (`e2e/map-perf.spec.ts`)
 keeps the 95th-percentile frame of a one-second wheel zoom on 5,000 items under 34 ms, and the same
-limit holds for the glide after choosing another grouping and after switching Rings to
-Timeline; neither glide may have a frame of a second or more. The instrument ring draws no halos. A soft halo under the freshest dots (the two freshest
-levels) and a glow on hubs appears only in the plain dot drawing that Rings uses while the dots glide
-in from another view or grow in after a refresh, and it is skipped when more than 400 notes are at
-those levels, because stamping a halo per fresh note on every frame while all the dots move broke
-the 34 ms limit at 5,000 items. The glass costs
+limit holds for the glide after switching Rings to Timeline (a refresh or a regroup in
+Rings applies at once, with no glide); no glide may have a frame of a second or more. The instrument ring draws no halos. Halos under the freshest dots, and hub halos, appear only in
+the plain dot drawing Rings uses while the dots bloom in at first load or glide in from another
+view; Timeline and Orbit draw no halos (their hubs keep a breathing glow). Halos are skipped when
+more than 400 notes are at the two freshest levels, because stamping a halo per fresh note on every
+frame while all the dots move broke the 34 ms limit at 5,000 items. The glass costs
 the GPU a backdrop blur on every frame, and a headless browser without a GPU hides that cost, so
 `e2e/zoom-map-perf.spec.ts` measures the zoomed map with the GPU on at a device scale factor of 2
 (the perf project runs on one worker). In development, `/dev/map?items=N`
