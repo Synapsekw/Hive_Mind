@@ -69,6 +69,24 @@ describe("foldAware", () => {
     }
   });
 
+  it("measures each instance once when two listen on the same root", () => {
+    const { root, attrs, fire } = fakeRoot();
+    const a = vi.fn();
+    const b = vi.fn();
+    const ra = foldAware(a, root);
+    const rb = foldAware(b, root);
+    attrs.add(FOLDING_ATTR);
+    ra.onResize();
+    rb.onResize();
+    // The first instance's handler clears the mark; the second still flushes its own work.
+    fire("flex-basis");
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).toHaveBeenCalledTimes(1);
+    expect(attrs.has(FOLDING_ATTR)).toBe(false);
+    ra.dispose();
+    rb.dispose();
+  });
+
   it("stops listening once disposed", () => {
     const { root, listeners } = fakeRoot();
     const r = foldAware(() => {}, root);

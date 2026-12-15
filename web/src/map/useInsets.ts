@@ -4,7 +4,12 @@
 // bottom"` inside the map's root (the rail, the strip and the bar, the side panel, the panels).
 // It applies only where the canvas runs under them: the root sets `--bleed: 1` in the
 // fit-the-screen layout; elsewhere the inset is zero. The same figures are set on the root as
-// `--inset-right` and `--inset-bottom`, so the zoom control stays in the free corner.
+// `--inset-top`, `--inset-right` and `--inset-bottom`, so the zoom control and its legend stay
+// in the free area.
+//
+// While the rail folds (the map holds it shut when it zooms in, in a layout effect that runs
+// before this one) nothing is measured: one measure lands when the fold ends, with the rail and
+// the panels both in place, so the camera glides once.
 import { useLayoutEffect, type RefObject } from "react";
 import { NO_INSET, type Inset } from "./camera";
 import { foldAware } from "./foldResize";
@@ -54,13 +59,14 @@ export function useInsets(
       const bleed =
         getComputedStyle(el).getPropertyValue("--bleed").trim() === "1";
       const inset = bleed ? insetsOf(el) : NO_INSET;
+      el.style.setProperty("--inset-top", `${inset.top}px`);
       el.style.setProperty("--inset-right", `${inset.right}px`);
       el.style.setProperty("--inset-bottom", `${inset.bottom}px`);
       camera.current?.setInset(inset);
     };
-    measure();
     // A rail fold animates the rail's width: measure once, when it ends (as the stage does).
     const fold = foldAware(measure, document.documentElement);
+    fold.onResize();
     const ro = new ResizeObserver(fold.onResize);
     ro.observe(el);
     el.querySelectorAll("[data-inset]").forEach((n) => ro.observe(n));

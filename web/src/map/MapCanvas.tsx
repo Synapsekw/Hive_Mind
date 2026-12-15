@@ -95,6 +95,8 @@ type Props = {
   onLanded?(pos: [number, number][], view: View, model: MapModel): void;
   /** The zoom once the camera has come to rest (not in Orbit). */
   onSettledK?(k: number): void;
+  /** The zoom control's Fit was pressed (before the camera fits). */
+  onFit?(): void;
 };
 
 type Tween = {
@@ -752,11 +754,15 @@ export function MapCanvas(props: Props): JSX.Element {
   ]);
 
   // The settled zoom, for the map's zoomed-in level (zoomState.ts). Orbit has its own zoom.
+  // Only when the camera settles: a view switch alone must not report the old view's zoom (every
+  // switch fits the view, so a settle follows). The mount, before any settle, reports nothing;
+  // the first measure of the stage settles and reports once.
   const settledKRef = useRef(props.onSettledK);
   settledKRef.current = props.onSettledK;
   useEffect(() => {
-    if (view !== "orbit") settledKRef.current?.(cam.current.k);
-  }, [camera.settled, view, cam]);
+    if (camera.settled === 0 || latest.current.view === "orbit") return;
+    settledKRef.current?.(cam.current.k);
+  }, [camera.settled, cam]);
 
   // Hit testing runs against where the dots land, not where a glide has them mid-way.
   const grid = useMemo(() => buildHitGrid(pos), [pos]);
@@ -867,7 +873,10 @@ export function MapCanvas(props: Props): JSX.Element {
         k={orbiting ? orbitZoom : cam.current.k}
         settledK={orbiting ? orbitZoom : settledK}
         onZoom={(f) => (orbiting ? orbitZoomBy(f) : api.current.zoomBy(f))}
-        onFit={() => props.cameraRef.current?.fitView()}
+        onFit={() => {
+          props.onFit?.();
+          props.cameraRef.current?.fitView();
+        }}
         names={props.labelsOn}
         onNames={props.onNames}
         legend={props.legend}

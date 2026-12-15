@@ -10,6 +10,7 @@ import {
   useDeferredValue,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -208,7 +209,7 @@ export function HiveMap({
     () => writeMarks(model, writes, now),
     [model, writes, now],
   );
-  const feed = useMemo(
+  const feedRaw = useMemo(
     () => feedRows(model, writes, now, 6),
     [model, writes, now],
   );
@@ -330,6 +331,18 @@ export function HiveMap({
       });
     return m;
   }, [payload, now]);
+  // The feed names the viewer's own agents as the Agents panel and the rail do (their own name);
+  // anyone else's keep what feedRows gives ("<member>, <provider>", "<member>'s agent").
+  const feed = useMemo(() => {
+    const agentOf = new Map<string, string | null>(
+      writes.recent.map((r) => [`${r.note_id}:${r.at}`, r.agent_id]),
+    );
+    return feedRaw.map((r) => {
+      const id = agentOf.get(r.key);
+      const name = id ? agentInfo.get(id)?.name : null;
+      return name ? { ...r, who: name } : r;
+    });
+  }, [feedRaw, writes, agentInfo]);
   const agents: AgentRow[] = useMemo(
     () =>
       model.nodes
@@ -389,7 +402,9 @@ export function HiveMap({
     [],
   );
   if (zoomed && view !== "rings") setZoomed(false);
-  useEffect(() => {
+  // A layout effect, before useInsets': the fold has started (`data-folding`) when the insets
+  // look, so they wait for its end and measure once.
+  useLayoutEffect(() => {
     holdRail(zoomed);
     return () => holdRail(false);
   }, [zoomed, holdRail]);
@@ -458,14 +473,21 @@ export function HiveMap({
       setFire({ from: i, at: performance.now() });
       const p = posRef.current;
       const n = model.nodes[i];
-      // Framing the pick never crosses the zoom line: zoomed in it stays in, and in Rings zoomed
-      // out it stays out (the panels come up only when the person zooms in).
-      if (n && p[i])
-        cameraRef.current?.frameOn(
-          [p[i]!, ...n.nb.map((j) => p[j]).filter((v) => v !== undefined)],
-          zoomedRef.current ? ZOOM_IN_K : 1,
-          zoomedRef.current || viewNow.current !== "rings" ? 3 : PICK_OUT_K,
-        );
+      // Framing the pick never crosses the zoom line: zoomed in it stays in (panning only), and
+      // in Rings zoomed out it stays out (the panels come up only when the person zooms in).
+      const cam = cameraRef.current;
+      if (n && p[i] && cam) {
+        if (zoomedRef.current) {
+          // Zoomed in, the zoom stays where it is: the map only pans to the note.
+          const k = Math.max(cam.k(), ZOOM_IN_K);
+          cam.frameOn([p[i]!], k, k);
+        } else
+          cam.frameOn(
+            [p[i]!, ...n.nb.map((j) => p[j]).filter((v) => v !== undefined)],
+            1,
+            viewNow.current !== "rings" ? 3 : PICK_OUT_K,
+          );
+      }
     },
     [model, openPanel],
   );
@@ -633,6 +655,7 @@ export function HiveMap({
           cam?.zoomBy(1 / 1.25);
           break;
         case "0":
+          wantZoom.current = false;
           cam?.fitView();
           break;
         case "ArrowLeft":
@@ -648,6 +671,7 @@ export function HiveMap({
           cam?.panBy(0, -PAN);
           break;
         case "Escape":
+          wantZoom.current = false;
           setSelKey(null);
           cam?.fitView();
           break;
@@ -764,6 +788,9 @@ export function HiveMap({
             fire={fire}
             onLanded={onLanded}
             onSettledK={onSettledK}
+            onFit={() => {
+              wantZoom.current = false;
+            }}
           />
           <DotList
             model={model}

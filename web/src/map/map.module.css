@@ -1506,6 +1506,12 @@
   gap: 0;
 }
 
+/* Zoomed out the bars rest; each time the panels come up the animation starts again (not by
+   remounting them, which would drop the focus of a row). */
+.root:not([data-zoomed]) .panels .fill {
+  animation: none;
+}
+
 .pn .barRow {
   grid-template-columns: minmax(0, 6.5em) minmax(0, 1fr) auto;
   padding: 3px 6px;
@@ -1586,6 +1592,18 @@
     overflow-x: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--fill-on) transparent;
+    /* The row runs on past the edge: its last 48 px fade, so the cut reads as "more". */
+    padding-right: 32px;
+    -webkit-mask-image: linear-gradient(
+      to right,
+      var(--fg) calc(100% - 48px),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      var(--fg) calc(100% - 48px),
+      transparent
+    );
   }
 
   .pnWide {
@@ -1602,6 +1620,9 @@
     grid-template-rows: none;
     grid-auto-rows: 150px;
     overflow: visible;
+    padding-right: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 
   .pnWide {
@@ -1739,6 +1760,17 @@
   .root[data-zoomed] .panelsIn {
     transform: none;
     opacity: 1;
+  }
+
+  /* The legend opens up from the zoom control: no higher than the free area, scrolling inside
+     when a short window has the panels up. */
+  .zoomLegend {
+    max-height: calc(
+      100cqh - max(8px, var(--inset-bottom, 0px)) - var(--inset-top, 0px) - 56px
+    );
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--fill-on) transparent;
   }
 
   /* The zoom control keeps to the free corner: left of the side panel, above the panels. */

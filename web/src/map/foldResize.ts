@@ -37,9 +37,11 @@ export function foldAware(
     pending = false;
     measure();
   };
+  // Several instances may listen on one root (the stage, the map's insets): whichever handler
+  // runs first clears the mark, and every one still flushes its own pending measure.
   const onEnd = (e: { propertyName: string }) => {
-    if (e.propertyName !== FOLD_PROPERTY || !root.hasAttribute(FOLDING_ATTR))
-      return;
+    if (e.propertyName !== FOLD_PROPERTY) return;
+    if (!pending && !root.hasAttribute(FOLDING_ATTR)) return;
     root.removeAttribute(FOLDING_ATTR);
     flush();
   };

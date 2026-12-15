@@ -4,8 +4,8 @@
 // loaded (the map and its write history); nothing asks the server. Out of sight, inert and out
 // of the accessibility tree while the map is zoomed out.
 import Link from "next/link";
-import type { CSSProperties } from "react";
-import { ago } from "./ago";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { ago, agoWords } from "./ago";
 import { daySeries } from "./sparkline";
 import s from "./map.module.css";
 import type { Preview } from "./MapCanvas";
@@ -50,6 +50,16 @@ export function Panels({
   shown: boolean;
 }) {
   const today = useCountUp(shown ? act.today : 0);
+  // Zooming out makes the panels inert: focus inside them moves to the Today button rather than
+  // falling to the page. Before paint, while the focused element is still the active one (as
+  // the side panel does when it shuts).
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (shown) return;
+    const active = document.activeElement;
+    if (active && ref.current?.contains(active))
+      document.querySelector<HTMLElement>("[data-today]")?.focus();
+  }, [shown]);
   const series = daySeries(act);
   const peak = Math.max(1, ...series);
   const most = Math.max(1, ...act.perMember.map((m) => m.count));
@@ -58,6 +68,7 @@ export function Panels({
   const history = feed.length > 0 || grid.cells.some((v) => v > 0);
   return (
     <section
+      ref={ref}
       id="hv-panels"
       aria-label="Activity"
       className={s.panels}
@@ -76,6 +87,7 @@ export function Panels({
                     type="button"
                     className={s.feedRow}
                     data-hot={r.hot ? "" : undefined}
+                    aria-label={`${r.where}, written by ${r.who}, ${agoWords(now - r.at)}`}
                     onClick={() => onPick(r.node)}
                   >
                     <span className={s.feedWhen}>{ago(now - r.at)}</span>
@@ -113,8 +125,7 @@ export function Panels({
           <h3>
             By person <span>today</span>
           </h3>
-          {/* Keyed on `shown`, so the bars grow in each time the panels come up. */}
-          <div className={s.bars} key={shown ? "on" : "off"}>
+          <div className={s.bars}>
             {act.perMember.map((m, i) => {
               const on = members.includes(m.id);
               return (
