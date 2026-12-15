@@ -1,10 +1,69 @@
-{"default":"honey","note":"One record per theme, tuned by hand. tint is the opacity of the glow colour behind the centre of the map card; grid (Blueprint only) is the opacity of the accent in the card's grid lines; ramp is old, middle, fresh. Nothing is derived except the eight ramp steps and the eight topic colours; see docs/ui-concept.md section 2.","themes":[
-{"id":"honey","label":"Honey","scheme":"dark","bg":"#060606","card":"#0c0c0d","line":"#222224","text":"#f3efe8","muted":"#8d8a84","fg2":"#c6c7cf","quiet":"#7c7e88","accent":"#f5b544","onAccent":"#0e0e10","glow":"#ffb640","hub":"#f5b544","ramp":["#3a2c14","#b9791f","#ffd98a"],"tint":0.07,"activeBg":"#1e1a12","activeFg":"#ffd98a"},
-{"id":"abyss","label":"Abyss","scheme":"dark","bg":"#02060b","card":"#050b13","line":"#132231","text":"#e3f1f6","muted":"#7592a3","fg2":"#c6c7cf","quiet":"#7c7e88","accent":"#3fe0d0","onAccent":"#0e0e10","glow":"#35e6d8","hub":"#8ff5ea","ramp":["#0f2c44","#1f7fa6","#a5fff3"],"tint":0.07,"activeBg":"#0b2230","activeFg":"#9ff5ec"},
-{"id":"ember","label":"Ember","scheme":"dark","bg":"#090505","card":"#0f0808","line":"#2a1917","text":"#f6ece8","muted":"#a08a84","fg2":"#c6c7cf","quiet":"#7c7e88","accent":"#ff6a3d","onAccent":"#0e0e10","glow":"#ff5a2a","hub":"#ff9a5c","ramp":["#4a1612","#e2452a","#ffe9a8"],"tint":0.08,"activeBg":"#2a1410","activeFg":"#ffc2a8"},
-{"id":"aurora","label":"Aurora","scheme":"dark","bg":"#040807","card":"#070f0d","line":"#17272a","text":"#e8f4ef","muted":"#7f9a92","fg2":"#c6c7cf","quiet":"#7c7e88","accent":"#5ef2a8","onAccent":"#0e0e10","glow":"#56f0a6","hub":"#b79cf7","ramp":["#3b2a6e","#3f8fc4","#8dffc4"],"tint":0.06,"activeBg":"#0f2a22","activeFg":"#a8ffd2"},
-{"id":"moonstone","label":"Moonstone","scheme":"dark","bg":"#07080a","card":"#0d0f12","line":"#23262c","text":"#eef0f4","muted":"#8b909b","fg2":"#c6c7cf","quiet":"#7c7e88","accent":"#dfe6f5","onAccent":"#0e0e10","glow":"#cfe0ff","hub":"#ffffff","ramp":["#30343d","#8a93a6","#ffffff"],"tint":0.05,"activeBg":"#1b1e24","activeFg":"#ffffff"},
-{"id":"ultraviolet","label":"Ultraviolet","scheme":"dark","bg":"#07040e","card":"#0c0815","line":"#251b3a","text":"#f1ebfb","muted":"#9486ad","fg2":"#c6c7cf","quiet":"#7c7e88","accent":"#c77dff","onAccent":"#0e0e10","glow":"#d05cff","hub":"#ff9ae0","ramp":["#2d1b55","#9b4de0","#ffa8e6"],"tint":0.08,"activeBg":"#22143a","activeFg":"#e6c6ff"},
-{"id":"blueprint","label":"Blueprint","scheme":"dark","bg":"#061021","card":"#0a1830","line":"#1d3359","text":"#e6efff","muted":"#7f97c0","fg2":"#c6c7cf","quiet":"#7c7e88","accent":"#7fb4ff","onAccent":"#0e0e10","glow":"#8fc0ff","hub":"#ffd166","ramp":["#1f3d6e","#6ea0e8","#ffffff"],"tint":0.08,"grid":0.07,"activeBg":"#132a52","activeFg":"#cfe2ff"},
-{"id":"paper","label":"Paper","scheme":"light","bg":"#e9e5dc","card":"#f8f6f1","line":"#d9d3c6","text":"#1d1a16","muted":"#645e54","fg2":"#3d3d45","quiet":"#7d776b","accent":"#b8540b","onAccent":"#ffffff","glow":"#f5a524","hub":"#b8540b","ramp":["#d3ccbe","#7b7265","#1d1a16"],"tint":0.1,"activeBg":"#e6e0d3","activeFg":"#1d1a16"}
-]}
+{
+  "default": "honey",
+  "note": "One record per theme. A theme decides only its accent: accent, the text on it, the glow, the hub colour and the text of an active row. Everything else is in base.json. The eight topic colours are derived; see docs/ui-concept.md section 2.",
+  "themes": [
+    {
+      "id": "honey",
+      "label": "Honey",
+      "accent": "#f5b544",
+      "onAccent": "#0e0e10",
+      "glow": "#ffb640",
+      "hub": "#f5b544",
+      "activeFg": "#ffd98a"
+    },
+    {
+      "id": "abyss",
+      "label": "Abyss",
+      "accent": "#3fe0d0",
+      "onAccent": "#0e0e10",
+      "glow": "#35e6d8",
+      "hub": "#8ff5ea",
+      "activeFg": "#9ff5ec"
+    },
+    {
+      "id": "ember",
+      "label": "Ember",
+      "accent": "#ff7848",
+      "onAccent": "#0e0e10",
+      "glow": "#ff5a2a",
+      "hub": "#ff9a5c",
+      "activeFg": "#ffc2a8"
+    },
+    {
+      "id": "aurora",
+      "label": "Aurora",
+      "accent": "#5ef2a8",
+      "onAccent": "#0e0e10",
+      "glow": "#56f0a6",
+      "hub": "#b79cf7",
+      "activeFg": "#a8ffd2"
+    },
+    {
+      "id": "moonstone",
+      "label": "Moonstone",
+      "accent": "#dfe6f5",
+      "onAccent": "#0e0e10",
+      "glow": "#cfe0ff",
+      "hub": "#ffffff",
+      "activeFg": "#ffffff"
+    },
+    {
+      "id": "ultraviolet",
+      "label": "Ultraviolet",
+      "accent": "#c980ff",
+      "onAccent": "#0e0e10",
+      "glow": "#d05cff",
+      "hub": "#ff9ae0",
+      "activeFg": "#e6c6ff"
+    },
+    {
+      "id": "blueprint",
+      "label": "Blueprint",
+      "accent": "#7fb4ff",
+      "onAccent": "#0e0e10",
+      "glow": "#8fc0ff",
+      "hub": "#ffd166",
+      "activeFg": "#cfe2ff"
+    }
+  ]
+}

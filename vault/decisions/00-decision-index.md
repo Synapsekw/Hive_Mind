@@ -30,7 +30,8 @@ an existing file.
 
 - **D07** [[2026-11-20-decision-07-brain-dashboard-is-the-map]] — one dot per note, six views; other layouts rejected
 - **D13** [[2026-11-22-decision-13-keystone-glass-look-with-themes]] — Keystone glass look, 17 themes, light mode, theme-driven dot colours (superseded by D16)
-- **D16** [[2026-11-24-decision-16-eight-hand-tuned-themes-replace-keystone-glass]] — eight hand-tuned themes on flat surfaces replace the generated set; no mode, reach or dot-colour switches
+- **D16** [[2026-11-24-decision-16-eight-hand-tuned-themes-replace-keystone-glass]] — eight hand-tuned themes on flat surfaces replace the generated set; no mode, reach or dot-colour switches (superseded by D17)
+- **D17** [[2026-12-15-decision-17-one-glass-look-with-accent-themes]] — one grey glass look for every page, seven accent-only themes, Rings as the instrument ring, a zoomed-in level with seven panels
 
 ## Workflow
 

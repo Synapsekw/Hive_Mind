@@ -1,6 +1,6 @@
 ---
 type: spec
-status: approved
+status: shipped
 last-updated: 2026-12-15
 tags: [project/hive-mind, spec, ui, map, themes]
 related:
@@ -20,6 +20,9 @@ glass surfaces and the Geist font.
 The approved mockup is [`docs/ui/instrument-ring.mock.html`](../../ui/instrument-ring.mock.html).
 Open it in a browser. It has switches for the zoom level and for a busy or resting hive. It is a
 picture of the target, drawn with sample data, and not code to reuse.
+
+Built 2026-12-15. What was built differs from this design in the ways recorded in
+[[2026-12-15-decision-17-one-glass-look-with-accent-themes]].
 
 ## Decisions (Danijel, 2026-12-15)
 
