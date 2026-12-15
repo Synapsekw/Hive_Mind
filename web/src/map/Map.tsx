@@ -267,7 +267,7 @@ export function HiveMap({
         pos,
         act,
         now,
-        view === "rings" ? cache.rings : null,
+        null,
         view === "timeline" ? cache.scale : null,
       ),
     [model, view, pos, act, now, cache],

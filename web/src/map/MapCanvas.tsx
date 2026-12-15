@@ -126,7 +126,7 @@ const MAX_FIRE = 160;
 const ORBIT_SPIN = 0.0012; // rad per frame at 60 fps
 const ORBIT_DRAG = 0.006; // rad per px
 const ORBIT_REST_MS = 3000;
-const PULSE_VIEWS = new Set<View>(["rings"]);
+const PULSE_VIEWS = new Set<View>();
 
 export function MapCanvas(props: Props): JSX.Element {
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -339,6 +339,8 @@ export function MapCanvas(props: Props): JSX.Element {
     let drawn = p.pos;
     let layerAlpha = 1;
     let landed = false;
+    // True while the dots glide or new ones grow in; the instrument ring waits for them.
+    let gliding = false;
     const tw = tween.current;
     if (tw) {
       const r = tweenPositions(tw.from, tw.to, tw.delays, time - tw.t0, tw.dur);
@@ -348,6 +350,7 @@ export function MapCanvas(props: Props): JSX.Element {
       } else {
         drawn = r.pos;
         motion = true;
+        gliding = true;
         // The guides and links fade in as the dots arrive.
         if (tw.glide) layerAlpha = ease(Math.min(1, (time - tw.t0) / tw.end));
       }
@@ -362,6 +365,7 @@ export function MapCanvas(props: Props): JSX.Element {
       else {
         growing = { nodes: g.nodes, k: ease(Math.max(0, u)) };
         motion = true;
+        gliding = true;
       }
     }
 
@@ -456,6 +460,7 @@ export function MapCanvas(props: Props): JSX.Element {
         layerAlpha,
         orbit: proj,
         labelsOn: p.labelsOn,
+        landed: !gliding,
       },
       pal.current,
     );
