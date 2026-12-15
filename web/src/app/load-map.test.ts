@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { loadMap } from "./load-map";
-import type { MapPayload } from "../map/types";
+import { EMPTY_WRITES, type MapPayload } from "../map/types";
 
 const HIVE = "00000000-0000-4000-8000-000000000a01";
 const MEMBER = "00000000-0000-4000-8000-000000000c01";
@@ -25,7 +25,12 @@ const tokenOf = (sub: string) =>
 const OWN = { id: MEMBER, hive_id: HIVE, hive: { name: "Synapse" } };
 
 /** A stand-in client: `own` answers the read of the person's own oldest membership. */
-function stub(opts: { own: Res; rpc?: Res; user?: { id: string } | null }) {
+function stub(opts: {
+  own: Res;
+  rpc?: Res;
+  writes?: Res;
+  user?: { id: string } | null;
+}) {
   const calls: Call[] = [];
   const from = vi.fn((table: string) => {
     const call: Call = { table, ops: [] };
@@ -40,9 +45,11 @@ function stub(opts: { own: Res; rpc?: Res; user?: { id: string } | null }) {
       Promise.resolve(opts.own).then(res, rej);
     return chain;
   });
-  const rpc = vi
-    .fn()
-    .mockResolvedValue(opts.rpc ?? { data: null, error: null });
+  const rpc = vi.fn(async (name: string) =>
+    name === "map_writes"
+      ? (opts.writes ?? { data: null, error: null })
+      : (opts.rpc ?? { data: null, error: null }),
+  );
   const user = opts.user === undefined ? { id: USER } : opts.user;
   const auth = {
     getUser: vi.fn(),
@@ -55,13 +62,13 @@ function stub(opts: { own: Res; rpc?: Res; user?: { id: string } | null }) {
 }
 
 describe("loadMap", () => {
-  it("loads the hive of the person's own oldest membership with one bounded query and one map_graph call", async () => {
+  it("loads the hive of the person's own oldest membership with one bounded query, one map_graph call and one map_writes call", async () => {
     const t = stub({
       own: { data: [OWN], error: null },
       rpc: { data: payload, error: null },
     });
     const out = await loadMap(t.db);
-    expect(out).toEqual({ state: "ok", payload });
+    expect(out).toEqual({ state: "ok", payload, writes: EMPTY_WRITES });
     expect(t.calls).toHaveLength(1);
     expect(t.calls[0]!.table).toBe("members");
     expect(t.calls[0]!.ops).toEqual([
@@ -76,8 +83,9 @@ describe("loadMap", () => {
       ["order", ["id", { ascending: true }]],
       ["limit", [50]],
     ]);
-    expect(t.rpc).toHaveBeenCalledTimes(1);
+    expect(t.rpc).toHaveBeenCalledTimes(2);
     expect(t.rpc).toHaveBeenCalledWith("map_graph", { p_hive: HIVE });
+    expect(t.rpc).toHaveBeenCalledWith("map_writes", { p_hive: HIVE });
     // The id comes from the session's token: no call to the auth server is added.
     expect(t.auth.getUser).not.toHaveBeenCalled();
   });
@@ -135,5 +143,60 @@ describe("loadMap", () => {
       rpc: { data: null, error: null },
     });
     expect(await loadMap(t.db)).toEqual({ state: "error" });
+  });
+
+  it("passes the write history through", async () => {
+    const writes = {
+      counts: { n1: 3 },
+      recent: [
+        {
+          note_id: "n1",
+          at: "2026-12-15T10:00:00Z",
+          member_id: MEMBER,
+          by_agent: true,
+          agent_id: null,
+        },
+      ],
+      days: [{ note_id: "n1", day: "2026-12-15", count: 3 }],
+    };
+    const t = stub({
+      own: { data: [OWN], error: null },
+      rpc: { data: payload, error: null },
+      writes: { data: writes, error: null },
+    });
+    expect(await loadMap(t.db)).toEqual({ state: "ok", payload, writes });
+  });
+
+  it("still loads the map when map_writes fails, with no write history", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = stub({
+      own: { data: [OWN], error: null },
+      rpc: { data: payload, error: null },
+      writes: {
+        data: null,
+        error: { message: "no such function", code: "42883" },
+      },
+    });
+    expect(await loadMap(t.db)).toEqual({
+      state: "ok",
+      payload,
+      writes: EMPTY_WRITES,
+    });
+    expect(spy).toHaveBeenCalledWith(
+      "map_writes failed",
+      "42883",
+      "no such function",
+    );
+    spy.mockRestore();
+  });
+
+  it("treats a malformed answer as no write history", async () => {
+    const t = stub({
+      own: { data: [OWN], error: null },
+      rpc: { data: payload, error: null },
+      writes: { data: { counts: "x" }, error: null },
+    });
+    const out = await loadMap(t.db);
+    expect(out.state === "ok" && out.writes).toEqual(EMPTY_WRITES);
   });
 });

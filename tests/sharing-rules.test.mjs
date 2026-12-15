@@ -5539,6 +5539,7 @@ test("every function refuses an app pass except connector_login", async () => {
     note_visibility: [`select public.note_visibility(${asRow})`, [row], true],
     note_shared_with: [`select public.note_shared_with(${asRow})`, [row], true],
     map_graph: [`select public.map_graph($1)`, [ca.hive], true],
+    map_writes: [`select public.map_writes($1)`, [ca.hive], true],
     inbox: [`select public.inbox($1)`, [ca.hive], true],
     inbox_count: [`select public.inbox_count($1)`, [ca.hive], true],
     folder_share_preview: [
@@ -11639,4 +11640,220 @@ test("erasing a hive takes its gallery folders and their memberships with it", a
   await db.exec("reset role");
   assert.deepEqual(await left(), { folders: 0, memberships: 0 });
   assert.notEqual((await hdRecord(h.id)).purged_at, null);
+});
+
+// ---------------------------------------------------------------- write history on the map
+// 20261215105840_map_writes.sql. public.map_writes(hive) answers, for the notes the
+// caller can read and only those: writes per note in the last 24 hours, the 50
+// newest writes, and writes per note per day over 28 days. It reads
+// note_versions, which the notes triggers fill.
+
+const writes = async (who, h = hive) =>
+  (await as(who, `select public.map_writes($1) as w`, [h]))[0].w;
+const rewrite = (who, id, body) =>
+  as(who, `update public.notes set body = $2 where id = $1`, [id, body]);
+const wr = {};
+
+test("map_writes counts your own writes of the last 24 hours", async () => {
+  wr.own = await addAt(
+    person("dani"),
+    "dani",
+    "writes/dani/own.md",
+    "writes dani own",
+  );
+  await rewrite(person("dani"), wr.own, "second");
+  await rewrite(person("dani"), wr.own, "third");
+
+  const w = await writes(person("dani"));
+  assert.deepEqual(Object.keys(w).sort(), ["counts", "days", "recent"]);
+  assert.equal(w.counts[wr.own], 3);
+  const mine = w.recent.filter((r) => r.note_id === wr.own);
+  assert.equal(mine.length, 3);
+  assert.deepEqual(Object.keys(mine[0]).sort(), [
+    "agent_id",
+    "at",
+    "by_agent",
+    "member_id",
+    "note_id",
+  ]);
+  assert.equal(mine[0].member_id, members.dani);
+  assert.equal(mine[0].by_agent, false);
+  assert.equal(mine[0].agent_id, null);
+  const day = w.days.filter((d) => d.note_id === wr.own);
+  assert.equal(day.length, 1);
+  assert.equal(day[0].count, 3);
+  assert.match(day[0].day, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test("a colleague's private note gives no count, no feed row and no day", async () => {
+  const text = JSON.stringify(await writes(person("ahmed")));
+  assert.ok(!text.includes(wr.own), "ahmed's writes carry dani's private note");
+});
+
+test("a shared note is counted for a colleague, without the agent's id", async () => {
+  const agent = await agentFor("dani");
+  // An agent never sets sharing: it writes the note, and its owner shares it afterwards.
+  wr.shared = await addAt(
+    agent,
+    "dani",
+    "writes/dani/shared.md",
+    "writes dani shared",
+  );
+  await as(
+    person("dani"),
+    `update public.notes set visibility = 'group' where id = $1`,
+    [wr.shared],
+  );
+
+  const theirs = await writes(person("ahmed"));
+  assert.equal(theirs.counts[wr.shared], 1);
+  const row = theirs.recent.find((r) => r.note_id === wr.shared);
+  assert.equal(row.member_id, members.dani);
+  assert.equal(row.by_agent, true);
+  assert.equal(row.agent_id, null);
+
+  const own = (await writes(person("dani"))).recent.find(
+    (r) => r.note_id === wr.shared,
+  );
+  assert.equal(own.by_agent, true);
+  assert.equal(own.agent_id, agent.agent_id);
+});
+
+test("a write older than a day leaves the count, and older than 28 days leaves the days", async () => {
+  wr.old = await addAt(
+    person("dani"),
+    "dani",
+    "writes/dani/old.md",
+    "writes dani old",
+  );
+  await db.query(
+    `update public.note_versions set written_at = now() - interval '2 days' where note_id = $1`,
+    [wr.old],
+  );
+  let w = await writes(person("dani"));
+  assert.equal(w.counts[wr.old], undefined);
+  assert.equal(w.days.filter((d) => d.note_id === wr.old).length, 1);
+
+  await db.query(
+    `update public.note_versions set written_at = now() - interval '29 days' where note_id = $1`,
+    [wr.old],
+  );
+  w = await writes(person("dani"));
+  assert.ok(!JSON.stringify(w).includes(wr.old));
+});
+
+test("the feed is the 50 newest writes, newest first", async () => {
+  const id = await addAt(
+    person("dani"),
+    "dani",
+    "writes/dani/busy.md",
+    "writes dani busy",
+  );
+  for (let i = 0; i < 55; i++)
+    await db.query(
+      `insert into public.note_versions (note_id, version, title, body, frontmatter, written_at)
+       values ($1, $2, 't', 'b', '{}', now() - ($3 || ' seconds')::interval)`,
+      [id, 100 + i, String(60 + i)],
+    );
+  const w = await writes(person("dani"));
+  assert.equal(w.recent.length, 50);
+  const times = w.recent.map((r) => Date.parse(r.at));
+  assert.deepEqual(
+    times,
+    [...times].sort((a, b) => b - a),
+  );
+  assert.equal(w.counts[id], 56);
+});
+
+test("map_writes is for people who are members", async () => {
+  await assert.rejects(
+    writes(await agentFor("dani")),
+    /map_writes is for people/,
+  );
+  await assert.rejects(
+    writes(await agentFor("ahmed", "self_hosted")),
+    /map_writes is for people/,
+  );
+  await assert.rejects(
+    writes({ ...person("dani"), trust_tier: "self_hosted" }),
+    /map_writes is for people/,
+  );
+  await assert.rejects(
+    writes(passOf(person("dani"))),
+    /an app pass cannot do this/,
+  );
+  await assert.rejects(writes(person("outsider")), /not a member of this hive/);
+  await assert.rejects(writes(null), /permission denied/);
+
+  const acl = (
+    await db.query(
+      `select p.prosecdef as definer, p.proconfig as config,
+              has_function_privilege('anon', p.oid, 'execute') as anon,
+              has_function_privilege('authenticated', p.oid, 'execute') as signed_in
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = 'map_writes'`,
+    )
+  ).rows;
+  assert.equal(acl.length, 1);
+  assert.equal(acl[0].definer, true);
+  assert.ok(acl[0].config.includes('search_path=""'));
+  assert.equal(acl[0].anon, false);
+  assert.equal(acl[0].signed_in, true);
+});
+
+test("an outsider's own hive carries nothing of this one", async () => {
+  const other = (
+    await as(
+      person("outsider"),
+      `select hive_id from public.members where user_id = $1`,
+      [users.outsider],
+    )
+  )[0].hive_id;
+  await assert.rejects(writes(person("dani"), other), /not a member/);
+  const text = JSON.stringify(await writes(person("outsider"), other));
+  for (const id of [wr.own, wr.shared]) assert.ok(!text.includes(id));
+});
+
+test("a quarantined note is counted for its owner and for nobody else", async () => {
+  const id = await addAt(
+    person("dani"),
+    "dani",
+    "writes/dani/held.md",
+    "writes dani held",
+    { visibility: "group" },
+  );
+  assert.equal((await writes(person("ahmed"))).counts[id], 1);
+  await db.exec("reset role");
+  await db.query(`update public.notes set quarantined = true where id = $1`, [
+    id,
+  ]);
+  assert.equal((await writes(person("dani"))).counts[id], 1);
+  assert.ok(!JSON.stringify(await writes(person("ahmed"))).includes(id));
+});
+
+test("your own note in another hive is not in this hive's answer", async () => {
+  const second = (
+    await as(
+      person("dani"),
+      `select public.create_hive('Dani two', 'Dani') as id`,
+    )
+  )[0].id;
+  const me = (
+    await as(
+      person("dani"),
+      `select id, (select w.id from public.workspaces w where w.member_id = m.id) as ws
+         from public.members m where m.user_id = $1 and m.hive_id = $2`,
+      [users.dani, second],
+    )
+  )[0];
+  const id = (
+    await as(
+      person("dani"),
+      `insert into public.notes (hive_id, member_id, workspace_id, path, title, body)
+       values ($1, $2, $3, 'writes/two.md', 'writes two', 'b') returning id`,
+      [second, me.id, me.ws],
+    )
+  )[0].id;
+  assert.equal((await writes(person("dani"), second)).counts[id], 1);
+  assert.ok(!JSON.stringify(await writes(person("dani"))).includes(id));
 });
