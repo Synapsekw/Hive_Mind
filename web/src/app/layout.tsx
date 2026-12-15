@@ -15,9 +15,9 @@ import "./globals.css";
 
 // Self-hosted variable fonts (latin, normal style), copied from @fontsource-variable/* with
 // their licences beside them. No request to a font service at build or run time.
-const inter = localFont({
-  src: "./fonts/inter-latin-wght-normal.woff2",
-  weight: "300 700",
+const geist = localFont({
+  src: "./fonts/geist-latin-wght-normal.woff2",
+  weight: "100 900",
   display: "swap",
   variable: "--font-sans",
 });
@@ -54,7 +54,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${mono.variable}`}
+      className={`${geist.variable} ${mono.variable}`}
       data-theme={look.theme}
       data-rail={fold.rail}
       data-panel={fold.panel}

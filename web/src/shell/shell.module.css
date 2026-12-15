@@ -347,7 +347,6 @@
   border-radius: 8px;
   background: var(--fill-on);
   color: var(--fg);
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   line-height: 14px;
   text-align: center;
@@ -491,7 +490,6 @@
 }
 
 .agentWhen {
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   color: var(--muted);
 }

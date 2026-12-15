@@ -178,7 +178,7 @@ test("changing the theme keeps the selected dot", async ({ page }) => {
   await expect(title).toHaveText(HOSTILE_TITLE);
 });
 
-test("text is set in self-hosted Inter, with no font service", async ({
+test("text is set in self-hosted Geist, with no font service", async ({
   page,
 }) => {
   const requests = watch(page);
@@ -186,7 +186,7 @@ test("text is set in self-hosted Inter, with no font service", async ({
   const family = await page.evaluate(
     () => getComputedStyle(document.body).fontFamily,
   );
-  expect(family).toMatch(/^['"]?[\w ]*inter/i);
+  expect(family).toMatch(/^['"]?[\w ]*geist/i);
   expect(
     requests().filter((r) => /fonts\.(googleapis|gstatic)\.com/.test(r)),
   ).toEqual([]);

@@ -1702,10 +1702,10 @@ function drawLabels(F: Frame) {
   const sy = (y: number) => y * s + f.cam.ty;
 
   if (scene.guideLabels.length) {
-    const font = `500 10px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const font = `500 11px ${fam}`;
     ctx.font = font;
     for (const g of scene.guideLabels) {
-      const m = fit(ctx, font, g.text.toUpperCase(), LABEL_MAX);
+      const m = fit(ctx, font, g.text, LABEL_MAX);
       const x = sx(g.x) - (g.align === "centre" ? m.w / 2 : 0);
       const y = sy(g.y);
       ctx.globalAlpha = 0.8;

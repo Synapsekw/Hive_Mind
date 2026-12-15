@@ -74,9 +74,7 @@
 
 .titleCount,
 .count {
-  font-family: var(--font-mono), monospace;
   font-weight: 400;
-  letter-spacing: 0;
   color: var(--muted);
 }
 
@@ -158,11 +156,8 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 

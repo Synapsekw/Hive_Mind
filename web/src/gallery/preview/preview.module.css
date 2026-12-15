@@ -97,7 +97,6 @@
 }
 
 .stripNumber {
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
 }
 
@@ -142,7 +141,6 @@
   border-radius: 8px;
   background: none;
   color: var(--fg2);
-  font-family: var(--font-mono), monospace;
   font-size: 12px;
   cursor: pointer;
   transition:
