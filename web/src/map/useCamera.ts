@@ -18,6 +18,7 @@ import {
   keepView,
   NO_INSET,
   pinchCam,
+  sameOnScreen,
   sizeOf,
   wheelFactor,
   zoomAt,
@@ -145,6 +146,17 @@ export function useCamera(
     [jump, set, settle, stop],
   );
 
+  /** A glide under way carries on toward its target at the new size; true when there was one. */
+  const carryGlide = useCallback((a: Size, b: Size): boolean => {
+    const g = glide.current !== null ? path.current : null;
+    if (!g) return false;
+    g.from = keepView(g.from, a, b);
+    g.to = keepView(g.to, a, b);
+    cam.current = keepView(cam.current, a, b);
+    change.current();
+    return true;
+  }, []);
+
   const api = useRef<CamOnly>(null as unknown as CamOnly);
   api.current = {
     zoomBy(f) {
@@ -181,7 +193,22 @@ export function useCamera(
       if (a.sw === 0) return;
       const b = sizeOf(a.sw, a.sh, next);
       size.current = b;
-      glideTo(keepView(cam.current, a, b));
+      if (carryGlide(a, b)) return;
+      // Look the same at the new box size first, so the first frame does not jump; then glide.
+      const to = keepView(cam.current, a, b);
+      const from = sameOnScreen(cam.current, a, b);
+      cam.current = from;
+      if (
+        Math.abs(to.k - from.k) > 0.001 ||
+        Math.abs(to.tx - from.tx) > 0.5 ||
+        Math.abs(to.ty - from.ty) > 0.5
+      )
+        glideTo(to);
+      else {
+        stop();
+        set(from);
+        settle(SETTLE_MS);
+      }
     },
     panBy(dx, dy) {
       const c = cam.current;
@@ -204,14 +231,7 @@ export function useCamera(
       const b = sizeOf(sw, sh, inset.current);
       if (a.sw === b.sw && a.sh === b.sh) return;
       size.current = b;
-      const g = glide.current !== null ? path.current : null;
-      if (g) {
-        g.from = keepView(g.from, a, b);
-        g.to = keepView(g.to, a, b);
-        cam.current = keepView(cam.current, a, b);
-        change.current();
-        return;
-      }
+      if (carryGlide(a, b)) return;
       stop();
       set(keepView(cam.current, a, b));
       settle(SETTLE_MS);
@@ -226,7 +246,7 @@ export function useCamera(
       ro.disconnect();
       fold.dispose();
     };
-  }, [stage, set, settle, stop]);
+  }, [stage, set, settle, stop, carryGlide]);
 
   // Wheel, drag and double-click on the stage. Overlays (`data-map-overlay`) are left alone.
   useEffect(() => {

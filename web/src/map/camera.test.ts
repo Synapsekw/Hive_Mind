@@ -8,6 +8,7 @@ import {
   K_MIN,
   NO_INSET,
   pinchCam,
+  sameOnScreen,
   sizeOf,
   toScreen,
   wheelFactor,
@@ -208,5 +209,28 @@ describe("insets", () => {
     const [x, y] = toScreen(c, 500, 380, z.w, z.h);
     expect(x).toBeCloseTo(800);
     expect(y).toBeCloseTo(400);
+  });
+});
+
+describe("sameOnScreen", () => {
+  const a = sizeOf(1200, 800);
+  const b = sizeOf(1200, 800, { top: 0, right: 0, bottom: 0, left: 300 });
+  it("draws every map point where it was drawn before the box changed", () => {
+    const c: Cam = { k: 2.5, tx: -140, ty: 33 };
+    const to = sameOnScreen(c, a, b);
+    for (const [x, y] of [
+      [120, 80],
+      [900, 700],
+    ] as const) {
+      const [sx, sy] = toScreen(c, x, y, a.w, a.h);
+      const [ux, uy] = toScreen(to, x, y, b.w, b.h);
+      expect(ux).toBeCloseTo(sx);
+      expect(uy).toBeCloseTo(sy);
+    }
+  });
+  it("is the same camera when the box does not change size", () => {
+    const c: Cam = { k: 1.7, tx: 10, ty: -20 };
+    const same = sizeOf(1200, 800, { top: 0, right: 0, bottom: 0, left: 0 });
+    expect(sameOnScreen(c, a, same)).toEqual(c);
   });
 });

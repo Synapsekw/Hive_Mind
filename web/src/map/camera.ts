@@ -119,6 +119,16 @@ export function keepView(c: Cam, a: StageSize, b: StageSize): Cam {
   return { k, tx: bx - u * b.w * k, ty: by - v * b.h * k };
 }
 
+/**
+ * The camera that draws the same picture on screen after the box changes from `a` to `b`: the
+ * same on-screen scale (`w * k`) and the same translation. The k is not clamped: it is a
+ * transient, the first frame of a glide toward the real target.
+ */
+export function sameOnScreen(c: Cam, a: StageSize, b: StageSize): Cam {
+  if (b.w <= 0) return c;
+  return { k: (c.k * a.w) / b.w, tx: c.tx, ty: c.ty };
+}
+
 export function toScreen(
   c: Cam,
   x: number,

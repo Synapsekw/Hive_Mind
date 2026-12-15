@@ -58,6 +58,26 @@ describe("writeMarks", () => {
     expect(m.hot[shut.i]).toBe(0);
   });
 
+  it("gives a locked note named in the recent feed no spike and no hot mark", () => {
+    const shut = note(true);
+    const leaked: MapWrites = {
+      counts: {},
+      recent: [
+        {
+          note_id: shut.id!,
+          at: new Date(NOW - 60_000).toISOString(),
+          member_id: shut.member!,
+          by_agent: false,
+          agent_id: null,
+        },
+      ],
+      days: [],
+    };
+    const m = writeMarks(model, leaked, NOW);
+    expect(m.hot[shut.i]).toBe(0);
+    expect(m.spike[shut.i]).toBe(0);
+  });
+
   it("is all zero with no write history", () => {
     const m = writeMarks(model, EMPTY_WRITES, NOW);
     expect(m.spike.every((v) => v === 0)).toBe(true);
@@ -77,6 +97,40 @@ describe("busiestGroup", () => {
       .filter((n) => n.kind === "note")
       .sort((a, b) => b.updatedAt - a.updatedAt)[0]!;
     expect(busiestGroup(model, EMPTY_WRITES)).toBe(newest.topic);
+  });
+});
+
+describe("busiestGroup and locked notes", () => {
+  it("does not pick a group through the counts of a locked note", () => {
+    const shut = note(true);
+    expect(
+      busiestGroup(model, { ...EMPTY_WRITES, counts: { [shut.id!]: 9 } }),
+    ).toBe(busiestGroup(model, EMPTY_WRITES));
+  });
+  it("lets a locked note's recency never choose the fallback group", () => {
+    const shut = note(true);
+    const copy = {
+      ...payload,
+      nodes: payload.nodes.map((n) =>
+        n.id === shut.id
+          ? { ...n, updated_at: new Date(NOW).toISOString() }
+          : n,
+      ),
+    };
+    const m = buildModel(copy);
+    const readable = m.nodes
+      .filter((n) => n.kind === "note" && !n.locked && n.topic >= 0)
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0]!;
+    const lockedNow = m.nodes.find((n) => n.id === shut.id)!;
+    expect(lockedNow.updatedAt).toBeGreaterThan(readable.updatedAt);
+    expect(busiestGroup(m, EMPTY_WRITES)).toBe(readable.topic);
+  });
+  it("is null when every note is locked", () => {
+    const allShut = buildModel({
+      ...payload,
+      nodes: payload.nodes.map((n) => ({ ...n, locked: true })),
+    });
+    expect(busiestGroup(allShut, EMPTY_WRITES)).toBeNull();
   });
 });
 
@@ -107,7 +161,70 @@ describe("feedRows", () => {
   });
 });
 
+describe("feedRows who and locked notes", () => {
+  const open = note(false);
+  const row = (over: Partial<MapWrites["recent"][number]>): MapWrites => ({
+    ...EMPTY_WRITES,
+    recent: [
+      {
+        note_id: open.id!,
+        at: new Date(NOW - 60_000).toISOString(),
+        member_id: open.member!,
+        by_agent: false,
+        agent_id: null,
+        ...over,
+      },
+    ],
+  });
+  const name = model.members.find((m) => m.id === open.member)!.name;
+  it("skips a write to a locked note", () => {
+    const shut = note(true);
+    expect(feedRows(model, row({ note_id: shut.id! }), NOW)).toEqual([]);
+  });
+  it("names the agent when agent_id is an agent node", () => {
+    const agent = model.nodes.find((n) => n.kind === "agent" && n.id !== null);
+    if (!agent) throw new Error("the fixture has no agent node");
+    const rows = feedRows(
+      model,
+      row({ agent_id: agent.id, by_agent: true }),
+      NOW,
+    );
+    expect(rows[0]!.who).toBe(agent.title);
+  });
+  it("says the member's agent when by_agent and no agent id", () => {
+    const rows = feedRows(model, row({ by_agent: true }), NOW);
+    expect(rows[0]!.who).toBe(`${name}'s agent`);
+  });
+  it("says the member's name for a person's write", () => {
+    expect(feedRows(model, row({ by_agent: false }), NOW)[0]!.who).toBe(name);
+  });
+  it("says Someone for an unknown member", () => {
+    expect(feedRows(model, row({ member_id: "ghost" }), NOW)[0]!.who).toBe(
+      "Someone",
+    );
+  });
+  it("ignores an agent_id that is not an agent node", () => {
+    const rows = feedRows(
+      model,
+      row({ agent_id: open.id, by_agent: true }),
+      NOW,
+    );
+    expect(rows[0]!.who).toBe(`${name}'s agent`);
+  });
+});
+
 describe("freshGrid", () => {
+  it("leaves every cell 0 for a locked note", () => {
+    const shut = note(true);
+    const today = new Date(NOW).toISOString().slice(0, 10);
+    const g = freshGrid(
+      model,
+      { ...EMPTY_WRITES, days: [{ note_id: shut.id!, day: today, count: 5 }] },
+      NOW,
+    );
+    expect(g.cells.every((v) => v === 0)).toBe(true);
+    expect(g.hot.every((v) => v === 0)).toBe(true);
+  });
   it("has one row per group and one column per day, today last", () => {
     const open = note(false);
     const today = new Date(NOW).toISOString().slice(0, 10);

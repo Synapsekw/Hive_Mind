@@ -46,7 +46,7 @@ export function writeMarks(
   return { spike, hot };
 }
 
-/** The group written to most in the last 24 hours; with no writes, the newest note's group. */
+/** The group written to most in the last 24 hours; with no writes, the newest readable note's group. */
 export function busiestGroup(
   model: MapModel,
   writes: MapWrites,
@@ -54,10 +54,10 @@ export function busiestGroup(
   const sum = new Array<number>(model.topics.length).fill(0);
   let newest: { at: number; topic: number } | null = null;
   for (const n of model.nodes) {
-    if (n.kind !== "note" || n.topic < 0) continue;
+    if (n.kind !== "note" || n.topic < 0 || n.locked) continue;
     if (!newest || n.updatedAt > newest.at)
       newest = { at: n.updatedAt, topic: n.topic };
-    if (n.id !== null && !n.locked)
+    if (n.id !== null)
       sum[n.topic] = (sum[n.topic] ?? 0) + (writes.counts[n.id] ?? 0);
   }
   let best = -1;
@@ -93,10 +93,14 @@ export function feedRows(
     if (!n || n.kind !== "note" || n.locked) continue;
     const at = Date.parse(r.at);
     const owner = member.get(r.member_id) ?? "Someone";
-    const agent = r.agent_id === null ? undefined : byId.get(r.agent_id);
+    const agentAt = r.agent_id === null ? undefined : byId.get(r.agent_id);
+    const agent =
+      agentAt !== undefined && model.nodes[agentAt]?.kind === "agent"
+        ? model.nodes[agentAt]
+        : undefined;
     const who =
       agent !== undefined
-        ? model.nodes[agent]!.title
+        ? agent.title
         : r.by_agent
           ? `${owner}'s agent`
           : owner;
@@ -117,7 +121,7 @@ export type FreshGrid = {
   days: number;
   /** groups x days, row by row, today in the last column; 0 to 1 against the busiest cell. */
   cells: Float32Array;
-  /** 1 where the cell is today's and its group has a write in the last hour's day. */
+  /** 1 where the cell is today's (UTC) and has at least one write. */
   hot: Uint8Array;
 };
 
