@@ -55,6 +55,8 @@
   border: 1px solid var(--edge-card);
   border-radius: 20px;
   background: var(--glow), var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   display: flex;
   flex-direction: column;
@@ -193,7 +195,7 @@
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 13px;
-  background: var(--surface);
+  background: var(--pop);
   box-shadow: var(--lift);
 }
 
@@ -273,19 +275,14 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
 .count {
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0;
   color: var(--fg2);
 }
 
@@ -380,11 +377,8 @@
 
 /* "Revoked", "Expired" and "you": said in words, set like a label. */
 .mark {
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -1174,6 +1168,8 @@
   padding: 12px 20px;
   border-top: 1px solid var(--line);
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
 }
 
 /* In the dialog the dialog does the scrolling, not each kind. */
@@ -1259,6 +1255,8 @@
   border: 1px solid var(--line-hi);
   border-radius: 20px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   color: var(--fg);
   display: flex;
@@ -1321,7 +1319,6 @@
 }
 
 .steps li::marker {
-  font-family: var(--font-mono), monospace;
   font-size: 12px;
   color: var(--muted);
 }

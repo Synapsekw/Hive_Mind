@@ -45,6 +45,8 @@
   border: 1px solid var(--edge-card);
   border-radius: 20px;
   background: var(--glow), var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   display: flex;
   flex-direction: column;
@@ -74,9 +76,7 @@
 
 .titleCount,
 .count {
-  font-family: var(--font-mono), monospace;
   font-weight: 400;
-  letter-spacing: 0;
   color: var(--muted);
 }
 
@@ -158,11 +158,8 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 

@@ -521,7 +521,9 @@ test("every dot is a labelled button", async ({ page }) => {
   expect(hubs).toEqual([10, 8]);
 });
 
-test("the map is a solid card with no blur", async ({ page }) => {
+test("the map is a glass card: a blur over a see-through fill", async ({
+  page,
+}) => {
   await open(page);
   const flat = await page
     .getByRole("main", { name: "Hive map" })
@@ -533,8 +535,10 @@ test("the map is a solid card with no blur", async ({ page }) => {
         background: cs.backgroundColor,
       };
     });
-  expect(flat.blur === "" || flat.blur === "none").toBe(true);
+  expect(flat.blur).toContain("blur(");
+  // A fill of its own, but not an opaque one: the page's gradient shows through.
   expect(flat.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(flat.background).toMatch(/^rgba\(/);
 });
 
 test("no control on the map is a pill", async ({ page }) => {
@@ -611,7 +615,7 @@ test("in Rings a hub takes the theme's hub colour", async ({
   expect(honey.dot).not.toEqual(aurora.dot);
 });
 
-for (const look of [undefined, "paper"])
+for (const look of [undefined, "abyss"])
   for (const size of [
     { width: 1920, height: 1080 },
     { width: 1600, height: 1000 },
@@ -1416,6 +1420,14 @@ test("resizing the card closes the Filter popover", async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await open(page);
   await openList(page, "People");
+  // Let the card's size observer take its first reading at the opened width, as a person's
+  // resize always comes later than a frame.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      ),
+  );
   await page.setViewportSize({ width: 1100, height: 900 });
   await expect(filterPop(page)).toHaveCount(0);
   await expect(filterButton(page)).toHaveAttribute("aria-expanded", "false");

@@ -1,11 +1,15 @@
-/* The left rail, after docs/ui/map.dc.html: no background of its own, straight on the page colour.
-   Colours are tokens only. */
-
+/* The left rail: a glass panel over the page. */
 .rail {
   flex: 1 1 208px;
   max-width: 100%;
   min-width: 0;
+  margin: 8px 4px 8px 8px;
   padding: 14px 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -347,7 +351,6 @@
   border-radius: 8px;
   background: var(--fill-on);
   color: var(--fg);
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   line-height: 14px;
   text-align: center;
@@ -491,7 +494,6 @@
 }
 
 .agentWhen {
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   color: var(--muted);
 }
@@ -580,7 +582,7 @@
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: var(--surface);
+  background: var(--pop);
   box-shadow: 0 12px 32px var(--line);
   color: var(--fg);
   transform-origin: bottom center;
@@ -731,7 +733,7 @@
 
 @media (min-width: 700px) {
   /* Raised above the card next to it, so the account menu, which hangs over the card, is
-     seen and can be pressed. The strip has no fill of its own, so nothing else changes. */
+     seen and can be pressed. The folded strip is the same glass panel, only narrower. */
   :global(html[data-rail="shut"]) .rail {
     position: relative;
     z-index: 2;

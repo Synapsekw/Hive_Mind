@@ -48,6 +48,8 @@
   border: 1px solid var(--edge-card);
   border-radius: 20px;
   background: var(--glow), var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   display: flex;
   flex-direction: column;
@@ -284,7 +286,6 @@
 
 .folderCount {
   flex: none;
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   font-weight: 400;
   color: var(--muted);
@@ -370,7 +371,6 @@
 
 .listCount {
   flex: none;
-  font-family: var(--font-mono), monospace;
   font-size: 12px;
   color: var(--muted);
 }
@@ -473,11 +473,8 @@
 .groupName {
   margin: 0 0 6px;
   padding: 0 12px;
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -552,10 +549,7 @@
 .overviewLabel {
   margin: 0;
   font-weight: 400;
-  font-family: var(--font-mono), monospace;
   font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -924,7 +918,6 @@
    refusal take a full line under the row. */
 .meta {
   margin: 0 0 4px;
-  font-family: var(--font-mono), monospace;
   font-size: 12px;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -1056,7 +1049,7 @@
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 13px;
-  background: var(--surface);
+  background: var(--pop);
   box-shadow: var(--lift);
 }
 
@@ -1103,10 +1096,7 @@
 .pickKind {
   margin: 6px 0 2px;
   padding: 0 8px;
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -1616,7 +1606,7 @@
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 13px;
-  background: var(--surface);
+  background: var(--pop);
   box-shadow: var(--lift);
 }
 
@@ -1672,6 +1662,8 @@
   border: 1px solid var(--line-hi);
   border-radius: 16px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   scrollbar-width: thin;
   scrollbar-color: var(--fill-on) transparent;
@@ -1812,7 +1804,7 @@
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: 13px;
-  background: var(--surface);
+  background: var(--pop);
   box-shadow: var(--lift);
   font-size: 14px;
   font-weight: 400;

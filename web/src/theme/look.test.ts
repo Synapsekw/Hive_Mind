@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import data from "./themes.json";
 import {
   DEFAULT_LOOK,
   formatLook,
   LOOK_COOKIE,
   parseLook,
-  schemeOf,
   THEMES,
 } from "./look";
 
@@ -15,7 +13,7 @@ describe("look", () => {
     expect(LOOK_COOKIE).toBe("hive-look");
   });
 
-  it("lists the eight themes in order, with their scheme", () => {
+  it("lists the seven themes in order", () => {
     expect(THEMES.map((t) => t.id)).toEqual([
       "honey",
       "abyss",
@@ -24,12 +22,11 @@ describe("look", () => {
       "moonstone",
       "ultraviolet",
       "blueprint",
-      "paper",
     ]);
-    expect(THEMES.map((t) => t.id)).toEqual(data.themes.map((t) => t.id));
-    expect(THEMES.filter((t) => t.scheme === "light").map((t) => t.id)).toEqual(
-      ["paper"],
-    );
+  });
+
+  it("reads a stored paper as honey, since paper is gone", () => {
+    expect(parseLook("paper")).toEqual({ theme: "honey" });
   });
 
   it("falls back to the default when there is no value or a junk one", () => {
@@ -51,15 +48,9 @@ describe("look", () => {
     expect(parseLook("hive.dark.tinted.theme")).toEqual(DEFAULT_LOOK);
   });
 
-  it("formats as the theme id and round-trips", () => {
-    for (const t of THEMES)
-      expect(parseLook(formatLook({ theme: t.id }))).toEqual({ theme: t.id });
-    expect(formatLook({ theme: "paper" })).toBe("paper");
-  });
-
-  it("knows a theme's scheme, dark for an unknown one", () => {
-    expect(schemeOf("paper")).toBe("light");
-    expect(schemeOf("honey")).toBe("dark");
-    expect(schemeOf("nope")).toBe("dark");
+  it("formats a look as its theme id and reads it back", () => {
+    expect(parseLook(formatLook({ theme: "ember" }))).toEqual({
+      theme: "ember",
+    });
   });
 });

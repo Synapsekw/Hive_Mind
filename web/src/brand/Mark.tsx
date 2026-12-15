@@ -30,12 +30,12 @@ export function Mark({
         <path d="M20 7.6 L8.4 14.3 L8.4 33.7 L20 40.4" stroke="var(--mark)" />
         <path
           d="M28 7.6 L39.6 14.3 L39.6 33.7 L28 40.4"
-          stroke="var(--fresh-4)"
+          stroke="var(--active-fg)"
         />
-        <path data-link="" d="M17 24 L31 24" stroke="var(--fresh-7)" />
+        <path data-link="" d="M17 24 L31 24" stroke="var(--active-fg)" />
       </g>
       <circle cx={17} cy={24} r={4} fill="var(--mark)" />
-      <circle data-link="" cx={31} cy={24} r={4} fill="var(--fresh-7)" />
+      <circle data-link="" cx={31} cy={24} r={4} fill="var(--active-fg)" />
     </svg>
   );
 }

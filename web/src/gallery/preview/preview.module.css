@@ -30,6 +30,8 @@
   overflow-y: auto;
   border-left: 1px solid var(--line);
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
 }
 
 .barAlert {
@@ -97,7 +99,6 @@
 }
 
 .stripNumber {
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
 }
 
@@ -109,6 +110,8 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   overflow: hidden;
 }
 
@@ -142,7 +145,6 @@
   border-radius: 8px;
   background: none;
   color: var(--fg2);
-  font-family: var(--font-mono), monospace;
   font-size: 12px;
   cursor: pointer;
   transition:
@@ -218,6 +220,8 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   color: var(--fg);
   font-family: var(--font-mono), monospace;
   font-size: 13px;
@@ -235,6 +239,8 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--fill-on) transparent;

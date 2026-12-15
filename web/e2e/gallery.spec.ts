@@ -123,8 +123,8 @@ const shownIds = (page: Page) =>
     all.map((el) => (el as HTMLElement).dataset.file),
   );
 
-// The default look, and the light theme, which differs the most from it.
-const LOOKS = [undefined, "paper"] as const;
+// The default look and one other accent theme.
+const LOOKS = [undefined, "abyss"] as const;
 const named = (look: string | undefined) => (look ? ` (${look})` : "");
 
 test("the rail marks Gallery as the current page", async ({ page }) => {
@@ -1217,20 +1217,6 @@ for (const look of LOOKS)
       expect(fit.panel).toBe(260);
       expect(fit.panelInside).toBe(true);
     });
-
-test("the panel has its own surface and dark text in light mode", async ({
-  page,
-  context,
-}) => {
-  await setLook(context, "paper");
-  await open(page);
-  await card(page, DECK).click();
-  const look = await panel(page).evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return { color: cs.color };
-  });
-  expect(look.color).not.toBe("rgb(255, 255, 255)");
-});
 
 test("the keyboard reaches every control in order, each with a visible outline", async ({
   page,

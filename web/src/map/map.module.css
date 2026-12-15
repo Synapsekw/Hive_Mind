@@ -43,7 +43,9 @@
   padding: 16px 20px;
   border: 1px solid var(--edge-card);
   border-radius: 20px;
-  background: var(--card-tint), var(--glass);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   display: flex;
   flex-direction: column;
@@ -119,7 +121,7 @@
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 13px;
-  background: var(--surface);
+  background: var(--pop);
   box-shadow: var(--lift);
 }
 
@@ -152,7 +154,6 @@
 .groupCount {
   margin-left: auto;
   padding-left: 12px;
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   color: var(--muted);
 }
@@ -261,6 +262,8 @@
   border: 1px solid var(--line);
   border-radius: 11px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   color: var(--fg2);
   font-size: 12px;
 }
@@ -319,6 +322,8 @@
   border: 1px solid var(--line-hi);
   border-radius: 13px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   color: var(--fg);
   font-size: 12.5px;
@@ -327,7 +332,6 @@
 .zoomValue {
   min-width: 42px;
   text-align: center;
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   color: var(--muted);
 }
@@ -399,6 +403,8 @@
   border: 1px solid var(--line-hi);
   border-radius: 12px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   color: var(--fg);
   pointer-events: none;
@@ -417,10 +423,7 @@
   align-items: center;
   gap: 6px;
   margin: 0 0 4px;
-  font-family: var(--font-mono), monospace;
   font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -597,7 +600,7 @@
   padding: 6px;
   border: 1px solid var(--line-hi);
   border-radius: 13px;
-  background: var(--surface);
+  background: var(--pop);
   box-shadow: var(--lift);
 }
 
@@ -654,10 +657,7 @@
   display: flex;
   justify-content: space-between;
   padding: 6px 10px 6px;
-  font-family: var(--font-mono), monospace;
   font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--quiet);
 }
 
@@ -717,7 +717,6 @@
 }
 
 .filterRowCount {
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   color: var(--quiet);
 }
@@ -845,7 +844,6 @@
   flex: none;
   margin-left: auto;
   padding: 0 6px;
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
@@ -906,6 +904,8 @@
   border: 1px solid var(--line);
   border-radius: 20px;
   background: var(--glass2);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   color: var(--fg);
   display: flex;
   flex-direction: column;
@@ -920,10 +920,7 @@
 
 .eyebrow {
   margin: 0 0 10px;
-  font-family: var(--font-mono), monospace;
   font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--quiet);
 }
 
@@ -984,7 +981,6 @@
   display: flex;
   justify-content: space-between;
   margin: 6px 0 0;
-  font-family: var(--font-mono), monospace;
   font-size: 9.5px;
   color: var(--quiet);
 }
