@@ -23,10 +23,13 @@
 --
 --   People only: an app pass, an agent and a self-hosted claim are refused.
 --
---   note_versions gets an index on written_at, so the 28-day window is a range
---   read and not a scan of every version.
+--   note_versions gets an index on (note_id, written_at): the versions of the
+--   hive's notes inside the 28-day window are found by this index, one range
+--   read per note, so a map load costs in proportion to the hive and not to
+--   every hive's writes.
 
-create index note_versions_written_idx on public.note_versions (written_at desc);
+create index note_versions_note_written_idx
+  on public.note_versions (note_id, written_at desc);
 
 -- ---------------------------------------------------------------- map_writes
 
@@ -58,16 +61,13 @@ begin
     raise exception 'not a member of this hive';
   end if;
 
-  with touched as (
-    select distinct v.note_id
-      from public.note_versions v
-     where v.written_at > v_since
-  ),
-  readable as materialized (
+  with readable as materialized (
     select n.id, n.member_id
-      from touched t
-      join public.notes n on n.id = t.note_id and n.hive_id = p_hive
-     where (n.member_id = v_me or not n.quarantined)
+      from public.notes n
+     where n.hive_id = p_hive
+       and (n.member_id = v_me or not n.quarantined)
+       and exists (select 1 from public.note_versions v
+                    where v.note_id = n.id and v.written_at > v_since)
        and public._can_read_note(n)
   ),
   w as materialized (

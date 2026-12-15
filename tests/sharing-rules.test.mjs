@@ -11813,3 +11813,47 @@ test("an outsider's own hive carries nothing of this one", async () => {
   const text = JSON.stringify(await writes(person("outsider"), other));
   for (const id of [wr.own, wr.shared]) assert.ok(!text.includes(id));
 });
+
+test("a quarantined note is counted for its owner and for nobody else", async () => {
+  const id = await addAt(
+    person("dani"),
+    "dani",
+    "writes/dani/held.md",
+    "writes dani held",
+    { visibility: "group" },
+  );
+  assert.equal((await writes(person("ahmed"))).counts[id], 1);
+  await db.exec("reset role");
+  await db.query(`update public.notes set quarantined = true where id = $1`, [
+    id,
+  ]);
+  assert.equal((await writes(person("dani"))).counts[id], 1);
+  assert.ok(!JSON.stringify(await writes(person("ahmed"))).includes(id));
+});
+
+test("your own note in another hive is not in this hive's answer", async () => {
+  const second = (
+    await as(
+      person("dani"),
+      `select public.create_hive('Dani two', 'Dani') as id`,
+    )
+  )[0].id;
+  const me = (
+    await as(
+      person("dani"),
+      `select id, (select w.id from public.workspaces w where w.member_id = m.id) as ws
+         from public.members m where m.user_id = $1 and m.hive_id = $2`,
+      [users.dani, second],
+    )
+  )[0];
+  const id = (
+    await as(
+      person("dani"),
+      `insert into public.notes (hive_id, member_id, workspace_id, path, title, body)
+       values ($1, $2, $3, 'writes/two.md', 'writes two', 'b') returning id`,
+      [second, me.id, me.ws],
+    )
+  )[0].id;
+  assert.equal((await writes(person("dani"), second)).counts[id], 1);
+  assert.ok(!JSON.stringify(await writes(person("dani"))).includes(id));
+});
