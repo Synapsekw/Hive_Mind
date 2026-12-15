@@ -583,8 +583,6 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--pop);
-  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
-  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: 0 12px 32px var(--line);
   color: var(--fg);
   transform-origin: bottom center;

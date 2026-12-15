@@ -74,6 +74,8 @@ describe("tokens", () => {
     expect(h["--hub"]).toBe("#f5b544");
     expect(h["--glow-colour"]).toBe("#ffb640");
     expect(h["--active-fg"]).toBe("#ffd98a");
+    expect(h["--active-bg"]).toBe(h["--fill-on"]);
+    expect(h["--active-bg"]).toMatch(/^rgba\(245, 181, 68, 0\.\d+\)$/);
   });
 
   it("makes the card a translucent fill and the page a gradient", () => {

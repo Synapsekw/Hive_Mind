@@ -53,7 +53,7 @@ textarea {
   outline-offset: 2px;
 }
 
-/* Print: dark text on white paper in either mode. The page takes the system colours with a
+/* Print: dark text on white paper. The page takes the system colours with a
    light scheme (Canvas, CanvasText), the card fill and glow go, and the text tokens follow
    CanvasText / GrayText. */
 @media print {
@@ -71,6 +71,10 @@ textarea {
     --fg2: CanvasText !important;
     --muted: GrayText !important;
     --quiet: GrayText !important;
+  }
+
+  html {
+    background: Canvas;
   }
 
   body {

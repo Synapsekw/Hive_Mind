@@ -13,7 +13,7 @@ import s from "./gallery.module.css";
 /** What a dragged card carries: the file's id, nothing else. */
 export const DRAG_TYPE = "application/x-hive-file";
 
-/** A sheet of paper with a folded corner, carrying the type as a mono label ("PDF", "PPTX"). */
+/** A sheet of paper with a folded corner, carrying the type as a label ("PDF", "PPTX"). */
 export function Sheet({ file }: { file: GalleryFile }) {
   return (
     <span aria-hidden="true" className={s.sheet}>

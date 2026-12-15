@@ -65,6 +65,7 @@ describe.each(THEMES)("contrast in $label", ({ id }) => {
       expect(contrast(rgb(t["--active-fg"]!), active)).toBeGreaterThanOrEqual(
         4.5,
       );
+      expect(contrast(rgb(t["--muted"]!), active)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(rgb(t["--fg"]!), fill)).toBeGreaterThanOrEqual(4.5);
     }
   });

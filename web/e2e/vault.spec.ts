@@ -78,7 +78,7 @@ function watch(page: Page) {
       .map((r) => `${r.resourceType()} ${r.url()}`);
 }
 
-// The default look, and the light theme, which differs the most from it.
+// The default look and one other accent theme.
 const LOOKS = [undefined, "abyss"] as const;
 const named = (look: string | undefined) => (look ? ` (${look})` : "");
 

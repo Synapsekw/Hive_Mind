@@ -28,7 +28,7 @@
   --fresh-5: #b9bcc3;
   --fresh-6: #ced1d6;
   --fresh-7: #e4e6ea;
-  --fill-on: rgba(245, 181, 68, 0.140);
+  --fill-on: rgba(245, 181, 68, 0.100);
   --sel: rgba(245, 181, 68, 0.100);
   --brand: #f5b544;
   --acc: #f5b544;
@@ -37,7 +37,7 @@
   --mark: #f5b544;
   --hub: #f5b544;
   --glow-colour: #ffb640;
-  --active-bg: rgba(245, 181, 68, 0.140);
+  --active-bg: rgba(245, 181, 68, 0.100);
   --active-fg: #ffd98a;
   --hue-1: #ffa5c5;
   --hue-2: #c99e1e;
@@ -49,7 +49,7 @@
   --hue-8: #48be81;
 }
 [data-theme="honey"] {
-  --fill-on: rgba(245, 181, 68, 0.140);
+  --fill-on: rgba(245, 181, 68, 0.100);
   --sel: rgba(245, 181, 68, 0.100);
   --brand: #f5b544;
   --acc: #f5b544;
@@ -58,7 +58,7 @@
   --mark: #f5b544;
   --hub: #f5b544;
   --glow-colour: #ffb640;
-  --active-bg: rgba(245, 181, 68, 0.140);
+  --active-bg: rgba(245, 181, 68, 0.100);
   --active-fg: #ffd98a;
   --hue-1: #ffa5c5;
   --hue-2: #c99e1e;
@@ -70,7 +70,7 @@
   --hue-8: #48be81;
 }
 [data-theme="abyss"] {
-  --fill-on: rgba(63, 224, 208, 0.140);
+  --fill-on: rgba(63, 224, 208, 0.100);
   --sel: rgba(63, 224, 208, 0.100);
   --brand: #3fe0d0;
   --acc: #3fe0d0;
@@ -79,7 +79,7 @@
   --mark: #3fe0d0;
   --hub: #8ff5ea;
   --glow-colour: #35e6d8;
-  --active-bg: rgba(63, 224, 208, 0.140);
+  --active-bg: rgba(63, 224, 208, 0.100);
   --active-fg: #9ff5ec;
   --hue-1: #d0c952;
   --hue-2: #00bcbf;
@@ -91,7 +91,7 @@
   --hue-8: #7ba1fc;
 }
 [data-theme="ember"] {
-  --fill-on: rgba(255, 120, 72, 0.140);
+  --fill-on: rgba(255, 120, 72, 0.100);
   --sel: rgba(255, 120, 72, 0.100);
   --brand: #ff7848;
   --acc: #ff7848;
@@ -100,7 +100,7 @@
   --mark: #ff7848;
   --hub: #ff9a5c;
   --glow-colour: #ff5a2a;
-  --active-bg: rgba(255, 120, 72, 0.140);
+  --active-bg: rgba(255, 120, 72, 0.100);
   --active-fg: #ffc2a8;
   --hue-1: #eaa6ff;
   --hue-2: #ea874f;
@@ -112,7 +112,7 @@
   --hue-8: #9db03d;
 }
 [data-theme="aurora"] {
-  --fill-on: rgba(94, 242, 168, 0.140);
+  --fill-on: rgba(94, 242, 168, 0.100);
   --sel: rgba(94, 242, 168, 0.100);
   --brand: #5ef2a8;
   --acc: #5ef2a8;
@@ -121,7 +121,7 @@
   --mark: #5ef2a8;
   --hub: #b79cf7;
   --glow-colour: #56f0a6;
-  --active-bg: rgba(94, 242, 168, 0.140);
+  --active-bg: rgba(94, 242, 168, 0.100);
   --active-fg: #a8ffd2;
   --hue-1: #f6b84d;
   --hue-2: #13c097;
@@ -133,7 +133,7 @@
   --hue-8: #39b0f1;
 }
 [data-theme="moonstone"] {
-  --fill-on: rgba(223, 230, 245, 0.140);
+  --fill-on: rgba(223, 230, 245, 0.100);
   --sel: rgba(223, 230, 245, 0.100);
   --brand: #dfe6f5;
   --acc: #dfe6f5;
@@ -142,7 +142,7 @@
   --mark: #dfe6f5;
   --hub: #ffffff;
   --glow-colour: #cfe0ff;
-  --active-bg: rgba(223, 230, 245, 0.140);
+  --active-bg: rgba(223, 230, 245, 0.100);
   --active-fg: #ffffff;
   --hue-1: #9498a0;
   --hue-2: #c6cbd3;
@@ -154,7 +154,7 @@
   --hue-8: #eef2fa;
 }
 [data-theme="ultraviolet"] {
-  --fill-on: rgba(201, 128, 255, 0.140);
+  --fill-on: rgba(201, 128, 255, 0.100);
   --sel: rgba(201, 128, 255, 0.100);
   --brand: #c980ff;
   --acc: #c980ff;
@@ -163,7 +163,7 @@
   --mark: #c980ff;
   --hub: #ff9ae0;
   --glow-colour: #d05cff;
-  --active-bg: rgba(201, 128, 255, 0.140);
+  --active-bg: rgba(201, 128, 255, 0.100);
   --active-fg: #e6c6ff;
   --hue-1: #74d1ff;
   --hue-2: #ce85d7;
@@ -175,7 +175,7 @@
   --hue-8: #ef816b;
 }
 [data-theme="blueprint"] {
-  --fill-on: rgba(127, 180, 255, 0.140);
+  --fill-on: rgba(127, 180, 255, 0.100);
   --sel: rgba(127, 180, 255, 0.100);
   --brand: #7fb4ff;
   --acc: #7fb4ff;
@@ -184,7 +184,7 @@
   --mark: #7fb4ff;
   --hub: #ffd166;
   --glow-colour: #8fc0ff;
-  --active-bg: rgba(127, 180, 255, 0.140);
+  --active-bg: rgba(127, 180, 255, 0.100);
   --active-fg: #cfe2ff;
   --hue-1: #3ce1c1;
   --hue-2: #7fa0fc;

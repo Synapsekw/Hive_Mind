@@ -1,5 +1,5 @@
 {
-  "note": "The fixed look, the same in every theme: the page gradient's stops (top is the lightest point, to the darkest), text, glass and the grey freshness ramp (old, middle, fresh). A value that fails contrast.test.ts is changed here by hand.",
+  "note": "The fixed look, the same in every theme: the page gradient's stops (top is the lightest point, to the darkest), text, glass and the grey freshness ramp (old, middle, fresh). active is the opacity of the accent behind an active row. A value that fails contrast.test.ts is changed here by hand.",
   "page": {
     "top": "#2a2c31",
     "side": "#222327",
@@ -16,6 +16,7 @@
   "line": 0.11,
   "lineHi": 0.2,
   "fill": 0.06,
+  "active": 0.1,
   "blur": 22,
   "ramp": ["#55575e", "#9a9da6", "#e4e6ea"]
 }

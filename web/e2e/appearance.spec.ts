@@ -306,9 +306,13 @@ test("printing in dark mode gives dark text on a light page", async ({
   const body = await page.evaluate(
     () => getComputedStyle(document.body).backgroundColor,
   );
+  const html = await page.evaluate(
+    () => getComputedStyle(document.documentElement).backgroundColor,
+  );
   expect(printed).not.toBe(screen);
   expect(brightness(printed)).toBeLessThan(0.3);
   expect(brightness(body)).toBeGreaterThan(0.8);
+  expect(brightness(html)).toBeGreaterThan(0.8);
 });
 
 test("the page is a gradient and the rail and card are glass over it", async ({

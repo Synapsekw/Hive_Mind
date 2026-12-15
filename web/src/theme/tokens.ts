@@ -118,7 +118,7 @@ export function baseTokens(): Tokens {
 /** What a theme decides: its accent and what is derived from it. */
 export function accentTokens(id: string): Tokens {
   const t = themeOf(id);
-  const active = alpha(t.accent, 0.14);
+  const active = alpha(t.accent, base.active);
   const out: Tokens = {
     "--fill-on": active,
     "--sel": alpha(t.accent, 0.1),
