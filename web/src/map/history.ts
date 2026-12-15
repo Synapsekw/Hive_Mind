@@ -87,3 +87,26 @@ export function historyWindow(
     next: buckets[index + 1]?.key,
   };
 }
+
+// The zoom panel needs only totals, never the monthly archive or a sort of every note.
+export function dailyTotals(
+  model: MapModel,
+  writes: MapWrites,
+  now: number,
+  lit: boolean[],
+) {
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    key: new Date(now - (13 - i) * DAY).toISOString().slice(0, 10),
+    total: 0,
+  }));
+  const lookup = new Map(days.map((d) => [d.key, d]));
+  const visible = new Set<string>();
+  for (const node of model.nodes)
+    if (node.kind === "note" && node.id && !node.locked && lit[node.i])
+      visible.add(node.id);
+  for (const { note_id, day, count } of writes.days) {
+    const bucket = lookup.get(day);
+    if (bucket && count > 0 && visible.has(note_id)) bucket.total += count;
+  }
+  return days;
+}

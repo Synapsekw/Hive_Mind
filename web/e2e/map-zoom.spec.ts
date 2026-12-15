@@ -6,6 +6,9 @@ import { dotPoint, settled } from "./mapPoint";
 
 const open = async (page: Page, query = "") => {
   await page.goto(`/dev/map${query}`, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Search and filter" }).click();
+  await page.locator("#hv-search").blur();
+  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(page.getByRole("main", { name: "Hive map" })).toBeVisible();
   await settled(page);
 };
@@ -31,9 +34,7 @@ async function atRestZoomedIn(page: Page) {
   await expect(panels(page)).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await settled(page);
-  // The glide that follows the new insets starts as the fold ends, a frame after the canvas may
-  // have looked still: at rest means still at rest a moment later. (The zoom shown no longer
-  // jumps during that glide, so it need not be compared.)
+  // Confirm the dial stays settled after its panels have appeared.
   await expect
     .poll(async () => {
       await page.waitForTimeout(150);
@@ -48,7 +49,7 @@ async function zoomIn(page: Page) {
   await atRestZoomedIn(page);
 }
 
-test("zoomed out there are no panels; the Today button zooms in and shows seven", async ({
+test("zoomed out there are no panels; the wheel starts with three cards and expands to seven", async ({
   page,
 }) => {
   await open(page, "?inbox=2");
@@ -58,6 +59,12 @@ test("zoomed out there are no panels; the Today button zooms in and shows seven"
   await expect(today(page)).toHaveAttribute("aria-controls", "hv-panels");
   await zoomIn(page);
   await expect(panels(page)).not.toHaveAttribute("inert", /.*/);
+  await expect(panels(page).getByRole("heading", { level: 3 })).toHaveText([
+    "Recent writes",
+    /^Writes by day/,
+    /^Linked notes/,
+  ]);
+  await page.getByRole("button", { name: "More activity" }).click();
   await expect(panels(page).getByRole("heading", { level: 3 })).toHaveText([
     "Recent writes",
     /^Agent writes/,
@@ -125,13 +132,13 @@ test("the zoom control crosses the same line at 180%", async ({ page }) => {
   await expect(root(page)).not.toHaveAttribute("data-zoomed", /.*/);
 });
 
-test("zooming in folds the rail and zooming out gives it back, without changing the cookie", async ({
+test("the floating rail stays collapsed during zoom without changing the cookie", async ({
   page,
   context,
 }) => {
   await open(page);
   const html = page.locator("html");
-  await expect(html).toHaveAttribute("data-rail", "open");
+  await expect(html).toHaveAttribute("data-rail", "shut");
   const before = (await context.cookies()).find((c) => c.name === "hive-fold");
   await zoomIn(page);
   await expect(html).toHaveAttribute("data-rail", "shut");
@@ -139,7 +146,7 @@ test("zooming in folds the rail and zooming out gives it back, without changing 
   expect(during?.value).toBe(before?.value);
   expect(during?.value ?? "open.shut").toMatch(/^open\./);
   await page.getByRole("button", { name: "Fit" }).click();
-  await expect(html).toHaveAttribute("data-rail", "open");
+  await expect(html).toHaveAttribute("data-rail", "shut");
   const after = (await context.cookies()).find((c) => c.name === "hive-fold");
   expect(after?.value).toBe(before?.value);
 });
@@ -152,8 +159,9 @@ test("in Timeline the Today button switches to Rings and zooms in", async ({
     .getByRole("group", { name: "View" })
     .getByRole("button", { name: "Timeline" })
     .click();
-  await expect(canvas(page)).toHaveAttribute("data-view", "timeline");
-  await settled(page);
+  await expect(
+    page.getByRole("region", { name: "Timeline", exact: true }),
+  ).toBeVisible();
   await today(page).click();
   await expect(canvas(page)).toHaveAttribute("data-view", "rings");
   // The switch glides first, then the camera comes in on the busiest group.
@@ -161,9 +169,7 @@ test("in Timeline the Today button switches to Rings and zooms in", async ({
   expect(await zoomPct(page)).toBeGreaterThanOrEqual(180);
 });
 
-test("Today pressed while the switch to Timeline is still gliding still ends zoomed in", async ({
-  page,
-}) => {
+test("Zoom in from Timeline opens Rings immediately", async ({ page }) => {
   await open(page);
   await page
     .getByRole("group", { name: "View" })
@@ -183,9 +189,9 @@ test("a row of Recent writes selects its note", async ({ page }) => {
   await row.click();
   const title = where.split(" / ").slice(1).join(" / ");
   expect(title.length).toBeGreaterThan(0);
-  await expect(details(page).getByRole("heading", { level: 2 })).toHaveText(
-    title,
-  );
+  await expect(
+    page.getByRole("region", { name: "Browse ring" }).getByRole("heading"),
+  ).toHaveText(title);
   // A pick zoomed in stays zoomed in.
   await settled(page);
   await expect(root(page)).toHaveAttribute("data-zoomed", "");
@@ -199,6 +205,7 @@ test("By person in the panels filters the map", async ({ page }) => {
     .getByRole("status");
   await expect(count).toHaveText(/^\d+ items$/);
   await zoomIn(page);
+  await page.getByRole("button", { name: "More activity" }).click();
   const person = panels(page).getByRole("button", { name: /^Ahmed/ });
   await expect(person).toHaveAttribute("aria-pressed", "false");
   await person.click();
@@ -228,7 +235,7 @@ test("no panel and no strip says anything of a note the viewer cannot read", asy
   await open(page);
   await zoomIn(page);
   await expect(panels(page)).not.toContainText("Private");
-  await expect(page.locator("[data-map-strip]")).not.toContainText("Private");
+  await expect(page.locator("[data-map-bar]")).not.toContainText("Private");
 });
 
 test("with no write history the feed and the grid say so", async ({ page }) => {
@@ -236,6 +243,7 @@ test("with no write history the feed and the grid say so", async ({ page }) => {
   // dev page no write history.
   await open(page, "?nowrites=1");
   await zoomIn(page);
+  await page.getByRole("button", { name: "More activity" }).click();
   await expect(panels(page).getByText("No write history yet.")).toHaveCount(2);
 });
 
@@ -250,21 +258,25 @@ test("the canvas runs under the rail and the panels", async ({ page }) => {
     .getByRole("complementary", { name: "Navigation" })
     .boundingBox())!;
   const pane = (await panels(page).boundingBox())!;
-  const strip = await box("[data-map-strip]");
+  const strip = await box("[data-map-bar]");
   expect(c.x).toBeLessThanOrEqual(rail.x);
   expect(c.y).toBeLessThanOrEqual(strip.y);
   expect(c.y + c.height).toBeGreaterThanOrEqual(pane.y + pane.height);
 });
 
-test("at 900 x 800 the panels sit in the flow below the map", async ({
-  page,
-}) => {
+test("at 900 x 800 the panels float below the reader", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 800 });
   await open(page);
   await zoomIn(page);
   const stage = (await page.locator("[data-map-stage]").boundingBox())!;
   const pane = (await panels(page).boundingBox())!;
-  expect(pane.y).toBeGreaterThanOrEqual(stage.y + stage.height - 0.5);
+  const reader = (await page
+    .getByRole("region", { name: "Browse ring" })
+    .boundingBox())!;
+  expect(pane.y).toBeGreaterThanOrEqual(reader.y + reader.height - 0.5);
+  expect(pane.y + pane.height).toBeLessThanOrEqual(
+    stage.y + stage.height + 0.5,
+  );
 });
 
 for (const key of ["-", "0", "Escape"]) {
@@ -296,6 +308,7 @@ test("a By person button with focus hands it to the Today button when the panels
 }) => {
   await open(page);
   await zoomIn(page);
+  await page.getByRole("button", { name: "More activity" }).click();
   const person = panels(page).getByRole("button", { name: /^Ahmed/ });
   await person.focus();
   // Focus previews the person on the map.
@@ -313,71 +326,33 @@ test("a By person button with focus hands it to the Today button when the panels
   await expect(canvas(page)).toHaveAttribute("data-preview", "");
 });
 
-test("switching into Rings from a Timeline zoomed past 180% does not flash the panels", async ({
-  page,
-}) => {
+test("Timeline leaves the reader and Rings starts at Fit", async ({ page }) => {
   await open(page);
-  const html = page.locator("html");
-  await page
-    .getByRole("group", { name: "View" })
-    .getByRole("button", { name: "Timeline" })
-    .click();
-  await expect(canvas(page)).toHaveAttribute("data-view", "timeline");
-  await settled(page);
-  const plus = page.getByRole("button", { name: "Zoom in" });
-  for (let i = 0; i < 5; i++) await plus.click();
-  await settled(page);
-  expect(await zoomPct(page)).toBeGreaterThanOrEqual(250);
+  await zoomIn(page);
+  await viewButton(page, "Timeline").click();
   await expect(panels(page)).toBeHidden();
-  const rail = await html.getAttribute("data-rail");
-  // Watch the panels and the rail for 1.5 s after the switch.
-  await page.evaluate(() => {
-    const w = window as unknown as { __seen: string[] };
-    w.__seen = [];
-    const r = document.querySelector("#hv-panels")!;
-    const t0 = performance.now();
-    const tick = () => {
-      const zoomed = r.closest("[data-zoomed]") !== null;
-      const vis = getComputedStyle(r).visibility;
-      const disp = getComputedStyle(r).display;
-      w.__seen.push(
-        `${zoomed ? "Z" : "-"}${r.hasAttribute("inert") ? "" : "live"}:${vis}:${disp}:${document.documentElement.dataset.rail}`,
-      );
-      if (performance.now() - t0 < 1500) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-  await page
-    .getByRole("group", { name: "View" })
-    .getByRole("button", { name: "Rings" })
-    .click();
-  await page.waitForTimeout(1600);
-  const seen = await page.evaluate(
-    () => (window as unknown as { __seen: string[] }).__seen,
-  );
-  expect(seen.length).toBeGreaterThan(10);
-  for (const f of seen) {
-    expect(f.startsWith("Z"), f).toBe(false);
-    expect(f.includes("live"), f).toBe(false);
-    expect(f.endsWith(`:${rail}`), f).toBe(true);
-  }
+  await expect(canvas(page)).toHaveCount(0);
+  await viewButton(page, "Rings").click();
+  await settled(page);
+  await expect(zoomValue(page)).toHaveText("100%");
   await expect(panels(page)).toBeHidden();
 });
 
-test("a pick made zoomed in keeps the zoom and only pans", async ({ page }) => {
+test("a pick made zoomed in keeps the zoom and turns the wheel", async ({
+  page,
+}) => {
   await open(page);
   await zoomIn(page);
   const before = await zoomPct(page);
   await panels(page).locator("li button").nth(1).click();
   await settled(page);
   expect(Math.abs((await zoomPct(page)) - before)).toBeLessThanOrEqual(1);
-  // A keyboard pick too.
-  const dot = page
-    .locator('[data-map-dot][data-kind="note"]:not([data-locked])')
-    .nth(5);
-  await dot.focus();
-  await page.keyboard.press("Enter");
-  await expect(dot).toHaveAttribute("aria-pressed", "true");
+  const heading = page
+    .getByRole("region", { name: "Browse ring" })
+    .getByRole("heading");
+  const title = await heading.textContent();
+  await page.keyboard.press("ArrowDown");
+  await expect(heading).not.toHaveText(title!);
   await settled(page);
   expect(Math.abs((await zoomPct(page)) - before)).toBeLessThanOrEqual(1);
   await expect(root(page)).toHaveAttribute("data-zoomed", "");
@@ -391,7 +366,6 @@ test("Fit while Today is still switching to Rings cancels the zoom", async ({
     .getByRole("group", { name: "View" })
     .getByRole("button", { name: "Timeline" })
     .click();
-  await settled(page);
   await today(page).click();
   await page.getByRole("button", { name: "Fit" }).click();
   await expect(canvas(page)).toHaveAttribute("data-view", "rings");
@@ -463,12 +437,14 @@ test("a click on a note in Rings zoomed out frames it without crossing the line"
   await expect(panels(page)).toBeHidden();
 });
 
-test("the counter strip sits above the bar", async ({ page }) => {
+test("the map keeps the header clear when the search controls open", async ({
+  page,
+}) => {
   await open(page);
-  const strip = (await page.locator("[data-map-strip]").boundingBox())!;
-  const bar = (await page.locator("[data-map-bar]").boundingBox())!;
-  expect(strip.y + strip.height).toBeLessThanOrEqual(bar.y + 0.5);
-  await expect(page.locator("[data-map-strip]")).toContainText("Items");
+  await expect(page.locator("[data-map-strip]")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Close search and filters" }),
+  ).toBeVisible();
 });
 
 /** The Group by button, named by its visible text, and choosing an entry from its menu. */
@@ -505,31 +481,17 @@ test("Rings, Timeline and back before the glide lands, then a regroup: the map s
   await expect(root(page)).not.toHaveAttribute("data-zoomed", /.*/);
 });
 
-test("a wheel while Today is still switching to Rings cancels the zoom, and a regroup does not bring it back", async ({
+test("a regroup from the reader resets zoom and Fit stays stable", async ({
   page,
 }) => {
   await open(page);
   await viewButton(page, "Timeline").click();
-  await settled(page);
   await today(page).click();
-  // The person zooms by hand before the switch has landed: the pending zoom is theirs to drop.
-  const box = (await canvas(page).boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.wheel(0, -60);
-  await expect(canvas(page)).toHaveAttribute("data-view", "rings");
-  await settled(page);
-  await page.waitForTimeout(800);
-  await settled(page);
-  expect(await zoomPct(page)).toBeLessThan(180);
-  await expect(panels(page)).toBeHidden();
+  await atRestZoomedIn(page);
   await groupBy(page, "Folder", "Category");
-  await settled(page);
-  await page.waitForTimeout(800);
-  await settled(page);
   await expect(zoomValue(page)).toHaveText("100%");
   await expect(panels(page)).toBeHidden();
 });
-
 test("the zoom shown never runs past the Today button's zoom while the panels come up", async ({
   page,
 }) => {
@@ -552,7 +514,10 @@ test("the zoom shown never runs past the Today button's zoom while the panels co
     w.__stop = true;
     return w.__k;
   });
-  expect(ks.length).toBeGreaterThan(30);
+  // The transition is 420 ms, which is about 25 frames at 60 Hz. Assert both
+  // endpoints and no overshoot independently of the browser's refresh rate.
+  expect(ks[0]).toBe(1);
+  expect(ks.length).toBeGreaterThan(2);
   expect(Math.max(...ks)).toBeLessThanOrEqual(2.45);
   expect(ks[ks.length - 1]).toBeGreaterThanOrEqual(1.8);
 });

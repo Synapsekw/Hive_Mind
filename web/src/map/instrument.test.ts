@@ -348,7 +348,7 @@ describe("what the old Rings drawing honoured", () => {
 });
 
 describe("Ring motion", () => {
-  it("keeps Both running at rest and stops for reduced motion, Still, selection or reading zoom", () => {
+  it("keeps the wheel moving at rest and stops for reduced motion, selection or reading zoom", () => {
     const { scene, model, f } = world();
     const render = (props: Partial<FrameState>) =>
       drawInstrument(
@@ -361,9 +361,6 @@ describe("Ring motion", () => {
         "sans-serif",
       );
     expect(render({})).toBe("ambient");
-    expect(render({ motionMode: "core" })).toBe("ambient");
-    expect(render({ motionMode: "web" })).toBe("ambient");
-    expect(render({ motionMode: "still" })).toBe(false);
     expect(render({ reducedMotion: true })).toBe(false);
     expect(render({ sel: model.nodes.find((n) => n.kind === "note")!.i })).toBe(
       false,
@@ -393,16 +390,15 @@ it("animates a trail only while both endpoints are visible and only for its shor
     );
   expect(render(900)).toBe("motion");
   expect(render(900, { reducedMotion: true })).toBe(false);
-  expect(render(900, { motionMode: "still" })).toBe(false);
   expect(
     render(900, { lit: f.lit.map((v, i) => (i === note.i ? false : v)) }),
   ).toBe("ambient");
   expect(render(4000)).toBe("ambient");
 });
 
-it("keeps core filaments separate from web motion", () => {
+it("animates the core and web together", () => {
   const { scene, model, f } = world();
-  const draw = (motionMode: FrameState["motionMode"], time: number) => {
+  const draw = (time: number) => {
     const { ctx } = fake();
     const lines: number[][] = [];
     const curves: number[][] = [];
@@ -417,18 +413,16 @@ it("keeps core filaments separate from web motion", () => {
       1,
       scene,
       model,
-      { ...f, reducedMotion: false, motionMode, time },
+      { ...f, reducedMotion: false, time },
       PAL,
       "sans-serif",
     );
     return { lines, curves };
   };
-  const core = draw("core", 0);
-  const web = draw("web", 0);
-  expect(core.lines).not.toEqual(draw("core", 2000).lines);
-  expect(web.curves).not.toEqual(draw("web", 2000).curves);
-  expect(web.lines).toEqual(draw("web", 2000).lines);
-  expect(core.curves).toEqual(draw("core", 2000).curves);
+  const initial = draw(0);
+  const later = draw(2000);
+  expect(initial.lines).not.toEqual(later.lines);
+  expect(initial.curves).not.toEqual(later.curves);
 });
 
 it("leaves each agent in place and turns its distinct arcs only when motion is enabled", () => {
@@ -475,7 +469,7 @@ it("keeps highlighted links on the same curve as the moving web", () => {
     1,
     scene,
     model,
-    { ...f, reducedMotion: false, motionMode: "web", time: 1400, hot: from },
+    { ...f, reducedMotion: false, time: 1400, hot: from },
     PAL,
     "sans-serif",
   );

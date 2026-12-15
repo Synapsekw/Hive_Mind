@@ -26,13 +26,16 @@ async function setFold(context: BrowserContext, value: string) {
 const todayButton = (page: Page) =>
   page.getByRole("button", { name: /^Today, \d+ notes? written or changed/ });
 
-const VIEWS = ["Rings", "Timeline", "Orbit"];
+const VIEWS = ["Rings", "Timeline"];
 
 async function open(page: Page) {
   page.on("dialog", (d) => {
     throw new Error(`unexpected dialog: ${d.message()}`);
   });
   await page.goto("/dev/map", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Search and filter" }).click();
+  await page.locator("#hv-search").blur();
+  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(page.getByRole("main", { name: "Hive map" })).toBeVisible();
 }
 
@@ -240,17 +243,19 @@ test("a double-click on a dot zooms in and leaves it selected", async ({
   await expect(page.getByRole("region", { name: "Activity" })).toBeVisible();
 });
 
-test("an idle map breathes at a calm rate, not every frame; Rings at rest is still", async ({
+test("idle Rings breathes at a calm rate and responds to reduced motion", async ({
   page,
 }) => {
   await open(page);
-  const canvas = page.locator("[data-map-canvas]");
-  // The instrument ring draws no pulses and nothing breathes: at rest it draws nothing.
   await settle(page);
-  await expect(canvas).not.toHaveAttribute("data-ambient");
-  await viewButton(page, "Timeline").click();
+  const canvas = page.locator("[data-map-canvas]");
   await expect(canvas).toHaveAttribute("data-ambient", "");
   await expect(canvas).not.toHaveAttribute("data-animating");
+  await expect(page.getByRole("group", { name: "Idle motion" })).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(canvas).not.toHaveAttribute("data-ambient");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(canvas).toHaveAttribute("data-ambient", "");
 });
 
 test("hovering a dot peeks at it and makes it hot", async ({ page }) => {
@@ -344,8 +349,12 @@ test("with reduced motion the map does not keep animating", async ({
   await open(page);
   await page.waitForTimeout(1200);
   const canvas = page.locator("[data-map-canvas]");
-  for (const name of ["Timeline", "Rings", "Orbit"]) {
+  for (const name of ["Timeline", "Rings"]) {
     await viewButton(page, name).click();
+    if (name === "Timeline") {
+      await expect(canvas).toHaveCount(0);
+      continue;
+    }
     await page.waitForTimeout(400);
     await expect(canvas).not.toHaveAttribute("data-animating");
     await expect(canvas).not.toHaveAttribute("data-ambient");
@@ -366,55 +375,23 @@ test("with reduced motion the map does not keep animating", async ({
   }
 });
 
-test("switching views glides the dots, then the map comes to rest", async ({
+test("Timeline replaces the canvas with a keyboard-accessible ruler", async ({
   page,
 }) => {
   await open(page);
-  const canvas = page.locator("[data-map-canvas]");
-  await expect(canvas).not.toHaveAttribute("data-animating");
+  await expect(viewButton(page, "Orbit")).toHaveCount(0);
   await viewButton(page, "Timeline").click();
-  await expect(canvas).toHaveAttribute("data-animating", "");
-  await expect(canvas).not.toHaveAttribute("data-animating", {
-    timeout: 4000,
-  });
-  // The hidden list followed once the dots landed.
-  await expect(
-    page.locator('ul[aria-label="Items on the map"][data-view="timeline"]'),
-  ).toBeAttached();
+  await expect(page.locator("[data-map-canvas]")).toHaveCount(0);
+  const days = page
+    .getByRole("group", { name: "Writes by day" })
+    .getByRole("button");
+  await expect(days).toHaveCount(14);
+  await expect(days.last()).toHaveAttribute("aria-pressed", "true");
+  await days.nth(4).press("Enter");
+  await expect(days.nth(4)).toHaveAttribute("aria-pressed", "true");
 });
 
-test("orbit is drawn on the canvas and turns when dragged", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await open(page);
-  await viewButton(page, "Orbit").click();
-  const canvas = page.locator("[data-map-canvas]");
-  await expect(canvas).toHaveAttribute("data-view", "orbit");
-  // The dots stay reachable by keyboard in Orbit.
-  await expect(page.locator("[data-map-dot]").first()).toBeAttached();
-  const before = await canvas.getAttribute("data-ry");
-  // In the free area: the stage runs under the rail and the bars.
-  const box = await freeArea(page);
-  await page.mouse.move(box.x + 40, box.y + 40);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 160, box.y + 40, { steps: 6 });
-  await page.mouse.up();
-  await expect(canvas).not.toHaveAttribute("data-ry", before ?? "");
-});
-
-test("pointing at a dot on the canvas selects it", async ({ page }) => {
-  await open(page);
-  await viewButton(page, "Rings").click();
-  const hub = page.locator('[data-map-dot][data-kind="hub"]').first();
-  const p = await dotPoint(page, hub);
-  await page.mouse.click(p.x, p.y);
-  await expect(hub).toHaveAttribute("aria-pressed", "true");
-});
-
-test("the three views switch in the browser without a request", async ({
-  page,
-}) => {
+test("both views switch in the browser without a request", async ({ page }) => {
   await open(page);
   const seen: Request[] = [];
   page.on("request", (r) => seen.push(r));
@@ -499,36 +476,25 @@ test("a hostile title is shown as text", async ({ page }) => {
 
 test("every dot is a labelled button", async ({ page }) => {
   await open(page);
-  const counts: number[] = [];
-  const hubs: number[] = [];
-  for (const name of ["Rings", "Orbit"]) {
-    await viewButton(page, name).click();
-    const dots = page.locator("[data-map-dot]");
-    const n = await dots.count();
-    expect(n).toBeGreaterThan(250);
-    counts.push(await dots.and(page.locator(":not([data-kind=hub])")).count());
-    hubs.push(await page.locator('[data-map-dot][data-kind="hub"]').count());
-    const bad = await dots.evaluateAll((els) =>
-      els
-        .filter(
-          (e) =>
-            e.tagName !== "BUTTON" ||
-            (e.getAttribute("aria-label") ?? "").trim() === "",
-        )
-        .map((e) => e.outerHTML.slice(0, 120)),
-    );
-    expect(bad).toEqual([]);
-  }
+  const dots = page.locator("[data-map-dot]");
+  const n = await dots.count();
+  expect(n).toBeGreaterThan(250);
+  const bad = await dots.evaluateAll((els) =>
+    els
+      .filter(
+        (e) =>
+          e.tagName !== "BUTTON" ||
+          (e.getAttribute("aria-label") ?? "").trim() === "",
+      )
+      .map((e) => e.outerHTML.slice(0, 120)),
+  );
+  expect(bad).toEqual([]);
   // A hub is named as a group.
   await expect(
     page.locator('[data-map-dot][data-kind="hub"]').first(),
   ).toHaveAttribute("aria-label", /, group$/);
-  // One layer of dots at a time: the orbit view does not keep the flat dots mounted. Orbit names
-  // at most 8 groups (the rest fold into "Other topics"), Rings up to 12, so only hubs differ.
-  expect(counts[1]).toBe(counts[0]);
-  expect(hubs).toEqual([10, 8]);
+  await expect(page.locator('[data-map-dot][data-kind="hub"]')).toHaveCount(10);
 });
-
 /** An element's backdrop blur and fill. */
 const glassOf = (el: Element) => {
   const cs = getComputedStyle(el);
@@ -539,29 +505,27 @@ const glassOf = (el: Element) => {
 };
 
 test("the map is glass: a blur over a see-through fill", async ({ page }) => {
-  // A narrow window: the map is one glass card.
+  // At both widths the canvas fills the viewport and the floating controls are glass.
   await page.setViewportSize({ width: 1000, height: 800 });
   await open(page);
   const card = await page
     .getByRole("main", { name: "Hive map" })
     .evaluate(glassOf);
-  expect(card.blur).toContain("blur(");
-  // A fill of its own, but not an opaque one: the page's gradient shows through.
-  expect(card.background).not.toBe("rgba(0, 0, 0, 0)");
-  expect(card.background).toMatch(/^rgba\(/);
+  expect(card.background).toBe("rgba(0, 0, 0, 0)");
+  const view = await page
+    .getByRole("group", { name: "View" })
+    .evaluate(glassOf);
+  expect(view.blur).toContain("blur(");
 
-  // A wide window: the canvas runs under the glass, and the card is only a column; the strip,
-  // the bar's controls and the side panel are each glass of their own.
   await page.setViewportSize({ width: 1600, height: 1000 });
   await open(page);
   await page.keyboard.press("]");
   await expect(rail(page)).toBeVisible();
-  for (const el of [
-    page.locator("[data-map-strip]"),
-    page.getByRole("group", { name: "View" }),
-    todayButton(page),
-    rail(page),
-  ]) {
+  // The main zoom action has a solid brand fill.
+  expect((await todayButton(page).evaluate(glassOf)).background).toMatch(
+    /^rgb\(/,
+  );
+  for (const el of [page.getByRole("group", { name: "View" }), rail(page)]) {
     const g = await el.evaluate(glassOf);
     expect(g.blur).toContain("blur(");
     expect(g.background).not.toBe("rgba(0, 0, 0, 0)");
@@ -755,7 +719,7 @@ test("a note written to now is drawn in the accent", async ({ page }) => {
     expect(Math.abs(px[i]! - acc[i]!)).toBeLessThanOrEqual(4);
 });
 
-test('"Group by" is a menu, visible in Rings and absent in Timeline and Orbit', async ({
+test('"Group by" is a menu, visible in Rings and absent in Timeline', async ({
   page,
 }) => {
   await open(page);
@@ -784,22 +748,10 @@ test('"Group by" is a menu, visible in Rings and absent in Timeline and Orbit', 
   await expect(groupRow(page, "Folder")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(groupMenu(page)).toHaveCount(0);
-  for (const name of ["Timeline", "Orbit"]) {
-    await viewButton(page, name).click();
-    await expect(viewButton(page, name)).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(page.getByRole("button", { name: /^Group by/ })).toHaveCount(
-      0,
-    );
-    // Timeline and Orbit keep the plain "Topics" heading, and the hubs' kind entry says so too.
-    const kinds = await openList(page, "Kind");
-    await expect(column(page, "Topics")).toBeVisible();
-    await expect(column(page, "Folders")).toHaveCount(0);
-    await expect(row(kinds, "Topics")).toBeVisible();
-    await closeFilter(page);
-  }
+  await viewButton(page, "Timeline").click();
+  await expect(groupButton(page)).toHaveCount(0);
+  await openList(page, "Folders");
+  await closeFilter(page);
   await viewButton(page, "Rings").click();
   await expect(groupButton(page)).toBeVisible();
   const kinds = await openList(page, "Kind");
@@ -1032,15 +984,9 @@ test("in a group the freshest note comes first along the rim", async ({
   }
 });
 
-test("choosing Rings after Orbit lets the map come to rest on Rings", async ({
-  page,
-}) => {
+test("returning from Timeline restores the list of dots", async ({ page }) => {
   await open(page);
-  await viewButton(page, "Orbit").click();
-  await expect(page.locator("[data-map-canvas]")).toHaveAttribute(
-    "data-view",
-    "orbit",
-  );
+  await viewButton(page, "Timeline").click();
   await viewButton(page, "Rings").click();
   await expect(page.locator("[data-map-canvas]")).toHaveAttribute(
     "data-view",
@@ -1092,7 +1038,6 @@ test("the top bar holds its controls at 1280 px with a dot selected", async ({
     await filterButton(page).boundingBox(),
     await countText(page).boundingBox(),
     await todayButton(page).boundingBox(),
-    await page.locator("[data-map-strip]").boundingBox(),
   ];
   boxes.forEach((b) => expect(b).not.toBeNull());
   expect(apart(boxes), "controls overlap").toEqual([]);
@@ -1505,10 +1450,7 @@ test("the Legend lists the shapes, and brightness only in Rings", async ({
     "aria-pressed",
     "true",
   );
-  await legend.click();
-  await expect(list).toBeVisible();
-  await expect(list.getByText("Topic hub", { exact: true })).toBeVisible();
-  await expect(list.getByText(/^(Rim|Spike|Web|Colour):/)).toHaveCount(0);
+  await expect(legend).toHaveCount(0);
 });
 
 test("Labels sits in the Zoom group and toggles", async ({ page }) => {
@@ -1554,95 +1496,19 @@ test("the Legend opens upward, and Escape or an outside press closes it", async 
   await expect(list).toHaveCount(0);
 });
 
-test("in Timeline and Orbit the group list is named Topics", async ({
-  page,
-}) => {
-  await open(page);
-  await openList(page, "Folders");
-  await closeFilter(page);
-  for (const name of ["Timeline", "Orbit"]) {
-    await viewButton(page, name).click();
-    await expect(viewButton(page, name)).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await openList(page, "Topics");
-    await expect(column(page, "Folders")).toHaveCount(0);
-    await closeFilter(page);
-  }
-});
-
-/** The Timeline's guide texts (axis names, then the 14 column labels), from the canvas. */
-async function timelineGuides(page: Page): Promise<string[]> {
-  await viewButton(page, "Timeline").click();
-  const canvas = page.locator("[data-map-canvas]");
-  await expect(canvas).toHaveAttribute("data-view", "timeline");
-  await expect(canvas).toHaveAttribute("data-guides", /\|/);
-  return ((await canvas.getAttribute("data-guides")) ?? "").split("|");
-}
-
-test("recent notes keep the Timeline on days, ending at Today", async ({
-  page,
-}) => {
-  await open(page);
-  const guides = await timelineGuides(page);
-  expect(guides).toHaveLength(3 + 14);
-  expect(guides[0]).toBe("Agent writes by day");
-  expect(guides[guides.length - 1]).toBe("Today");
-  // The first column carries its month, the ones between are bare dates.
-  expect(guides[3]).toMatch(/^\d{1,2} [A-Z][a-z]{2}$/);
-  for (const g of guides.slice(4, -1))
-    expect(g).toMatch(/^\d{1,2}( [A-Z][a-z]{2})?$/);
-  // Rings has no column labels.
-  await viewButton(page, "Rings").click();
-  await expect(page.locator("[data-map-canvas]")).toHaveAttribute(
-    "data-guides",
-    "",
-  );
-});
-
-test("old notes widen the Timeline's scale and spread over its columns", async ({
-  page,
-}) => {
-  const seen: Request[] = [];
+test("old notes have a navigable monthly archive", async ({ page }) => {
   await page.goto("/dev/map?old=1", { waitUntil: "networkidle" });
-  await expect(page.getByRole("main", { name: "Hive map" })).toBeVisible();
-  page.on("request", (r) => seen.push(r));
-  const guides = await timelineGuides(page);
-  expect(guides).toHaveLength(3 + 14);
-  expect(guides).not.toContain("Today");
-  expect(guides[0]).toBe("Agent writes by quarter");
-  const year = new Date().getUTCFullYear();
-  const quarter = Math.floor(new Date().getUTCMonth() / 3) + 1;
-  for (const g of guides.slice(3)) expect(g).toMatch(/^Q[1-4] \d{4}$/);
-  // The last column is the current quarter.
-  expect(guides[guides.length - 1]).toBe(`Q${quarter} ${year}`);
-
-  // The notes sit under many columns, not all under the current one.
-  await settle(page);
+  await viewButton(page, "Timeline").click();
+  await page.getByRole("button", { name: "All dates" }).click();
+  const months = page
+    .getByRole("group", { name: "Items created by month" })
+    .getByRole("button");
+  await expect(months).toHaveCount(14);
+  await page.getByRole("button", { name: "Previous month" }).click();
+  await expect(months.nth(12)).toHaveAttribute("aria-pressed", "true");
   await expect(
-    page.locator('ul[aria-label="Items on the map"][data-view="timeline"]'),
-  ).toBeAttached({ timeout: 5000 });
-  const columns = await page
-    .locator('[data-map-dot]:is([data-kind="note"], [data-kind="file"])')
-    .evaluateAll(
-      (els) =>
-        new Set(
-          els.map((e) =>
-            Math.floor((Number(e.getAttribute("data-x")) - 250) / 51),
-          ),
-        ).size,
-    );
-  expect(columns).toBeGreaterThan(8);
-
-  // Picking the scale and laying out asked the server for nothing.
-  const bad = seen.filter(
-    (r) =>
-      r.url().includes("/rest/") ||
-      r.url().includes("/auth/") ||
-      ["document", "fetch", "xhr"].includes(r.resourceType()),
-  );
-  expect(bad.map((r) => `${r.resourceType()} ${r.url()}`)).toEqual([]);
+    page.locator('button[title$=" in Rings"]').first(),
+  ).toBeVisible();
 });
 
 test("a note's peek and the side panel show when it was written and when it changed", async ({
@@ -1696,8 +1562,8 @@ test("chips that do not fit give way to a +N chip that counts them", async ({
   page,
   context,
 }) => {
-  // Room for a chip or two beside the search field, so the test sees chips and "+N" side by side.
-  await page.setViewportSize({ width: 1280, height: 800 });
+  // Room for one chip and the overflow menu.
+  await page.setViewportSize({ width: 1120, height: 800 });
   await setFold(context, "open.open");
   await open(page);
   const names = [
@@ -1741,7 +1607,9 @@ test("at 1600 px with the panel open two folders get two chips and no +N", async
   await page.setViewportSize({ width: 1600, height: 1000 });
   await setFold(context, "open.open");
   await open(page);
+  await page.getByRole("button", { name: "Unfold navigation" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-rail", "open");
+  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(page.locator("html")).toHaveAttribute("data-panel", "open");
   const folders = await openList(page, "Folders");
   await row(folders, "DMT").click();
@@ -1763,7 +1631,6 @@ async function barParts(page: Page) {
     await bar.locator("[data-chips]").boundingBox(),
     await countText(page).boundingBox(),
     await todayButton(page).boundingBox(),
-    await page.locator("[data-map-strip]").boundingBox(),
   ];
 }
 
@@ -1843,28 +1710,18 @@ test("a wide card keeps the whole bar on one row", async ({ page }) => {
   expect(search.width).toBeGreaterThanOrEqual(220);
 });
 
-test("a group the next view does not have is dropped, not kept for later", async ({
+test("the selected folder stays filtered on Timeline and back", async ({
   page,
 }) => {
   await open(page);
-  // Timeline draws 8 groups; the fixture's 10th folder is not one of them.
   const folders = await openList(page, "Folders");
   await row(folders, "Ops handbook").click();
   await closeFilter(page);
-  await expect(countText(page)).toHaveText(FILTERED);
-  await viewButton(page, "Timeline").click();
-  await expect(viewButton(page, "Timeline")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(countText(page)).toHaveText(AT_REST);
-  await viewButton(page, "Rings").click();
-  await expect(viewButton(page, "Rings")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(countText(page)).toHaveText(AT_REST);
-  await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+  for (const name of ["Timeline", "Rings"]) {
+    await viewButton(page, name).click();
+    await expect(countText(page)).toHaveText(FILTERED);
+    await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(1);
+  }
 });
 
 test("Escape closes the Filter popover opened by mouse even when nothing has focus, and keeps the selection", async ({

@@ -4,6 +4,9 @@ import { setLook } from "./look";
 
 async function open(page: Page) {
   await page.goto("/dev/map", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Search and filter" }).click();
+  await page.locator("#hv-search").blur();
+  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(page.getByRole("main", { name: "Hive map" })).toBeVisible();
 }
 

@@ -49,17 +49,6 @@ export type CameraApi = {
 /** The camera itself; MapCanvas adds `screenOf`, which needs the drawn positions. */
 type CamOnly = Omit<CameraApi, "screenOf">;
 
-/**
- * While set (the Orbit view), the stage's wheel and drag go here instead of to the camera: the
- * wheel zooms the sphere and a drag turns it.
- */
-export type Gesture = {
-  wheel(deltaY: number): void;
-  /** Horizontal movement since the last call, css px. */
-  drag(dx: number): void;
-  end(): void;
-};
-
 /** sw x sh: the stage, css px; w x h: the 1000 x 760 box fitted at k = 1. */
 export type Size = StageSize;
 
@@ -83,10 +72,13 @@ export function reducedMotion(): boolean {
 export function useCamera(
   stage: RefObject<HTMLElement | null>,
   onChange: () => void,
-  gesture?: RefObject<Gesture | null>,
   /** The person moved the camera on the stage: wheel, drag, pinch or double-click. */
   onUser?: () => void,
+  // The reader animates its own geometry. Do not also animate a hidden camera.
+  direct = false,
 ) {
+  const fixed = useRef(direct);
+  fixed.current = direct;
   const cam = useRef<Cam>({ k: 1, tx: 0, ty: 0 });
   const size = useRef<Size>({ sw: 0, sh: 0, w: 0, h: 0 });
   const inset = useRef<Inset>(NO_INSET);
@@ -111,7 +103,7 @@ export function useCamera(
 
   const set = useCallback((c: Cam) => {
     cam.current = c;
-    setVersion((v) => v + 1);
+    if (!fixed.current) setVersion((v) => v + 1);
     change.current();
   }, []);
 
@@ -135,7 +127,7 @@ export function useCamera(
   const glideTo = useCallback(
     (to: Cam, inset = false) => {
       stop();
-      if (reducedMotion()) return jump(to);
+      if (fixed.current || reducedMotion()) return jump(to);
       const g = { from: cam.current, to, t0: performance.now() };
       path.current = g;
       insetGlide.current = inset;
@@ -215,6 +207,7 @@ export function useCamera(
       if (a.sw === 0) return;
       const b = sizeOf(a.sw, a.sh, next);
       size.current = b;
+      if (fixed.current) return jump(keepView(cam.current, a, b));
       if (carryGlide(a, b)) return;
       // Look the same at the new box size first, so the first frame does not jump; then glide.
       const to = keepView(cam.current, a, b);
@@ -253,6 +246,7 @@ export function useCamera(
       const b = sizeOf(sw, sh, inset.current);
       if (a.sw === b.sw && a.sh === b.sh) return;
       size.current = b;
+      if (fixed.current) return jump(keepView(cam.current, a, b));
       if (carryGlide(a, b)) return;
       stop();
       set(keepView(cam.current, a, b));
@@ -268,7 +262,7 @@ export function useCamera(
       ro.disconnect();
       fold.dispose();
     };
-  }, [stage, set, settle, stop, carryGlide]);
+  }, [stage, set, settle, stop, carryGlide, jump]);
 
   // Wheel, drag and double-click on the stage. Overlays (`data-map-overlay`) are left alone.
   useEffect(() => {
@@ -284,7 +278,6 @@ export function useCamera(
     const wheel = (e: WheelEvent) => {
       if (onOverlay(e)) return;
       e.preventDefault();
-      if (gesture?.current) return gesture.current.wheel(e.deltaY);
       user.current?.();
       const [x, y] = local(e);
       jump(zoomAt(cam.current, wheelFactor(e.deltaY, e.ctrlKey), x, y));
@@ -295,7 +288,6 @@ export function useCamera(
       tx: number;
       ty: number;
       id: number;
-      lastX: number;
     } | null = null;
     // Touch pointers in stage pixels. With two, the gesture is a pinch (zoom about the midpoint,
     // pan with it); once a gesture has pinched, a remaining finger never pans on its own.
@@ -324,7 +316,6 @@ export function useCamera(
         tx: cam.current.tx,
         ty: cam.current.ty,
         id: e.pointerId,
-        lastX: e.clientX,
       };
     };
     const move = (e: PointerEvent) => {
@@ -354,18 +345,13 @@ export function useCamera(
       if (!dragging.current) {
         dragging.current = true;
         dragged.current = true;
-        if (!gesture?.current) user.current?.();
+        user.current?.();
         stop();
         try {
           el.setPointerCapture(e.pointerId);
         } catch {
           // The pointer may already be gone.
         }
-      }
-      if (gesture?.current) {
-        gesture.current.drag(e.clientX - start.lastX);
-        start.lastX = e.clientX;
-        return;
       }
       set({ k: cam.current.k, tx: start.tx + dx, ty: start.ty + dy });
     };
@@ -381,13 +367,12 @@ export function useCamera(
       start = null;
       if (dragging.current) {
         dragging.current = false;
-        gesture?.current?.end();
         change.current();
         settle(SETTLE_MS);
       }
     };
     const dbl = (e: MouseEvent) => {
-      if (onOverlay(e) || gesture?.current) return;
+      if (onOverlay(e)) return;
       user.current?.();
       const [x, y] = local(e);
       const to = zoomAt(cam.current, 2, x, y);
@@ -408,7 +393,7 @@ export function useCamera(
       el.removeEventListener("pointercancel", up);
       el.removeEventListener("dblclick", dbl);
     };
-  }, [stage, jump, glideTo, set, settle, stop, gesture]);
+  }, [stage, jump, glideTo, set, settle, stop]);
 
   useEffect(
     () => () => {

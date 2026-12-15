@@ -23,7 +23,7 @@ import { CONNECT, CONNECT_LINE } from "./connectText";
 import { Attach } from "./Attach";
 import { ATTACH, ATTACH_LINE } from "./attachText";
 import { Folders } from "./Folders";
-import { Import } from "./Import";
+import dynamic from "next/dynamic";
 import { IMPORT, IMPORT_LINE } from "./importText";
 import { PanelDialog } from "./PanelDialog";
 import { folderMark } from "./marks";
@@ -63,6 +63,10 @@ import type {
   VaultNote,
 } from "./types";
 import s from "./vault.module.css";
+
+const Import = dynamic(() => import("./Import").then((m) => m.Import), {
+  loading: () => <p role="status">Loading import…</p>,
+});
 
 const ancestors = (path: string) => {
   const parts = path.split("/").slice(0, -1);
@@ -478,8 +482,14 @@ export function Vault({
     data.workspaces.find((w) => w.id === wsId)?.name ??
     "";
 
-  const listed = notesIn(data.notes, scope, local.q);
-  const groups = shared ? byOwner(listed, data) : null;
+  const listed = useMemo(
+    () => notesIn(data.notes, scope, local.q),
+    [data.notes, scope, local.q],
+  );
+  const groups = useMemo(
+    () => (shared ? byOwner(listed, data) : null),
+    [shared, listed, data],
+  );
 
   const hrefWorkspace = (id: string) => `${base}?ws=${encodeURIComponent(id)}`;
   const hrefShared = `${base}?tab=shared`;

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { agentStatus } from "./graph";
 import type { MapPayload, MapWrites } from "./types";
 
-export type RingMotion = "still" | "core" | "web" | "both";
 export type AgentMark = { arcs: number; phase: number; spin: number };
 type Trail = { agentId: string; noteId: string; t0: number };
 export type RingSignals = {

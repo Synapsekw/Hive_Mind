@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { grouping } from "./arrange";
 import { buildModel, dayIndex } from "./graph";
-import { layout, orbit, ringsLayout, timelineScale } from "./layouts";
+import { layout, ringsLayout, timelineScale } from "./layouts";
 import { fixturePayload } from "./fixture";
 import { rimLayout } from "./rim";
 import type { MapModel, MapNode, MapPayload } from "./types";
@@ -77,16 +77,6 @@ describe.each(CASES)("layouts on %s", (_name, payload) => {
 
   it.each(FLAT)("%s is deterministic", (view) => {
     expect(layout(view, model, NOW)).toEqual(layout(view, model, NOW));
-  });
-
-  it("orbit gives one finite 3D position per node", () => {
-    const pos = orbit(model);
-    expect(pos).toHaveLength(model.nodes.length);
-    for (const p of pos) {
-      expect(p).toHaveLength(3);
-      for (const c of p) expect(Number.isFinite(c)).toBe(true);
-    }
-    expect(orbit(model)).toEqual(pos);
   });
 
   it("puts the root at the centre in rings", () => {

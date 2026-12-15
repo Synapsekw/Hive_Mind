@@ -34,7 +34,9 @@ const CHEVRON = (
   </svg>
 );
 
-export function AccountMenu() {
+export function AccountMenu({
+  walkthrough = false,
+}: { walkthrough?: boolean } = {}) {
   const account = useAccount();
   const theme = useCurrentTheme();
   const [open, setOpen] = useState(false);
@@ -102,7 +104,7 @@ export function AccountMenu() {
           </button>
           {look && <AppearancePanel id={id} />}
           <Link
-            href="/settings"
+            href={walkthrough ? "/dev/settings?live=1" : "/settings"}
             className={s.menuItem}
             onClick={() => close(false)}
           >

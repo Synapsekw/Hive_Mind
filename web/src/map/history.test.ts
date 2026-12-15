@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { HistoryView } from "./HistoryView";
 import { describe, expect, it } from "vitest";
 import { buildModel } from "./graph";
-import { historyData, historyWindow } from "./history";
+import { dailyTotals, historyData, historyWindow } from "./history";
 import { EMPTY_WRITES, type MapNode } from "./types";
 
 const now = Date.parse("2027-01-03T00:01:00Z");
@@ -168,4 +168,11 @@ describe("Timeline summary", () => {
     expect(html).not.toContain("Work / private");
     expect(html).not.toContain("Work / filtered");
   });
+});
+
+it("shows the same filtered counts on the dial without building the archive", () => {
+  const full = historyData(model, writes, now, lit)
+    .days.slice(-14)
+    .map(({ key, total }) => ({ key, total }));
+  expect(dailyTotals(model, writes, now, lit)).toEqual(full);
 });

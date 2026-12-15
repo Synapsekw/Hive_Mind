@@ -8,6 +8,7 @@
 }
 
 .body {
+  box-sizing: border-box;
   --space: clamp(12px, min(2.4cqw, 4cqh), 34px);
   display: flex;
   flex-direction: column;

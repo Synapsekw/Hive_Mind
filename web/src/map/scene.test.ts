@@ -34,8 +34,8 @@ describe("buildScene", () => {
     const pos = layout("timeline", model, NOW);
     expect(buildScene(model, "timeline", pos, act, NOW).rim).toBeNull();
   });
-  it("keeps every edge in Timeline and Orbit", () => {
-    for (const view of ["timeline", "orbit"] as const) {
+  it("keeps every edge in Timeline", () => {
+    for (const view of ["timeline"] as const) {
       const s = buildScene(model, view, layout("rings", model, NOW), act, NOW);
       expect(s.rest).toEqual(model.edges);
       expect(s.edges.length).toBe(model.edges.length * 4);
@@ -71,7 +71,7 @@ describe("buildScene", () => {
     expect(guideLabels("rings", NOW)).toEqual([]);
   });
   it("keeps full-size dots and no group labels outside Rings", () => {
-    for (const view of ["timeline", "orbit"] as const) {
+    for (const view of ["timeline"] as const) {
       const s = buildScene(model, view, layout("rings", model, NOW), act, NOW);
       expect(s.dotScale).toBe(1);
       expect(s.groupLabels).toEqual([]);

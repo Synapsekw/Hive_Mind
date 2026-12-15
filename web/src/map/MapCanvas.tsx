@@ -1,31 +1,26 @@
 "use client";
-// The map's one canvas: owns the element, the camera, pointer hit testing and the draw-on-demand
-// loop. A frame is drawn only when something changed (a prop, the camera, the theme); the loop
-// keeps running only while drawFrame reports an animation. Spec 1.01.
-//
-// It also owns the map's motion, none of which is React state: dots gliding to a new view in a
-// wave (and blooming out of the core on arrival), new dots growing in after a refresh, firing
-// and ambient pulses along links, and the Orbit view's turn, drag and zoom.
+// The Rings canvas owns the camera, hit testing and frame scheduling.
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
-  useState,
   type JSX,
   type ReactNode,
   type RefObject,
 } from "react";
+import { nextFrameDelay } from "./ambient";
 import {
-  ambientAwake,
-  mayStartPulse,
-  nextFrameDelay,
-  type AmbientState,
-} from "./ambient";
+  drawReader,
+  readerLayout,
+  type ReaderFrame,
+  type Turn,
+} from "./drawReader";
+import { advanceZoom } from "./zoomState";
+import { NO_INSET, type StageSize } from "./camera";
 import { toScreen } from "./camera";
-import { buildHitGrid, hitTest, type HitGrid } from "./hitGrid";
-import { rimHit, spikeLength } from "./rim";
-import { projectOrbit, type OrbitProjection } from "./orbit3d";
+import { buildHitGrid, hitTest } from "./hitGrid";
+import { RIM, rimHit, spikeLength } from "./rim";
 import {
   canvasDpr,
   clearTextCache,
@@ -33,22 +28,14 @@ import {
   drawFrame,
   readPalette,
   type Palette,
-  type Pulse,
 } from "./renderer";
 import type { Scene } from "./scene";
-import type { RingMotion, RingSignals } from "./ringSignals";
-import { nodeKey } from "./select";
+import type { RingSignals } from "./ringSignals";
 import { staggerDelay } from "./stagger";
 import { ease, tweenPositions } from "./tween";
-import type { MapModel, NodeKind, View } from "./types";
-import {
-  reducedMotion,
-  useCamera,
-  type CameraApi,
-  type Gesture,
-} from "./useCamera";
+import type { MapModel, NodeKind } from "./types";
+import { reducedMotion, useCamera, type CameraApi } from "./useCamera";
 import { ZoomControl } from "./ZoomControl";
-import { zoomLabels } from "./zoomLabels";
 import s from "./map.module.css";
 
 export type { CameraApi } from "./useCamera";
@@ -70,14 +57,13 @@ export function previewTag(p: Preview | null): string {
 }
 
 type Props = {
-  motionMode?: RingMotion;
+  full: boolean;
+  onEnter(i: number | null): void;
   signals?: RingSignals;
   model: MapModel;
   scene: Scene;
-  view: View;
+  reader?: ReaderFrame;
   pos: [number, number][];
-  /** Orbit: the cached 3D positions (layouts.ts `orbit`); null in the other views. */
-  orbit: [number, number, number][] | null;
   lit: boolean[];
   soft: Set<number> | null;
   preview: Preview | null;
@@ -93,11 +79,6 @@ type Props = {
   onHover(i: number | null, at: { x: number; y: number } | null): void;
   onPick(i: number | null): void; // null = empty-stage click
   cameraRef: RefObject<CameraApi | null>;
-  /** A dot became hot or selected: one pulse runs out along each of its links. */
-  fire: { from: number; at: number } | null;
-  /** The dots have reached `pos` (a glide landed, or there was none): the hidden list may follow. */
-  onLanded?(pos: [number, number][], view: View, model: MapModel): void;
-  /** The zoom once the camera has come to rest (not in Orbit). */
   onSettledK?(k: number): void;
   /** The zoom control's Fit was pressed (before the camera fits). */
   onFit?(): void;
@@ -108,41 +89,16 @@ type Props = {
   onUserCamera?(): void;
 };
 
-type Tween = {
-  from: [number, number][];
-  to: [number, number][];
-  delays: number[];
-  t0: number;
-  dur: number;
-  /** A view change (staggered wave) rather than a short move within one view. */
-  glide: boolean;
-  /** When the last dot lands, ms after t0. */
-  end: number;
-};
-
 const CENTRE: [number, number] = [500, 380];
 const MOVING_MS = 120;
 /** The largest hit radius any shape can have, in screen px (the hot index, x1.7). */
 const MAX_REACH = 24;
-/** The smallest hit radius in Timeline, in screen px. */
-const MIN_REACH = 8;
 /** The smallest hit radius in Rings, whose big hives pack dots tighter. */
 const MIN_REACH_RINGS = 6;
 /** How far outside its own slot a pointer still picks a note on the rim, in screen px. */
 const RIM_SLOP = 4;
 const THEME_ATTRS = ["data-theme"];
 const GLIDE_MS = 900;
-/** A move within one view (the timeline's columns as the day turns): no wave. */
-const MOVE_MS = 800;
-const GROW_MS = 600;
-const PULSE_MS = 1100;
-/** A hub can link to hundreds of items; one firing draws at most this many pulses. */
-const MAX_FIRE = 160;
-const ORBIT_SPIN = 0.0012; // rad per frame at 60 fps
-const ORBIT_DRAG = 0.006; // rad per px
-const ORBIT_REST_MS = 3000;
-const PULSE_VIEWS = new Set<View>();
-
 export function MapCanvas(props: Props): JSX.Element {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const stage = useRef<HTMLElement | null>(null);
@@ -151,53 +107,31 @@ export function MapCanvas(props: Props): JSX.Element {
   const raf = useRef<number | null>(null);
   const pal = useRef<Palette | null>(null);
   const still = useRef(false);
-  const zoomSet = useRef<Set<number>>(new Set());
-  /** The rule labels and the zoom labels merged, rebuilt only when either set changes. */
-  const merged = useRef<{
-    rule: Set<number> | null;
-    zoom: Set<number> | null;
-    set: Set<number>;
-  }>({ rule: null, zoom: null, set: new Set() });
+  const turn = useRef<Turn | null>(null);
+  const zoom = useRef({ value: 0, time: 0 });
+  const dial = useRef<{
+    reader: ReaderFrame;
+    model: MapModel;
+    stage: StageSize;
+    k: number;
+  } | null>(null);
+  const snapshot = useRef<HTMLCanvasElement | null>(null);
+  const lastOverview = useRef<{ x: number; y: number; radius: number } | null>(
+    null,
+  );
   const hover = useRef<number | null>(null);
   /** The last pointer position over the canvas (client px), to hover again once a glide ends. */
   const pointer = useRef<{ x: number; y: number } | null>(null);
 
-  // Motion state (refs: the loop reads and writes them every frame).
-  const target = useRef<{
-    pos: [number, number][];
-    model: MapModel;
-    view: View;
+  const arrival = useRef<{
+    from: [number, number][];
+    to: [number, number][];
+    delays: number[];
+    start: number;
+    end: number;
   } | null>(null);
-  const shown = useRef<[number, number][] | null>(null);
-  const tween = useRef<Tween | null>(null);
-  const grow = useRef<{ nodes: Set<number>; t0: number } | null>(null);
-  const reported = useRef<[number, number][] | null>(null);
-  const pulses = useRef<Pulse[]>([]);
-  // The decorative motion's schedule (ambient.ts): awake for 15 s after the last input, one
-  // ambient pulse at a time. Its clock (the breathing and turning phase) advances only while
-  // awake, so going idle freezes the motion where it is instead of snapping it to rest.
-  const ambient = useRef<AmbientState>({
-    lastInput: -Infinity,
-    lastPulseEnd: -Infinity,
-  });
-  const clock = useRef<{ value: number | null; lastT: number | null }>({
-    value: null,
-    lastT: null,
-  });
-  const orbitState = useRef({
-    ry: 0,
-    zoom: 1,
-    dragging: false,
-    lastDrag: -Infinity,
-    lastT: null as number | null,
-  });
-  const orbitProj = useRef<OrbitProjection | null>(null);
-  const orbitGrid = useRef<{ proj: OrbitProjection; grid: HitGrid } | null>(
-    null,
-  );
-  const [orbitZoom, setOrbitZoom] = useState(1);
-  const restTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const previous = useRef<[number, number][] | null>(null);
+  const clock = useRef({ value: 0, lastT: null as number | null });
   const ambientTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The canvas is in the viewport and the tab is showing; otherwise nothing is drawn. */
   const onScreen = useRef(true);
@@ -212,136 +146,120 @@ export function MapCanvas(props: Props): JSX.Element {
     if (raf.current === null)
       raf.current = requestAnimationFrame((t) => drawRef.current(t));
   }, []);
-  /** Input (pointer, wheel, key, a data change or view switch) wakes the decorative motion. */
-  const wake = useCallback(() => {
-    ambient.current.lastInput = performance.now();
-    // A loop already running picks it up; only a stopped one needs a frame (so a moving pointer
-    // does not turn a calm 15 fps into one frame per event).
-    if (raf.current === null && ambientTimer.current === null) request();
-  }, [request]);
-
   // When the camera last moved: while it moves, the renderer moves its resting layer instead of
   // redrawing it, and redraws it crisp once the camera has been still for MOVING_MS.
   const lastMove = useRef(-Infinity);
   const onCamera = useCallback(() => {
     lastMove.current = performance.now();
-    ambient.current.lastInput = lastMove.current;
     request();
   }, [request]);
 
-  // In Orbit the stage's wheel zooms the sphere and a drag turns it.
-  const orbitZoomBy = useCallback(
-    (f: number) => {
-      const o = orbitState.current;
-      o.zoom = Math.max(0.6, Math.min(2.4, o.zoom * f));
-      setOrbitZoom(o.zoom);
-      ambient.current.lastInput = performance.now();
-      request();
-    },
-    [request],
-  );
-  const gesture = useRef<Gesture | null>(null);
-  gesture.current =
-    props.view === "orbit"
-      ? {
-          wheel: (dy) => orbitZoomBy(Math.exp(-dy * 0.002)),
-          drag: (dx) => {
-            const o = orbitState.current;
-            o.dragging = true;
-            o.ry += dx * ORBIT_DRAG;
-            ambient.current.lastInput = performance.now();
-            request();
-          },
-          end: () => {
-            const o = orbitState.current;
-            o.dragging = false;
-            o.lastDrag = performance.now();
-            // Turning resumes 3 s after a drag.
-            if (restTimer.current) clearTimeout(restTimer.current);
-            restTimer.current = setTimeout(request, ORBIT_REST_MS + 20);
-          },
-        }
-      : null;
-
   const onUser = useCallback(() => latest.current.onUserCamera?.(), []);
-  const camera = useCamera(stage, onCamera, gesture, onUser);
+  const camera = useCamera(
+    stage,
+    onCamera,
+    onUser,
+    props.full || !!props.reader,
+  );
   const { cam, size, api, dragged, dragging } = camera;
-
-  /**
-   * Starts a glide, a move or a growth when the positions change. Orbit and reduced motion apply
-   * positions at once. So does Rings when it was already Rings: every write reorders a sector,
-   * and the instrument ring is only drawn once the dots have landed, so a tween (or a grow-in)
-   * there would flip it back to plain dots on every refresh or regroup. The first load still
-   * blooms, and a switch into Rings from Timeline or Orbit still glides. Returns true when the
-   * dots jumped to new positions at once (so the dot under the pointer may have changed).
-   */
-  const syncMotion = (p: Props, time: number): boolean => {
-    const prev = target.current;
-    if (prev && prev.pos === p.pos) return false;
-    target.current = { pos: p.pos, model: p.model, view: p.view };
-    // Every new target reports its landing once, even one whose positions were reported before
-    // (Rings, to Timeline, and back to Rings before that glide landed).
-    reported.current = null;
-    const to = p.pos;
-    if (
-      still.current ||
-      p.view === "orbit" ||
-      (p.view === "rings" && prev?.view === "rings")
-    ) {
-      tween.current = null;
-      grow.current = null;
-      shown.current = to;
-      return prev !== null;
-    }
-    let from: [number, number][];
-    let glide = true;
-    const fresh: number[] = [];
-    if (!prev) {
-      // Arrival: every dot blooms out of the core.
-      from = to.map(() => CENTRE);
-    } else if (prev.model !== p.model) {
-      // A refresh: dots glide from where they were (matched by key); new ones grow in place.
-      const cur = shown.current ?? prev.pos;
-      const old = new Map<string, [number, number]>();
-      for (const n of prev.model.nodes) {
-        const k = nodeKey(prev.model, n.i);
-        const at = cur[n.i];
-        if (k !== null && at) old.set(k, at);
-      }
-      from = to.map((b, i) => {
-        const k = nodeKey(p.model, i);
-        const a = k !== null ? old.get(k) : undefined;
-        if (!a) fresh.push(i);
-        return a ?? b;
-      });
-    } else {
-      from = shown.current ?? prev.pos;
-      // The same view and model: the layout shifted in place (the timeline as the day turns).
-      glide = prev.view !== p.view;
-    }
-    let moved = false;
-    for (let i = 0; i < to.length && !moved; i++) {
-      const a = from[i];
-      const b = to[i]!;
-      if (!a || Math.abs(a[0] - b[0]) > 0.01 || Math.abs(a[1] - b[1]) > 0.01)
-        moved = true;
-    }
-    if (fresh.length && fresh.length < to.length)
-      grow.current = { nodes: new Set(fresh), t0: time };
-    if (!moved) {
-      tween.current = null;
-      shown.current = to;
-      return false;
-    }
-    const dur = glide ? GLIDE_MS : MOVE_MS;
-    const delays = glide
-      ? to.map(([x, y], i) => staggerDelay(x, y, i))
-      : to.map(() => 0);
-    let last = 0;
-    for (const d of delays) if (d > last) last = d;
-    tween.current = { from, to, delays, t0: time, dur, glide, end: last + dur };
-    return false;
+  const viewport = () => {
+    if (!latest.current.full) return cam.current;
+    const { sw, sh, w, inset } = size.current;
+    const top = inset?.top ?? 0;
+    const left = inset?.left ?? 0;
+    const h = sh - top;
+    const mobile = sw <= 680;
+    const r = Math.max(
+      45,
+      Math.min(
+        (sw - left) / (mobile ? 3.65 : 4.25),
+        (h - (mobile ? 180 : 116)) / 3.28,
+      ),
+    );
+    const s = r / RIM.R;
+    return {
+      k: (s * 1000) / Math.max(1, w),
+      tx: (sw + left) / 2 - RIM.CX * s,
+      ty: top + h * 0.493 - RIM.CY * s,
+    };
   };
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el || !props.full) return;
+    let momentum = -Infinity;
+    const tail = (e: WheelEvent) => {
+      const opening =
+        Number.isFinite(momentum) &&
+        latest.current.reader &&
+        zoom.current.value < 1;
+      if (
+        e.deltaY >= 0 ||
+        (!opening && performance.now() - momentum > 120) ||
+        e.ctrlKey ||
+        e.metaKey ||
+        (e.target instanceof Element && e.target.closest("[data-note-text]"))
+      ) {
+        momentum = -Infinity;
+        return;
+      }
+      // One trackpad flick opens the reader. Its decaying tail cannot turn the dial.
+      momentum = performance.now();
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const enter = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.deltaY < 0 && !latest.current.reader) {
+        momentum = performance.now();
+        latest.current.onEnter(hover.current);
+      }
+    };
+    // The stage captures a drag, so watch there for its end. Leave two fingers to pinch.
+    const surface = el.parentElement;
+    let start: {
+      id: number;
+      x: number;
+      y: number;
+      item: number | null;
+    } | null = null;
+    const down = (e: PointerEvent) => {
+      start =
+        e.isPrimary && e.button === 0 && !latest.current.reader
+          ? {
+              id: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+              item: hitAt(e.clientX, e.clientY),
+            }
+          : null;
+    };
+    const up = (e: PointerEvent) => {
+      const from = start;
+      start = null;
+      if (
+        !from ||
+        from.id !== e.pointerId ||
+        e.type === "pointercancel" ||
+        latest.current.reader
+      )
+        return;
+      if (from.y - e.clientY > Math.max(36, Math.abs(e.clientX - from.x)))
+        latest.current.onEnter(from.item);
+    };
+    surface?.addEventListener("wheel", tail, { passive: false, capture: true });
+    el.addEventListener("wheel", enter, { passive: false });
+    el.addEventListener("pointerdown", down);
+    surface?.addEventListener("pointerup", up);
+    surface?.addEventListener("pointercancel", up);
+    return () => {
+      surface?.removeEventListener("wheel", tail, true);
+      el.removeEventListener("wheel", enter);
+      el.removeEventListener("pointerdown", down);
+      surface?.removeEventListener("pointerup", up);
+      surface?.removeEventListener("pointercancel", up);
+    };
+  }, [props.full]);
 
   drawRef.current = (time: number) => {
     raf.current = null;
@@ -358,175 +276,199 @@ export function MapCanvas(props: Props): JSX.Element {
       el.height = H;
     }
     const p = latest.current;
-    let motion = false;
-    // The instrument keeps its own quiet motion while visible. Other views
-    // still go idle after the last input. The renderer stops the instrument
-    // when reading, zoomed in, or in Still mode.
-    const awake =
-      p.view === "rings"
-        ? !still.current && p.motionMode !== "still"
-        : ambientAwake(ambient.current, time, still.current);
+    const awake = !still.current;
     const ck = clock.current;
-    if (ck.value === null) ck.value = time;
-    else if (awake && ck.lastT !== null)
-      ck.value += Math.min(150, time - ck.lastT);
+    if (awake && ck.lastT !== null) ck.value += Math.min(150, time - ck.lastT);
     ck.lastT = awake ? time : null;
-
-    // Positions: the glide, a move, or where the dots are.
-    // A jump (Rings refreshed or regrouped) lands at once: hover is tested again below.
-    let landed = syncMotion(p, time);
-    let drawn = p.pos;
-    let layerAlpha = 1;
-    // True while the dots glide or new ones grow in; the instrument ring waits for them.
-    let gliding = false;
-    const tw = tween.current;
-    if (tw) {
-      const r = tweenPositions(tw.from, tw.to, tw.delays, time - tw.t0, tw.dur);
-      if (r.done) {
-        tween.current = null;
-        landed = tw.glide;
-      } else {
-        drawn = r.pos;
-        motion = true;
-        gliding = true;
-        // The guides and links fade in as the dots arrive.
-        if (tw.glide) layerAlpha = ease(Math.min(1, (time - tw.t0) / tw.end));
-      }
+    // Only the first arrival blooms. Refreshing never moves the pointer's target.
+    const changed = previous.current !== p.pos;
+    if (!p.full && !previous.current && awake && !p.reader) {
+      const delays = p.pos.map(([x, y], i) => staggerDelay(x, y, i));
+      arrival.current = {
+        from: p.pos.map(() => CENTRE),
+        to: p.pos,
+        delays,
+        start: time,
+        end: GLIDE_MS + Math.max(0, ...delays),
+      };
     }
-    shown.current = drawn;
-    // New dots grow in; the set keeps its identity, so the batches are rebuilt once.
-    let growing: { nodes: Set<number>; k: number } | null = null;
-    const g = grow.current;
-    if (g) {
-      const u = (time - g.t0) / GROW_MS;
-      if (u >= 1) grow.current = null;
-      else {
-        growing = { nodes: g.nodes, k: ease(Math.max(0, u)) };
-        motion = true;
-        gliding = true;
-      }
-    }
-
-    // Orbit: turn unless dragged (or within 3 s of a drag), hovered, still or idle; then project.
-    // The turn is decorative: it runs at the ambient rate.
-    let turning = false;
-    let proj: OrbitProjection | null = null;
-    const o = orbitState.current;
-    if (p.view !== "orbit") {
-      // Left Orbit mid-drag: the next visit starts turning normally.
-      o.dragging = false;
-      o.lastT = null;
-    }
-    if (p.view === "orbit" && p.orbit) {
-      const spin =
-        awake &&
-        p.hot === null &&
-        !o.dragging &&
-        time - o.lastDrag > ORBIT_REST_MS;
-      if (spin && o.lastT !== null)
-        o.ry += ORBIT_SPIN * Math.min(4, (time - o.lastT) / (1000 / 60));
-      o.lastT = spin ? time : null;
-      turning = spin;
-      // The previous frame's buffers are reused (little garbage while it turns).
-      proj = projectOrbit(p.orbit, o.ry, o.zoom, sw, sh, orbitProj.current);
-      el.setAttribute("data-ry", o.ry.toFixed(3));
-    } else el.removeAttribute("data-ry");
-    orbitProj.current = proj;
-
-    // Pulses: firing ones, and (in a view in PULSE_VIEWS, none now: the instrument ring draws no
-    // pulses) a faint ambient one along an edge drawn at rest, one at a time and only while the
-    // map is awake. A hot dot stops the ambient pulses at once (its own firing pulses stay).
-    pulses.current = pulses.current.filter(
-      (q) => time < q.t0 + q.dur && !(q.ambient && p.hot !== null),
-    );
-    const ambientOk =
-      awake &&
-      PULSE_VIEWS.has(p.view) &&
-      p.hot === null &&
-      !tw?.glide &&
-      p.scene.rest.length > 0;
-    if (ambientOk && mayStartPulse(ambient.current, time, still.current)) {
-      const [u, v] =
-        p.scene.rest[Math.floor(Math.random() * p.scene.rest.length)]!;
-      const flip = Math.random() < 0.5;
-      pulses.current.push({
-        from: flip ? v : u,
-        to: flip ? u : v,
-        t0: time,
-        dur: PULSE_MS,
-        colour: pal.current.brand,
-        ambient: true,
-      });
-      ambient.current.lastPulseEnd = time + PULSE_MS;
-    }
-
-    // Still for MOVING_MS, even with the pointer held down: the resting layer is redrawn crisp.
+    previous.current = p.pos;
+    if (!awake || p.reader || arrival.current?.to !== p.pos)
+      arrival.current = null;
+    const tw = arrival.current;
+    const tween =
+      tw &&
+      tweenPositions(tw.from, tw.to, tw.delays, time - tw.start, GLIDE_MS);
+    if (tween?.done) arrival.current = null;
+    const motion = arrival.current !== null;
     const moving = time - lastMove.current < MOVING_MS;
-    // Zoom-driven labels were placed for the last settled camera; hide them while it moves.
-    let labels = p.labels;
-    // Rings chooses its own titles (merged ones would be forced bold).
-    if (
-      !moving &&
-      zoomSet.current.size > 0 &&
-      p.view !== "orbit" &&
-      p.view !== "rings"
-    ) {
-      const m = merged.current;
-      if (m.rule !== p.labels || m.zoom !== zoomSet.current) {
-        m.rule = p.labels;
-        m.zoom = zoomSet.current;
-        m.set = new Set([...p.labels, ...zoomSet.current]);
-      }
-      labels = m.set;
-    }
-    const anim = drawFrame(
-      ctx,
-      dpr,
-      p.scene,
-      p.model,
-      {
-        view: p.view,
-        motionMode: p.motionMode,
-        signals: p.signals,
-        cam: cam.current,
-        world: { w, h },
-        pos: drawn,
-        lit: p.lit,
-        soft: p.soft,
-        hot: p.hot,
-        sel: p.sel,
-        focusRing: p.focusRing,
-        labels,
-        pulses: pulses.current,
-        time,
-        clock: ck.value,
-        reducedMotion: still.current,
-        moving,
-        grow: growing,
-        layerAlpha,
-        orbit: proj,
-        labelsOn: p.labelsOn,
-        landed: !gliding,
-      },
-      pal.current,
+    const palette = pal.current;
+    const overview = () =>
+      drawFrame(
+        ctx,
+        dpr,
+        p.scene,
+        p.model,
+        {
+          view: "rings",
+          full: p.full,
+          signals: p.signals,
+          cam: viewport(),
+          world: { w, h },
+          pos: tween?.pos ?? p.pos,
+          lit: p.lit,
+          soft: p.soft,
+          hot: p.hot,
+          sel: p.sel,
+          focusRing: p.focusRing,
+          labels: p.labels,
+          pulses: [],
+          time,
+          clock: ck.value,
+          reducedMotion: still.current,
+          moving,
+          layerAlpha: tw ? ease(Math.min(1, (time - tw.start) / tw.end)) : 1,
+          labelsOn: p.labelsOn,
+          landed: !motion,
+        },
+        palette,
+      );
+    // Zoom is a single continuous change in centre, radius and bearing. Cache the
+    // overview only during travel, so 5,000 spokes cost one paint, not one per frame.
+    if (p.reader)
+      dial.current = {
+        reader: p.reader,
+        model: p.model,
+        stage: size.current,
+        k: api.current.k(),
+      };
+    const d = dial.current;
+    const z = zoom.current;
+    const inward = !!p.reader;
+    const previousZoom = z.value;
+    const skip =
+      !awake ||
+      !d ||
+      d.model !== p.model ||
+      d.stage.sw !== sw ||
+      d.stage.sh !== sh ||
+      (snapshot.current !== null &&
+        (changed ||
+          snapshot.current.width !== W ||
+          snapshot.current.height !== H));
+    z.value = advanceZoom(
+      z.value,
+      inward,
+      previousZoom === 0 || previousZoom === 1 ? 1 : time - z.time,
+      skip,
     );
+    z.time = time;
+    const between = z.value > 0 && z.value < 1;
+    let anim: ReturnType<typeof drawFrame>;
+    if (!inward || !lastOverview.current) {
+      const v = viewport(),
+        scale = (v.k * w) / 1000;
+      lastOverview.current = {
+        x: v.tx + RIM.CX * scale,
+        y: v.ty + RIM.CY * scale,
+        radius: (RIM.R + RIM.BAND) * scale,
+      };
+    }
+    if (between && d) {
+      if (!snapshot.current) {
+        const copy = document.createElement("canvas");
+        copy.width = W;
+        copy.height = H;
+        // On exit, take a fresh overview. New notes may have arrived while reading.
+        if (!inward) overview();
+        copy.getContext("2d")?.drawImage(el, 0, 0);
+        snapshot.current = copy;
+      }
+      const { x: startX, y: startY, radius: startR } = lastOverview.current;
+      const pad = d.stage.inset ?? NO_INSET;
+      const end = readerLayout(
+        sw - pad.left - pad.right,
+        sh - pad.top - pad.bottom,
+        d.k,
+      );
+      const t = z.value * z.value * (3 - 2 * z.value);
+      const mix = (a: number, b: number) => a + (b - a) * t;
+      const x = mix(startX, end.x + pad.left),
+        y = mix(startY, end.y + pad.top),
+        radius = mix(startR, end.radius);
+      const slot = d.reader.items[d.reader.at];
+      const bearing = slot ? (p.scene.rim?.angle[slot.i] ?? 0) : 0;
+      const angle = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+      const fade = Math.min(1, Math.max(0, (t - 0.23) / 0.54));
+      drawReader(
+        ctx,
+        dpr,
+        d.stage,
+        d.k,
+        palette,
+        p.model,
+        p.scene,
+        d.reader,
+        turn,
+        time,
+        !awake,
+        p.labelsOn,
+        { x, y, radius, rotation: angle * (1 - t), opacity: fade },
+      );
+      if (fade < 1) {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.translate(x, y);
+        ctx.rotate(-angle * t);
+        ctx.scale(radius / startR, radius / startR);
+        ctx.globalAlpha = 1 - fade;
+        ctx.drawImage(snapshot.current, -startX, -startY, sw, sh);
+        ctx.restore();
+      }
+      const direction = inward ? "in" : "out";
+      if (el.dataset.zooming !== direction) el.dataset.zooming = direction;
+      anim = "motion";
+    } else {
+      if (snapshot.current) {
+        snapshot.current.width = 0;
+        snapshot.current = null;
+        delete el.dataset.zooming;
+      }
+      if (!p.reader) {
+        turn.current = null;
+        dial.current = null;
+      }
+      anim = p.reader
+        ? drawReader(
+            ctx,
+            dpr,
+            size.current,
+            api.current.k(),
+            palette,
+            p.model,
+            p.scene,
+            p.reader,
+            turn,
+            time,
+            !awake,
+            p.labelsOn,
+          )
+        : overview();
+    }
     // The zoom to show: during an inset glide, where it is going (useCamera `k`).
-    el.setAttribute("data-k", api.current.k().toFixed(2));
-    // Real motion runs every frame; the decorative breathing, turning and ambient pulses at
-    // AMBIENT_FPS while awake. An ambient pulse already in flight when the map goes idle runs
-    // out (no new one starts); then the loop stops on this, the settled frame.
+    const k = api.current.k().toFixed(2);
+    if (el.dataset.k !== k) el.dataset.k = k;
     const interactive = motion || anim === "motion";
-    const decorative =
-      (awake && (anim === "ambient" || ambientOk || turning)) ||
-      pulses.current.some((q) => q.ambient);
+    const decorative = awake && anim === "ambient";
     const delay = nextFrameDelay({ moving, interactive, ambient: decorative });
     if (delay !== null && (interactive || moving)) {
-      el.setAttribute("data-animating", "");
+      if (!el.hasAttribute("data-animating"))
+        el.setAttribute("data-animating", "");
       el.removeAttribute("data-ambient");
       request();
     } else if (delay !== null) {
       el.removeAttribute("data-animating");
-      el.setAttribute("data-ambient", "");
+      if (!el.hasAttribute("data-ambient")) el.setAttribute("data-ambient", "");
       ambientTimer.current = setTimeout(() => {
         ambientTimer.current = null;
         request();
@@ -535,69 +477,20 @@ export function MapCanvas(props: Props): JSX.Element {
       el.removeAttribute("data-animating");
       el.removeAttribute("data-ambient");
     }
-    // The dots have landed (a glide ended, or they jumped): the pointer may now be over another
-    // one, and the hidden list may follow.
-    if (landed && pointer.current && !dragging.current) {
+    if (
+      !p.reader &&
+      (changed || tween?.done) &&
+      pointer.current &&
+      !dragging.current
+    ) {
       const at = pointer.current;
       setHover(hitAt(at.x, at.y), at);
     }
-    if (!tween.current && reported.current !== p.pos) {
-      reported.current = p.pos;
-      p.onLanded?.(p.pos, p.view, p.model);
-    }
   };
-
   // Any prop change draws one frame.
   useEffect(() => {
     request();
   });
-
-  // A data change, a view switch, or what the person points at or picks wakes the motion.
-  const { model: wModel, view: wView, hot: wHot, sel: wSel } = props;
-  useEffect(() => {
-    wake();
-  }, [wModel, wView, wHot, wSel, props.preview, props.lit, wake]);
-
-  // Pointer, wheel and key input anywhere on the stage or page wakes it too.
-  useEffect(() => {
-    const el = stage.current;
-    const opts = { passive: true } as const;
-    el?.addEventListener("pointermove", wake, opts);
-    el?.addEventListener("pointerdown", wake, opts);
-    el?.addEventListener("wheel", wake, opts);
-    window.addEventListener("keydown", wake);
-    return () => {
-      el?.removeEventListener("pointermove", wake);
-      el?.removeEventListener("pointerdown", wake);
-      el?.removeEventListener("wheel", wake);
-      window.removeEventListener("keydown", wake);
-    };
-  }, [wake]);
-
-  // Firing: one pulse out along each link of a dot that became hot or selected.
-  const { fire } = props;
-  useEffect(() => {
-    // Rings draws no pulses: nothing to fire there.
-    if (!fire || still.current || latest.current.view === "rings") return;
-    const { model } = latest.current;
-    const n = model.nodes[fire.from];
-    if (!n) return;
-    if (!pal.current && canvas.current)
-      pal.current = readPalette(canvas.current);
-    const P = pal.current;
-    if (!P) return;
-    const colour =
-      n.topic >= 0 ? (P.hue[model.topics[n.topic]?.hue ?? -1] ?? P.fg2) : P.fg2;
-    for (const j of n.nb.slice(0, MAX_FIRE))
-      pulses.current.push({
-        from: fire.from,
-        to: j,
-        t0: fire.at + Math.random() * 120,
-        dur: PULSE_MS,
-        colour,
-      });
-    request();
-  }, [fire, request]);
 
   // Pause entirely while the canvas is off-screen or the tab is hidden; draw again on return.
   useEffect(() => {
@@ -630,8 +523,6 @@ export function MapCanvas(props: Props): JSX.Element {
       raf.current = null;
       if (ambientTimer.current !== null) clearTimeout(ambientTimer.current);
       ambientTimer.current = null;
-      if (restTimer.current !== null) clearTimeout(restTimer.current);
-      restTimer.current = null;
     };
   }, [request]);
 
@@ -641,11 +532,6 @@ export function MapCanvas(props: Props): JSX.Element {
     still.current = reducedMotion();
     const onMotion = () => {
       still.current = reducedMotion();
-      if (still.current) {
-        tween.current = null;
-        grow.current = null;
-        pulses.current = [];
-      }
       request();
     };
     mq?.addEventListener?.("change", onMotion);
@@ -666,16 +552,14 @@ export function MapCanvas(props: Props): JSX.Element {
   // The camera for the map screen (keys, picking, the view switch, the peek's anchor).
   useEffect(() => {
     const ref = props.cameraRef;
-    const orbiting = () => latest.current.view === "orbit";
     ref.current = {
-      zoomBy: (f) => (orbiting() ? orbitZoomBy(f) : api.current.zoomBy(f)),
+      zoomBy: (f) => {
+        api.current.zoomBy(f);
+        latest.current.onSettledK?.(api.current.k());
+      },
       fitView: () => {
-        if (orbiting()) {
-          orbitState.current.zoom = 1;
-          setOrbitZoom(1);
-          request();
-        }
         api.current.fitView();
+        latest.current.onSettledK?.(api.current.k());
       },
       frameOn: (pts, kMin, kMax) => api.current.frameOn(pts, kMin, kMax),
       setInset: (inset) => api.current.setInset(inset),
@@ -685,116 +569,23 @@ export function MapCanvas(props: Props): JSX.Element {
         const el = canvas.current;
         if (!el) return null;
         const r = el.getBoundingClientRect();
-        const proj = orbitProj.current;
-        if (orbiting()) {
-          const at = proj?.pos[i];
-          return at ? { x: r.left + at[0], y: r.top + at[1] } : null;
-        }
-        const at = shown.current?.[i] ?? latest.current.pos[i];
+        const at = latest.current.pos[i];
         if (!at) return null;
         const { w, h } = size.current;
-        const [x, y] = toScreen(cam.current, at[0], at[1], w, h);
+        const [x, y] = toScreen(viewport(), at[0], at[1], w, h);
         return { x: r.left + x, y: r.top + y };
       },
     };
     return () => {
       ref.current = null;
     };
-  }, [props.cameraRef, api, orbitZoomBy, request, cam, size]);
+  }, [props.cameraRef, api, cam, size]);
 
-  // Zoom-driven labels, worked out once a pan or zoom settles (never per frame).
-  const { model, scene, pos, lit, view, labelsOn, labels } = props;
-  useEffect(() => {
-    const { sw, sh, w, h } = size.current;
-    const k = cam.current.k;
-    // Rings places its own titles and ignores these; Orbit has none.
-    if (
-      !labelsOn ||
-      k < 1.8 ||
-      sw <= 0 ||
-      view === "orbit" ||
-      view === "rings"
-    ) {
-      if (zoomSet.current.size) {
-        zoomSet.current = new Set();
-        request();
-      }
-      return;
-    }
-    const c = cam.current;
-    const width = (i: number) =>
-      Math.min(220, (model.nodes[i]?.title.length ?? 0) * 6.6 + 14);
-    const zoomed = zoomLabels(
-      model.nodes
-        .filter((n) => n.kind !== "root")
-        .map((n) => {
-          const [x, y] = pos[n.i] ?? [500, 380];
-          return {
-            i: n.i,
-            on: !!lit[n.i],
-            links: n.nb.length,
-            x,
-            y,
-            width: width(n.i),
-          };
-        }),
-      k,
-      { w: sw, h: sh },
-      (x, y) => toScreen(c, x, y, w, h),
-    );
-    // A second pass with the boxes as the renderer places them (left of the dot past x 760),
-    // the rule labels placed first, so a zoom label never runs into a hub's or the selection's.
-    type Box = [number, number, number, number];
-    const box = (i: number): Box => {
-      const [x, y] = pos[i] ?? [500, 380];
-      const [sx, sy] = toScreen(c, x, y, w, h);
-      const wd = width(i);
-      const x0 = x > 760 ? sx - 12 - wd : sx + 6;
-      return [x0, sy - 10, x0 + wd, sy + 10];
-    };
-    const hit = (a: Box, b: Box) =>
-      a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-    // The group names (Rings) are placed first too, aligned as the renderer draws them.
-    const groups = scene.groupLabels.map((g): Box => {
-      const [sx, sy] = toScreen(c, g.x, g.y, w, h);
-      const wd = g.text.length * 7 + 4;
-      const x0 =
-        g.align === "left" ? sx : g.align === "right" ? sx - wd : sx - wd / 2;
-      return [x0, sy - 10, x0 + wd, sy + 10];
-    });
-    const placed = [...groups, ...[...labels].map(box)];
-    const keep = new Set<number>();
-    for (const i of zoomed) {
-      if (labels.has(i)) continue;
-      const b = box(i);
-      if (placed.some((p) => hit(p, b))) continue;
-      placed.push(b);
-      keep.add(i);
-    }
-    zoomSet.current = keep;
-    request();
-  }, [
-    camera.settled,
-    model,
-    scene,
-    pos,
-    lit,
-    view,
-    labelsOn,
-    labels,
-    cam,
-    size,
-    request,
-  ]);
-
-  // The settled zoom, for the map's zoomed-in level (zoomState.ts). Orbit has its own zoom.
-  // Only when the camera settles: a view switch alone must not report the old view's zoom (every
-  // switch fits the view, so a settle follows). The mount, before any settle, reports nothing;
-  // the first measure of the stage settles and reports once.
+  const { pos } = props;
   const settledKRef = useRef(props.onSettledK);
   settledKRef.current = props.onSettledK;
   useEffect(() => {
-    if (camera.settled === 0 || latest.current.view === "orbit") return;
+    if (camera.settled === 0) return;
     settledKRef.current?.(api.current.k());
   }, [camera.settled, api]);
 
@@ -809,34 +600,45 @@ export function MapCanvas(props: Props): JSX.Element {
     const r = el.getBoundingClientRect();
     const p = latest.current;
     const eligible = (i: number) => !!p.lit[i] || p.hot === i;
-    if (p.view === "orbit") {
-      const proj = orbitProj.current;
-      if (!proj) return null;
-      // The projection moves while the orbit turns: re-bucket only when it changed.
-      let og = orbitGrid.current;
-      if (!og || og.proj !== proj) {
-        og = { proj, grid: buildHitGrid(proj.pos) };
-        orbitGrid.current = og;
-      }
-      const x = clientX - r.left;
-      const y = clientY - r.top;
-      return hitTest(og.grid, x, y, MAX_REACH, (i) => {
-        const n = p.model.nodes[i];
-        if (!n || !eligible(i)) return false;
-        const rad =
-          (dotDiameter(n) / 2) * (i === p.hot ? 1.7 : 1) * (proj.p[i] ?? 1);
-        const [px, py] = proj.pos[i]!;
-        return Math.hypot(px - x, py - y) <= Math.max(8, rad);
-      });
-    }
-    const c = cam.current;
+    const c = viewport();
     const sc = (size.current.w / 1000) * c.k;
     if (sc <= 0) return null;
     const bx = (clientX - r.left - c.tx) / sc;
     const by = (clientY - r.top - c.ty) / sc;
     // Within MIN_REACH px of the dot, or within its drawn radius for the larger shapes. Rings
     // packs a big hive tighter (dots 13.5 * scale apart), so its reach is smaller.
-    const min = p.view === "rings" ? MIN_REACH_RINGS : MIN_REACH;
+    const min = MIN_REACH_RINGS;
+    const layout = p.scene.rim;
+    const radius = Math.hypot(bx - RIM.CX, by - RIM.CY);
+    if (p.full && layout && radius > RIM.R * 0.9 && radius < RIM.R * 1.88) {
+      const a = Math.atan2(by - RIM.CY, bx - RIM.CX);
+      if (radius > RIM.R * 1.42) {
+        let best = Infinity,
+          id: number | null = null;
+        layout.sectors.forEach((sector, t) => {
+          const d = Math.abs(
+            Math.atan2(Math.sin(a - sector.mid), Math.cos(a - sector.mid)),
+          );
+          if (d >= best) return;
+          const item = layout.order[t].find(
+            (j) => eligible(j) && !p.model.nodes[j].locked,
+          );
+          if (item !== undefined) {
+            id = item;
+            best = d;
+          }
+        });
+        return id;
+      }
+      const r = Math.min(RIM.R + RIM.BAND, Math.max(RIM.R, radius));
+      const i = rimHit(
+        layout,
+        RIM.CX + r * Math.cos(a),
+        RIM.CY + r * Math.sin(a),
+        { eligible, out: () => 0, slop: 3 },
+      );
+      if (i !== null) return i;
+    }
     const reach = (i: number) => {
       const n = p.model.nodes[i];
       if (!n) return min / sc;
@@ -851,7 +653,7 @@ export function MapCanvas(props: Props): JSX.Element {
     });
     // The instrument ring draws a note as a tick or a title across the band and a spike beyond
     // it: the whole of that is the note, not only the point its dot would sit on.
-    const rim = p.view === "rings" ? p.scene.rim : null;
+    const rim = p.scene.rim;
     if (dot !== null || !rim) return dot;
     return rimHit(rim, bx, by, {
       eligible,
@@ -869,7 +671,6 @@ export function MapCanvas(props: Props): JSX.Element {
     latest.current.onHover(i, at);
   };
 
-  const orbiting = props.view === "orbit";
   return (
     <>
       <canvas
@@ -880,7 +681,7 @@ export function MapCanvas(props: Props): JSX.Element {
         className={s.canvas}
         aria-hidden="true"
         data-map-canvas=""
-        data-view={props.view}
+        data-view="rings"
         data-hot={props.hot ?? ""}
         data-preview={previewTag(props.preview)}
         data-guides={props.scene.guideLabels.map((g) => g.text).join("|")}
@@ -893,7 +694,7 @@ export function MapCanvas(props: Props): JSX.Element {
             return;
           }
           // While the dots glide to a new view, hover waits for them to land.
-          if (tween.current?.glide) return;
+          if (arrival.current) return;
           const i = hitAt(e.clientX, e.clientY);
           setHover(i, i === null ? null : { x: e.clientX, y: e.clientY });
           el.style.cursor = i !== null ? "pointer" : "grab";
@@ -911,26 +712,29 @@ export function MapCanvas(props: Props): JSX.Element {
           // not undo the first one's selection.
           if (dragged.current || e.detail >= 2) return;
           // Hit-testing runs against where the dots land: wait for a view glide to finish.
-          if (tween.current?.glide) return;
-          latest.current.onPick(hitAt(e.clientX, e.clientY));
+          if (arrival.current) return;
+          const i = hitAt(e.clientX, e.clientY);
+          if (latest.current.full && i !== null) latest.current.onEnter(i);
+          else latest.current.onPick(i);
         }}
       />
-      <ZoomControl
-        k={orbiting ? orbitZoom : api.current.k()}
-        settledK={orbiting ? orbitZoom : settledK}
-        onZoom={(f) => {
-          if (orbiting) return orbitZoomBy(f);
-          props.onUserCamera?.();
-          api.current.zoomBy(f);
-        }}
-        onFit={() => {
-          props.onFit?.();
-          props.cameraRef.current?.fitView();
-        }}
-        names={props.labelsOn}
-        onNames={props.onNames}
-        legend={props.legend}
-      />
+      {!props.full && (
+        <ZoomControl
+          k={api.current.k()}
+          settledK={settledK}
+          onZoom={(f) => {
+            props.onUserCamera?.();
+            props.cameraRef.current?.zoomBy(f);
+          }}
+          onFit={() => {
+            props.onFit?.();
+            props.cameraRef.current?.fitView();
+          }}
+          names={props.labelsOn}
+          onNames={props.onNames}
+          legend={props.legend}
+        />
+      )}
     </>
   );
 }

@@ -4,7 +4,7 @@ import type { Palette } from "./renderer";
 import type { AgentMark } from "./ringSignals";
 import { RIM } from "./rim";
 
-const { CX, CY, R, AGENT } = RIM;
+const { CX, CY, R } = RIM;
 const TAU = 2 * Math.PI;
 type Ctx = CanvasRenderingContext2D;
 
@@ -55,56 +55,48 @@ export function traceWire(ctx: Ctx, w: Wire, t: number) {
   ctx.quadraticCurveTo(CX + Math.cos(a) * r, CY + Math.sin(a) * r, w.bx, w.by);
 }
 
-/** The filaments are closed paths in a tilted, undulating disc. Their relative
- * depths shift as it turns, changing the projected radius and brightness. */
+// The study's 17 closed filaments, with the same phase and 7.6 second breath.
+// Geometry is in rim units. Line widths and particle radii stay in screen pixels.
 export function drawCore(ctx: Ctx, pal: Palette, px: number, t: number) {
-  const beat = Math.sin((TAU * t) / 7.6),
-    size = AGENT * (0.73 + 0.095 * beat),
-    turn = t * 0.28;
-  glow(ctx, CX, CY, size * 1.9, pal.fg, 0.105 + 0.03 * beat);
+  const { sin, cos } = Math;
+  const beat = sin((TAU * t) / 7.6),
+    gr = R * (0.29 + 0.042 * beat),
+    k = t * 0.28;
+  glow(ctx, CX, CY, gr * 1.9, pal.fg, 0.105 + 0.03 * beat);
   ctx.lineWidth = 0.65 * px;
   ctx.strokeStyle = pal.fg;
   for (let j = 0; j < 17; j++) {
-    const phase = (j * TAU) / 17,
-      tilt = 0.5 + 0.36 * Math.sin(phase + turn * 0.4);
-    const ct = Math.cos(tilt),
-      st = Math.sin(tilt);
+    const phase = (j * TAU) / 17;
     ctx.beginPath();
-    for (let i = 0; i <= 72; i++) {
-      const u = (i * TAU) / 72,
-        a = u + turn * 0.28;
-      const r =
-        size *
-        (0.75 +
-          0.18 * Math.sin(3 * u + phase + turn) +
-          0.1 * Math.cos(u * 2 - turn * 1.4 + phase * 2));
-      const y = r * Math.sin(a),
-        z = size * 0.11 * Math.cos(2 * u + phase + turn);
-      const depth = 1 / (1 - (y * st + z * ct) / (size * 5));
-      const x2 = CX + r * Math.cos(a) * depth,
-        y2 = CY + (y * ct - z * st) * depth;
-      if (i) ctx.lineTo(x2, y2);
-      else ctx.moveTo(x2, y2);
+    for (let l = 0; l <= 86; l++) {
+      const a = (l * TAU) / 86,
+        rr =
+          gr *
+          (0.75 +
+            0.18 * sin(3 * a + phase + k) +
+            0.1 * cos(a * 2 - k * 1.4 + phase * 2)),
+        b = a + k * 0.28;
+      const x = CX + rr * cos(b),
+        y = CY + rr * sin(b) * (0.86 + 0.13 * sin(phase + k * 0.4));
+      if (l) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
     }
-    ctx.globalAlpha = 0.13 + 0.05 * Math.sin(phase + turn * 2);
+    ctx.globalAlpha = 0.12 + 0.045 * sin(phase + k * 2);
     ctx.stroke();
   }
-  // Sparse points in four depth bands keep the fill count constant.
   ctx.fillStyle = pal.fg;
-  for (let j = 0; j < 4; j++) {
-    ctx.globalAlpha = 0.24 + 0.12 * j;
+  for (let j = 0; j < 245; j++) {
+    const a = j * 2.39996 + k * (0.26 + (j % 9) / 21),
+      rr = gr * (0.19 + ((j % 43) / 42) * 0.97 + 0.11 * cos(k * 2.5 + j));
+    ctx.globalAlpha = 0.22 + (0.38 * (sin(j + k * 2) + 1)) / 2;
     ctx.beginPath();
-    for (let i = j; i < 200; i += 4) {
-      const a = i * 2.39996 + turn * (0.26 + (i % 9) / 21);
-      const radius =
-        size *
-        (0.19 + ((i % 43) / 42) * 0.91 + 0.095 * Math.cos(turn * 2.5 + i));
-      const x = CX + radius * Math.cos(a),
-        y = CY + radius * Math.sin(a),
-        r = (0.4 + 0.16 * j) * px;
-      ctx.moveTo(x + r, y);
-      ctx.arc(x, y, r, 0, TAU);
-    }
+    ctx.arc(
+      CX + cos(a) * rr,
+      CY + sin(a) * rr,
+      (0.4 + (j % 7) * 0.089) * px,
+      0,
+      TAU,
+    );
     ctx.fill();
   }
 }

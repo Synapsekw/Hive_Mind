@@ -8,7 +8,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import {
+  memo,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Mark } from "../brand/Mark";
 import { badge } from "../inbox/text";
 import { AccountMenu } from "./AccountMenu";
@@ -101,7 +109,7 @@ const DESTINATIONS = [
   },
 ] as const;
 
-export function Shell({
+export const Shell = memo(function Shell({
   current,
   agents = [],
   inbox,
@@ -120,6 +128,17 @@ export function Shell({
    */
   hiveActions?: HiveActions;
 }) {
+  // The live development walkthrough stays on the fixture pages, even
+  // when the local server has no configured Supabase session.
+  const path = usePathname();
+  const [walkthrough, setWalkthrough] = useState(false);
+  useEffect(() => {
+    setWalkthrough(
+      process.env.NODE_ENV === "development" &&
+        !!path?.startsWith("/dev/") &&
+        new URLSearchParams(window.location.search).get("live") === "1",
+    );
+  }, [path]);
   const provided = useHiveActions();
   const { fold, toggleRail } = useFold();
   // Tells the provider a rail is on the page, so the `[` key has something to fold.
@@ -133,7 +152,9 @@ export function Shell({
   // Never read during render (server and client would differ): the page's clock, else one read
   // after mount.
   const [mounted, setMounted] = useState<number | null>(null);
-  useEffect(() => setMounted(Date.now()), []);
+  useEffect(() => {
+    if (nowProp === undefined && agents.length > 0) setMounted(Date.now());
+  }, [nowProp, agents.length]);
   const now = nowProp ?? mounted;
 
   // One bar slides to the current row: its offset is measured, never guessed.
@@ -195,7 +216,7 @@ export function Shell({
         {DESTINATIONS.map((d) => (
           <Link
             key={d.key}
-            href={d.href}
+            href={walkthrough ? "/dev/" + d.key + "?live=1" : d.href}
             aria-current={d.key === current ? "page" : undefined}
             title={folded ? d.name : undefined}
             aria-label={
@@ -219,8 +240,8 @@ export function Shell({
         {agents.length > 0 && now !== null && (
           <AgentsCard agents={agents} now={now} />
         )}
-        <AccountMenu />
+        <AccountMenu walkthrough={walkthrough} />
       </section>
     </aside>
   );
-}
+});

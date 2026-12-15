@@ -55,3 +55,18 @@ test("panning the zoomed-in ring under the panels stays smooth", async ({
   });
   expect(pan.p95).toBeLessThan(34);
 });
+
+test("the full map zooms both ways with 5,000 items", async ({ page }) => {
+  await page.goto("/dev/map?items=5000", { waitUntil: "networkidle" });
+  const canvas = page.locator("[data-map-canvas]");
+  await expect(canvas).toHaveAttribute("data-ambient", "");
+  const enter = page.getByRole("button", { name: "Zoom in", exact: true });
+  const fit = page.getByRole("button", { name: "Fit", exact: true });
+  for (const button of [enter, fit]) {
+    const frames = await framesOf(page, () => button.click());
+    expect(frames.f.length).toBeGreaterThan(10);
+    expect(frames.p95).toBeLessThan(34);
+    expect(frames.longest).toBeLessThan(150);
+  }
+  await expect(canvas).toHaveAttribute("data-ambient", "");
+});

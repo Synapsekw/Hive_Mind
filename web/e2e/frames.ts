@@ -6,6 +6,9 @@ type Frames = { __f: number[]; __run: boolean };
 /** Opens the 5,000-item map and waits until it is at rest. */
 export async function openBig(page: Page) {
   await page.goto("/dev/map?items=5000", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Search and filter" }).click();
+  await page.locator("#hv-search").blur();
+  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(
     page.locator(
       '[data-map-dot][data-kind="note"], [data-map-dot][data-kind="file"]',
@@ -79,9 +82,10 @@ export async function framesFor(
   const t0 = Date.now();
   await act();
   await page.waitForTimeout(Math.max(0, ms - (Date.now() - t0)));
-  await expect(canvas).not.toHaveAttribute("data-animating", {
-    timeout: 10_000,
-  });
+  if (await canvas.count())
+    await expect(canvas).not.toHaveAttribute("data-animating", {
+      timeout: 10_000,
+    });
   const f = await page.evaluate(() => {
     const w = window as unknown as Frames;
     w.__run = false;
