@@ -6,7 +6,13 @@ import type { FrameState, Palette } from "./renderer";
 import { rimLayout } from "./rim";
 import { buildScene } from "./scene";
 import { activity } from "./graph";
-import { fixtureWrites, writeMarks, type WriteMarks } from "./writes";
+import {
+  busiestGroup,
+  fixtureWrites,
+  hotCounts,
+  writeMarks,
+  type WriteMarks,
+} from "./writes";
 
 // A stand-in for Path2D and for the 2D context: it records the text drawn and ignores the rest.
 class FakePath {
@@ -264,6 +270,50 @@ describe("what the old Rings drawing honoured", () => {
     expect(pathsOf(scene)!.paths).toBe(first);
     draw(new Set([3]));
     expect(pathsOf(scene)!.paths).not.toBe(first);
+  });
+
+  it("glows where the Today button goes: the busy group, when two tie on hot notes", () => {
+    const { model, rim, f } = world();
+    const open = model.nodes.filter(
+      (n) => n.kind === "note" && !n.locked && n.topic >= 0,
+    );
+    const a = open[0]!;
+    const b = open.find((n) => n.topic > a.topic)!;
+    const marks: WriteMarks = {
+      spike: new Float32Array(model.nodes.length),
+      hot: new Uint8Array(model.nodes.length),
+    };
+    marks.hot[a.i] = 1;
+    marks.hot[b.i] = 1;
+    // A tie in hot notes goes to the 24-hour sum: b's group.
+    const busy = busiestGroup(
+      model,
+      { counts: { [b.id!]: 5 }, recent: [], days: [] },
+      marks,
+    );
+    expect(busy).toBe(b.topic);
+    const scene = (busyGroup: number | null) =>
+      buildScene(
+        model,
+        "rings",
+        rim.pos,
+        activity(model, NOW),
+        NOW,
+        rim,
+        null,
+        marks,
+        busyGroup,
+      );
+    const { ctx } = fake();
+    const withBusy = scene(busy);
+    drawInstrument(ctx, 1, withBusy, model, f, PAL, "sans-serif");
+    expect(pathsOf(withBusy)!.glow).toBe(b.topic);
+    // Without it the first of the tied groups glows; both bands are hot either way.
+    const without = scene(null);
+    drawInstrument(ctx, 1, without, model, f, PAL, "sans-serif");
+    expect(pathsOf(without)!.glow).toBe(a.topic);
+    const hot = hotCounts(model, marks);
+    expect(pathsOf(without)!.hotBand).toEqual(hot.map((v) => v > 0));
   });
 
   it("does not call a sector hot because of a locked note, whatever the marks say", () => {

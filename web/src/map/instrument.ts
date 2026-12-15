@@ -7,6 +7,7 @@ import type { Animating, FrameState, Palette } from "./renderer";
 import { RIM, type RimLayout } from "./rim";
 import type { Scene } from "./scene";
 import type { MapModel } from "./types";
+import { hotCounts } from "./writes";
 
 const TAU = Math.PI * 2;
 /** At most this many links are drawn at rest. */
@@ -66,8 +67,14 @@ type Cache = {
   every: number[];
   lit: boolean[] | null;
   soft: Set<number> | null | undefined;
-  /** The sector with the most notes written to now (lowest index on a tie); -1 for none. */
+  /**
+   * The busy sector (writes.ts `hotCounts`: the most notes written to now): the scene's `busy`
+   * group when it has a hot note, so the glow is where the Today button zooms in; else the one
+   * with the most (lowest index on a tie); -1 for none.
+   */
   glow: number;
+  /** The hubs and the agents, in index order: drawn every frame, so found once per scene. */
+  offRim: number[];
 };
 
 /** A node's "written to now" mark; a note the viewer cannot read is never hot. */
@@ -126,12 +133,17 @@ function cacheFor(scene: Scene, model: MapModel, rim: RimLayout): Cache {
     wedge(p, s.a0, s.a1, RIM.R, RIM.R + RIM.BAND);
     return p;
   });
-  const counts = rim.order.map(
-    (list) => list.filter((i) => isHot(scene, model, i)).length,
-  );
-  const hotBand = counts.map((n) => n > 0);
+  const counts = scene.marks
+    ? hotCounts(model, scene.marks)
+    : rim.order.map(() => 0);
+  const hotBand = rim.order.map((_, t) => (counts[t] ?? 0) > 0);
   const top = Math.max(0, ...counts);
-  const glow = top > 0 ? counts.indexOf(top) : -1;
+  const busy = scene.busy ?? -1;
+  const glow =
+    top === 0 ? -1 : (counts[busy] ?? 0) > 0 ? busy : counts.indexOf(top);
+  const offRim: number[] = [];
+  for (const n of model.nodes)
+    if (n.kind === "hub" || n.kind === "agent") offRim.push(n.i);
   c = {
     web,
     bands,
@@ -141,6 +153,7 @@ function cacheFor(scene: Scene, model: MapModel, rim: RimLayout): Cache {
     lit: null,
     soft: undefined,
     glow,
+    offRim,
   };
   caches.set(scene, c);
   return c;
@@ -213,15 +226,21 @@ function build(
 }
 
 const cuts = new Map<string, string>();
+/** The room a title is cut to goes in steps of this many px, so a zoom does not miss the cache. */
+const ROOM_STEP = 8;
 
-/** `text` cut to fit `room` px, with an ellipsis; measured once per font, room and text. */
+/**
+ * `text` cut to fit `room` px (rounded down to a ROOM_STEP), with an ellipsis; "" when not even
+ * one letter fits. Measured once per font, room step and text.
+ */
 function cutText(
   ctx: CanvasRenderingContext2D,
   text: string,
-  room: number,
+  roomPx: number,
 ): string {
+  const room = Math.floor(roomPx / ROOM_STEP) * ROOM_STEP;
   // The weight and the family are part of ctx.font, which the caller has set.
-  const key = `${ctx.font}|${Math.round(room)}|${text}`;
+  const key = `${ctx.font}|${room}|${text}`;
   const hit = cuts.get(key);
   if (hit !== undefined) return hit;
   let out = text;
@@ -417,8 +436,8 @@ function paint(
   }
 
   // Hubs, agents, the swarm and the index.
-  for (const n of model.nodes) {
-    if (n.kind !== "hub" && n.kind !== "agent") continue;
+  for (const i of c.offRim) {
+    const n = model.nodes[i]!;
     const [x, y] = posOf(n.i);
     ctx.globalAlpha =
       (f.lit[n.i] === false ? DIM : soft && !soft.has(n.i) ? SOFT : 1) *
@@ -505,6 +524,27 @@ function paint(
     ctx.stroke();
   }
 
+  // A slot's tick, in screen px (the titles' pass), drawn as `build` draws it.
+  const tick = (i: number, a: number) => {
+    const [r0, r1] = laneSpan(rim, rim.lane[i]!);
+    const level = scene.fresh[i] ?? 0;
+    const len = (r1 - r0) * (0.25 + (0.6 * level) / 7);
+    const [x0, y0] = screen(...polar(r0, a));
+    const [x1, y1] = screen(...polar(r0 + len, a));
+    ctx.globalAlpha =
+      f.lit[i] === false ? DIM : soft && !soft.has(i) ? SOFT : 1;
+    ctx.strokeStyle =
+      f.lit[i] === false
+        ? pal.fresh[3]!
+        : hot(i)
+          ? pal.accent
+          : pal.fresh[level]!;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  };
   const wantsLabel = (i: number) =>
     i === f.hot || i === f.sel || (f.labels.has(i) && f.labelsOn !== false);
   const room = (RIM.BAND - 12) * s;
@@ -522,7 +562,12 @@ function paint(
       if (x < -room || x > cssW + room || y < -room || y > cssH + room) return;
       ctx.font = `${forced ? 600 : 400} ${fontPx}px ${font}`;
       const text = cutText(ctx, n.title, room);
-      if (!text) return;
+      // A slot is a tick or a title, never neither: a titled slot whose title has no room gets
+      // the tick `build` left out for it.
+      if (!text) {
+        if (j % every === 0) tick(i, a);
+        return;
+      }
       const flip = Math.cos(a) < 0;
       ctx.save();
       ctx.translate(x, y);

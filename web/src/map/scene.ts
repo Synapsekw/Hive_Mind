@@ -24,7 +24,8 @@ export type Scene = {
   byTopic: number[][]; // node indices per topic (notes, files, hubs)
   agents: number[];
   root: number;
-  guides: { rings: number[]; axis: [number, number, number] | null }; // ring radii; timeline axis x0,x1,y
+  // Ring radii (always empty: Rings draws its own rim); the timeline axis x0,x1,y.
+  guides: { rings: number[]; axis: [number, number, number] | null };
   guideLabels: GuideLabel[];
   /** Freshness level per model node (freshness.ts): notes and files only, 0 for the rest. */
   fresh: Uint8Array;
@@ -38,6 +39,11 @@ export type Scene = {
   rim: RimLayout | null;
   /** Rings: spike length and "written to now" per node, from the write history. */
   marks: WriteMarks | null;
+  /**
+   * Rings: the busiest group (writes.ts `busiestGroup`, the Today button's target), so the ring's
+   * glow sits where Today zooms in. Absent or null: the group with the most hot notes.
+   */
+  busy?: number | null;
 };
 
 const CX = 500;
@@ -140,6 +146,8 @@ export function buildScene(
   /** The scale the Timeline's positions were laid out on; worked out here when not given. */
   scale?: Scale | null,
   marks?: WriteMarks | null,
+  /** Rings: the busiest group, as the Today button picks it. */
+  busy?: number | null,
 ): Scene {
   // The instrument ring draws its own web of links; nothing rests here.
   const rest = view === "rings" ? [] : model.edges;
@@ -185,5 +193,6 @@ export function buildScene(
     ticks: sc ? ticks(model, pos, agentColumns(model, sc)) : [],
     rim: r,
     marks: r ? (marks ?? null) : null,
+    busy: r ? (busy ?? null) : null,
   };
 }

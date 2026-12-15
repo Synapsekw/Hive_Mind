@@ -7,8 +7,10 @@ import {
   feedRows,
   fixtureWrites,
   freshGrid,
+  hotCounts,
   spikeOf,
   writeMarks,
+  type WriteMarks,
 } from "./writes";
 
 const NOW = Date.UTC(2026, 11, 15, 12);
@@ -134,6 +136,87 @@ describe("busiestGroup and locked notes", () => {
   });
 });
 
+// Two readable notes in different groups, and marks with nothing hot.
+const pair = () => {
+  const open = model.nodes.filter(
+    (n) => n.kind === "note" && !n.locked && n.topic >= 0,
+  );
+  const a = open[0]!;
+  const b = open.find((n) => n.topic !== a.topic)!;
+  return { a, b };
+};
+const noMarks = (): WriteMarks => ({
+  spike: new Float32Array(model.nodes.length),
+  hot: new Uint8Array(model.nodes.length),
+});
+
+describe("hotCounts", () => {
+  it("counts the readable notes written to now, per group", () => {
+    const { a, b } = pair();
+    const marks = noMarks();
+    marks.hot[a.i] = 1;
+    const c = hotCounts(model, marks);
+    expect(c).toHaveLength(model.topics.length);
+    expect(c[a.topic]).toBe(1);
+    expect(c[b.topic]).toBe(0);
+    expect(c.reduce((x, y) => x + y, 0)).toBe(1);
+  });
+  it("never counts a note the viewer cannot read", () => {
+    const shut = note(true);
+    const marks = noMarks();
+    marks.hot[shut.i] = 1;
+    expect(hotCounts(model, marks).every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe("busiestGroup with the hot marks", () => {
+  it("prefers the group with the most hot notes over more writes in 24 hours", () => {
+    const { a, b } = pair();
+    const marks = noMarks();
+    marks.hot[a.i] = 1;
+    const writes = { ...EMPTY_WRITES, counts: { [a.id!]: 1, [b.id!]: 9 } };
+    // Without the marks the 24-hour sum decides; with them the hot group does.
+    expect(busiestGroup(model, writes)).toBe(b.topic);
+    expect(busiestGroup(model, writes, marks)).toBe(a.topic);
+  });
+  it("breaks a tie in hot notes by the 24-hour sum", () => {
+    const { a, b } = pair();
+    const marks = noMarks();
+    marks.hot[a.i] = 1;
+    marks.hot[b.i] = 1;
+    const writes = { ...EMPTY_WRITES, counts: { [a.id!]: 1, [b.id!]: 9 } };
+    expect(busiestGroup(model, writes, marks)).toBe(b.topic);
+    const other = { ...EMPTY_WRITES, counts: { [a.id!]: 9, [b.id!]: 1 } };
+    expect(busiestGroup(model, other, marks)).toBe(a.topic);
+  });
+  it("with nothing hot, falls back to the 24-hour sum, then the newest note", () => {
+    const { b } = pair();
+    const writes = { ...EMPTY_WRITES, counts: { [b.id!]: 3 } };
+    expect(busiestGroup(model, writes, noMarks())).toBe(b.topic);
+    expect(busiestGroup(model, EMPTY_WRITES, noMarks())).toBe(
+      busiestGroup(model, EMPTY_WRITES),
+    );
+  });
+  it("lets no locked note's hot mark choose the group", () => {
+    const { b } = pair();
+    const shut = model.nodes.find(
+      (n) => n.kind === "note" && n.locked && n.topic !== b.topic,
+    )!;
+    const marks = noMarks();
+    marks.hot[shut.i] = 1;
+    const writes = { ...EMPTY_WRITES, counts: { [b.id!]: 3 } };
+    expect(busiestGroup(model, writes, marks)).toBe(b.topic);
+  });
+  it("picks the group the fixture colours (its only hot group)", () => {
+    const writes = fixtureWrites(payload, NOW);
+    const marks = writeMarks(model, writes, NOW);
+    const hot = hotCounts(model, marks);
+    expect(busiestGroup(model, writes, marks)).toBe(
+      hot.indexOf(Math.max(...hot)),
+    );
+  });
+});
+
 describe("feedRows", () => {
   const writes = fixtureWrites(payload, NOW);
   it("lists the newest writes first, with who and where", () => {
@@ -238,6 +321,44 @@ describe("freshGrid", () => {
     expect(g.cells).toHaveLength(g.groups.length * 28);
     expect(g.cells[open.topic * 28 + 27]).toBe(1);
     expect(g.cells.filter((v) => v > 0)).toHaveLength(1);
+  });
+});
+
+describe("freshGrid with the hot marks", () => {
+  const today = new Date(NOW).toISOString().slice(0, 10);
+  it("takes the accent only today and only in a group written to now", () => {
+    const { a, b } = pair();
+    const writes = {
+      ...EMPTY_WRITES,
+      days: [
+        { note_id: a.id!, day: today, count: 2 },
+        { note_id: b.id!, day: today, count: 2 },
+      ],
+    };
+    const marks = noMarks();
+    marks.hot[a.i] = 1;
+    const g = freshGrid(model, writes, NOW, 28, marks);
+    expect(g.hot[a.topic * 28 + 27]).toBe(1);
+    expect(g.hot[b.topic * 28 + 27]).toBe(0);
+    // Without the marks, any of today's cells with a write is hot, as before.
+    const plain = freshGrid(model, writes, NOW);
+    expect(plain.hot[a.topic * 28 + 27]).toBe(1);
+    expect(plain.hot[b.topic * 28 + 27]).toBe(1);
+  });
+  it("never takes the accent for an earlier day, even in a hot group", () => {
+    const { a } = pair();
+    const yesterday = new Date(NOW - 86_400_000).toISOString().slice(0, 10);
+    const marks = noMarks();
+    marks.hot[a.i] = 1;
+    const g = freshGrid(
+      model,
+      { ...EMPTY_WRITES, days: [{ note_id: a.id!, day: yesterday, count: 2 }] },
+      NOW,
+      28,
+      marks,
+    );
+    expect(g.hot.every((v) => v === 0)).toBe(true);
+    expect(g.cells[a.topic * 28 + 26]).toBe(1);
   });
 });
 

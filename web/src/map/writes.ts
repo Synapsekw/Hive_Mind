@@ -46,10 +46,31 @@ export function writeMarks(
   return { spike, hot };
 }
 
-/** The group written to most in the last 24 hours; with no writes, the newest readable note's group. */
+/**
+ * Per group: how many of its notes are written to now (`marks.hot`). A note the viewer cannot
+ * read never counts. The one measure of "busy": the instrument ring's accent band and glow, the
+ * Today button's target (`busiestGroup`) and the Freshness grid's accent all go by it.
+ */
+export function hotCounts(model: MapModel, marks: WriteMarks): number[] {
+  const out = new Array<number>(model.topics.length).fill(0);
+  for (const n of model.nodes) {
+    if (n.kind !== "note" || n.topic < 0 || n.locked) continue;
+    if (marks.hot[n.i] === 1) out[n.topic] = (out[n.topic] ?? 0) + 1;
+  }
+  return out;
+}
+
+/**
+ * The busiest group, the one the Today button zooms in on. With `marks`: the group with the most
+ * notes written to now (the accent-coloured one); a tie, or no hot note at all, goes to the
+ * largest number of writes in the last 24 hours, then (lowest index on a tie) to the group of
+ * the newest readable note. Without `marks` the 24-hour sum decides first. Locked notes never
+ * count.
+ */
 export function busiestGroup(
   model: MapModel,
   writes: MapWrites,
+  marks?: WriteMarks,
 ): number | null {
   const sum = new Array<number>(model.topics.length).fill(0);
   let newest: { at: number; topic: number } | null = null;
@@ -60,11 +81,18 @@ export function busiestGroup(
     if (n.id !== null)
       sum[n.topic] = (sum[n.topic] ?? 0) + (writes.counts[n.id] ?? 0);
   }
+  const hot = marks ? hotCounts(model, marks) : null;
+  const top = hot ? Math.max(0, ...hot) : 0;
+  // The groups still in the running: those with the most hot notes, or every group.
+  const tied = (t: number) => top === 0 || hot![t] === top;
   let best = -1;
   sum.forEach((v, t) => {
-    if (v > 0 && (best < 0 || v > sum[best]!)) best = t;
+    if (tied(t) && v > 0 && (best < 0 || v > sum[best]!)) best = t;
   });
-  return best >= 0 ? best : (newest?.topic ?? null);
+  if (best >= 0) return best;
+  if (top > 0)
+    return newest && tied(newest.topic) ? newest.topic : hot!.indexOf(top);
+  return newest?.topic ?? null;
 }
 
 export type FeedRow = {
@@ -121,7 +149,11 @@ export type FreshGrid = {
   days: number;
   /** groups x days, row by row, today in the last column; 0 to 1 against the busiest cell. */
   cells: Float32Array;
-  /** 1 where the cell is today's (UTC) and has at least one write. */
+  /**
+   * 1 where the cell is today's (UTC) and has at least one write; with the hot marks given, only
+   * where its group also has a note written to now (`hotCounts`), so the grid's accent is the
+   * ring's.
+   */
   hot: Uint8Array;
 };
 
@@ -130,7 +162,9 @@ export function freshGrid(
   writes: MapWrites,
   now: number,
   days = 28,
+  marks?: WriteMarks,
 ): FreshGrid {
+  const busy = marks ? hotCounts(model, marks) : null;
   const groups = model.topics.map((t) => t.name);
   const cells = new Float32Array(groups.length * days);
   const hot = new Uint8Array(groups.length * days);
@@ -148,7 +182,7 @@ export function freshGrid(
     const at = t * days + (days - 1 - back);
     const v = (cells[at] ?? 0) + d.count;
     cells[at] = v;
-    if (back === 0) hot[at] = 1;
+    if (back === 0 && (!busy || (busy[t] ?? 0) > 0)) hot[at] = 1;
     if (v > max) max = v;
   }
   if (max > 0)

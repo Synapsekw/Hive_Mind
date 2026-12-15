@@ -609,7 +609,10 @@ const depthOf = (F: Frame, i: number) => (F.depth ? (F.depth[i] ?? 1) : 1);
 
 // ---- The resting layer: guides, resting edges ----
 
-/** The guides (Rings' circles, the Timeline's axis): a few strokes, drawn every frame. */
+/**
+ * The guides (the Timeline's axis; `guides.rings` is always empty, Rings draws its own rim): a
+ * few strokes, drawn every frame.
+ */
 function drawGuides(F: Frame) {
   const { ctx, scene, pal, px } = F;
   if (!scene.guides.rings.length && !scene.guides.axis) return;
@@ -719,6 +722,7 @@ function drawLayer(F: Frame) {
   ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * f.cam.tx, dpr * f.cam.ty);
   ctx.globalAlpha = fade;
   drawGuides(F);
+  // Rings rests nothing here (`scene.rest` is always empty there): the instrument draws its web.
   if (f.view === "timeline" || !scene.rest.length) return;
   const L = layerFor(ctx);
   const W = ctx.canvas.width;

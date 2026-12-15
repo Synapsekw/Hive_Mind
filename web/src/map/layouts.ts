@@ -128,6 +128,10 @@ const cut = (name: string) =>
   name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1).trimEnd()}…` : name;
 
 /**
+ * The pre-instrument Rings layout. The map draws Rings from `rimLayout` (rim.ts) now; this one is
+ * kept for its tests and as the reference for `RingsLayout`'s label type, which the rim's labels
+ * follow.
+ *
  * Rings: the index at the centre, one hub per group, each group's items on arcs outward in its
  * sector (freshest notes first, files after one empty arc), the agents on a ring past the
  * outermost arc. Everything shrinks by one factor when the agent ring would pass 350.

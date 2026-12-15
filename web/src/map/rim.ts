@@ -19,7 +19,11 @@ export const RIM = {
   LABEL: 350,
 } as const;
 
-/** Neighbours in one lane are at least this far apart (box units) along the band's middle. */
+/**
+ * Neighbours in one lane aim to be at least this far apart (box units) along the band's middle.
+ * A target, not a promise: the band has at most MAX_LANES lanes, so in a very large hive the
+ * step can come out smaller.
+ */
 const MIN_STEP = 3;
 const MAX_LANES = 6;
 const NAME_MAX = 44;
