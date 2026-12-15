@@ -43,7 +43,7 @@
   padding: 16px 20px;
   border: 1px solid var(--edge-card);
   border-radius: 20px;
-  background: var(--card-tint), var(--glass);
+  background: var(--glass);
   box-shadow: var(--lift);
   display: flex;
   flex-direction: column;

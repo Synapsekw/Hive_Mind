@@ -23,10 +23,14 @@ body {
   padding: 0;
 }
 
-/* The page: one flat colour from the theme. */
+/* The page: one fixed gradient of dark greys, the same in every theme, over a solid colour. */
+html {
+  background-color: var(--bg);
+}
+
 body {
   min-height: 100vh;
-  background-color: var(--bg);
+  background: var(--page) fixed;
   color: var(--fg);
   font-family: var(--font-sans), system-ui, sans-serif;
   font-size: 14px;
@@ -56,7 +60,6 @@ textarea {
     --glass: transparent !important;
     --glass2: transparent !important;
     --surface: transparent !important;
-    --card-tint: none !important;
     --active-bg: transparent !important;
   }
 
