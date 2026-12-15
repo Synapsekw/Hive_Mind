@@ -8,15 +8,15 @@ export const RIM = {
   CX: 500,
   CY: 380,
   /** The band's inner radius. */
-  R: 200,
+  R: 188,
   /** The band's width. */
-  BAND: 54,
+  BAND: 68,
   /** A full-length spike. */
-  SPIKE: 84,
-  HUB: 186,
+  SPIKE: 76,
+  HUB: 174,
   AGENT: 64,
   /** The circle the group names sit on. */
-  LABEL: 354,
+  LABEL: 350,
 } as const;
 
 /** Neighbours in one lane are at least this far apart (box units) along the band's middle. */

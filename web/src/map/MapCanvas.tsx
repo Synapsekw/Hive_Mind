@@ -251,13 +251,23 @@ export function MapCanvas(props: Props): JSX.Element {
   const camera = useCamera(stage, onCamera, gesture);
   const { cam, size, api, dragged, dragging } = camera;
 
-  /** Starts a glide, a move or a growth when the positions change. */
+  /**
+   * Starts a glide, a move or a growth when the positions change. Orbit and reduced motion apply
+   * positions at once. So does Rings when it was already Rings: every write reorders a sector,
+   * and the instrument ring is only drawn once the dots have landed, so a tween (or a grow-in)
+   * there would flip it back to plain dots on every refresh or regroup. The first load still
+   * blooms, and a switch into Rings from Timeline or Orbit still glides.
+   */
   const syncMotion = (p: Props, time: number) => {
     const prev = target.current;
     if (prev && prev.pos === p.pos) return;
     target.current = { pos: p.pos, model: p.model, view: p.view };
     const to = p.pos;
-    if (still.current || p.view === "orbit") {
+    if (
+      still.current ||
+      p.view === "orbit" ||
+      (p.view === "rings" && prev?.view === "rings")
+    ) {
       tween.current = null;
       grow.current = null;
       shown.current = to;
@@ -395,9 +405,9 @@ export function MapCanvas(props: Props): JSX.Element {
     } else el.removeAttribute("data-ry");
     orbitProj.current = proj;
 
-    // Pulses: firing ones, and in a calm Rings view a faint ambient one along an edge drawn at
-    // rest (the spokes), one at a time and only while the map is awake.
-    // A hot dot stops the ambient pulses at once (its own firing pulses stay).
+    // Pulses: firing ones, and (in a view in PULSE_VIEWS, none now: the instrument ring draws no
+    // pulses) a faint ambient one along an edge drawn at rest, one at a time and only while the
+    // map is awake. A hot dot stops the ambient pulses at once (its own firing pulses stay).
     pulses.current = pulses.current.filter(
       (q) => time < q.t0 + q.dur && !(q.ambient && p.hot !== null),
     );
@@ -426,7 +436,13 @@ export function MapCanvas(props: Props): JSX.Element {
     const moving = time - lastMove.current < MOVING_MS;
     // Zoom-driven labels were placed for the last settled camera; hide them while it moves.
     let labels = p.labels;
-    if (!moving && zoomSet.current.size > 0 && p.view !== "orbit") {
+    // Rings chooses its own titles (merged ones would be forced bold).
+    if (
+      !moving &&
+      zoomSet.current.size > 0 &&
+      p.view !== "orbit" &&
+      p.view !== "rings"
+    ) {
       const m = merged.current;
       if (m.rule !== p.labels || m.zoom !== zoomSet.current) {
         m.rule = p.labels;

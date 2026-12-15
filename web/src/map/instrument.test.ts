@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { fixturePayload } from "./fixture";
 import { buildModel } from "./graph";
-import { drawInstrument, titleEvery } from "./instrument";
+import { drawInstrument, pathsOf, titleEvery } from "./instrument";
 import type { FrameState, Palette } from "./renderer";
 import { rimLayout } from "./rim";
 import { buildScene } from "./scene";
 import { activity } from "./graph";
-import { fixtureWrites, writeMarks } from "./writes";
+import { fixtureWrites, writeMarks, type WriteMarks } from "./writes";
 
 // A stand-in for Path2D and for the 2D context: it records the text drawn and ignores the rest.
 class FakePath {
@@ -20,6 +20,8 @@ class FakePath {
 
 function fake(w = 1000, h = 760) {
   const texts: string[] = [];
+  const calls: Record<string, number> = {};
+  const arcs: number[][] = [];
   const target: Record<string | symbol, unknown> = {
     canvas: { width: w, height: h },
     measureText: (t: string) => ({ width: t.length * 6 }),
@@ -27,13 +29,24 @@ function fake(w = 1000, h = 760) {
     createRadialGradient: () => ({ addColorStop() {} }),
   };
   const ctx = new Proxy(target, {
-    get: (t, k) => (k in t ? t[k] : () => {}),
+    get: (t, k) =>
+      k in t
+        ? t[k]
+        : (...a: number[]) => {
+            calls[String(k)] = (calls[String(k)] ?? 0) + 1;
+            if (k === "arc") arcs.push(a);
+          },
     set: (t, k, v) => {
       t[k] = v;
       return true;
     },
   });
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, texts };
+  return {
+    ctx: ctx as unknown as CanvasRenderingContext2D,
+    texts,
+    calls,
+    arcs,
+  };
 }
 
 const PAL: Palette = {
@@ -53,8 +66,8 @@ const PAL: Palette = {
 };
 
 const NOW = Date.UTC(2026, 11, 15, 12);
-function world(k = 1) {
-  const payload = fixturePayload(NOW);
+function world(k = 1, items?: number) {
+  const payload = fixturePayload(NOW, items ? { items } : undefined);
   const model = buildModel(payload);
   const rim = rimLayout(model);
   const marks = writeMarks(model, fixtureWrites(payload, NOW), NOW);
@@ -152,5 +165,134 @@ describe("drawInstrument", () => {
     expect(texts.some((t) => sel.title.startsWith(t.replace("…", "")))).toBe(
       true,
     );
+  });
+});
+
+describe("canvas state", () => {
+  it("restores what it saved, so no setting leaks into the other views", () => {
+    const { model, scene, f } = world();
+    const { ctx, calls } = fake();
+    drawInstrument(ctx, 1, scene, model, f, PAL, "sans-serif");
+    expect(calls.save).toBeGreaterThan(0);
+    expect(calls.restore).toBe(calls.save);
+  });
+});
+
+describe("what the old Rings drawing honoured", () => {
+  const readable = (m: ReturnType<typeof world>["model"]) =>
+    m.nodes.filter((n) => n.kind === "note" && !n.locked).at(-1)!;
+
+  it("never writes the title of a locked note, however it is asked for", () => {
+    const { model, scene, f } = world();
+    const locked = model.nodes.find((n) => n.kind === "note" && n.locked)!;
+    const { ctx, texts } = fake();
+    drawInstrument(
+      ctx,
+      1,
+      scene,
+      model,
+      { ...f, sel: locked.i, hot: locked.i, labels: new Set([locked.i]) },
+      PAL,
+      "sans-serif",
+    );
+    expect(texts.some((t) => t.startsWith("Private"))).toBe(false);
+  });
+
+  it("writes the selected note's title in a big hive, where the band has lanes", () => {
+    const { model, scene, f, rim } = world(1, 5000);
+    expect(rim.lanes).toBeGreaterThan(1);
+    const sel = readable(model);
+    const { ctx, texts } = fake();
+    drawInstrument(
+      ctx,
+      1,
+      scene,
+      model,
+      { ...f, sel: sel.i },
+      PAL,
+      "sans-serif",
+    );
+    expect(
+      texts.some(
+        (t) => t.length > 1 && sel.title.startsWith(t.replace("…", "")),
+      ),
+    ).toBe(true);
+  });
+
+  it("writes a selected hub's group name and rings it", () => {
+    const { model, scene, f } = world();
+    const hub = model.nodes.find((n) => n.kind === "hub")!;
+    const { ctx, texts, arcs } = fake();
+    drawInstrument(
+      ctx,
+      1,
+      scene,
+      model,
+      { ...f, sel: hub.i },
+      PAL,
+      "sans-serif",
+    );
+    expect(texts).toContain(hub.title);
+    expect(arcs.some((a) => Math.abs(a[2]! - (4.5 + 4)) < 1e-9)).toBe(true);
+  });
+
+  it("rings a keyboard-focused agent", () => {
+    const { model, scene, f } = world();
+    const agent = model.nodes.find((n) => n.kind === "agent")!;
+    const { ctx, arcs } = fake();
+    drawInstrument(
+      ctx,
+      1,
+      scene,
+      model,
+      { ...f, focusRing: agent.i },
+      PAL,
+      "sans-serif",
+    );
+    expect(arcs.some((a) => Math.abs(a[2]! - (3.2 + 4)) < 1e-9)).toBe(true);
+  });
+
+  it("rebuilds its paths when the soft keep-set changes, not otherwise", () => {
+    const { model, scene, f } = world();
+    const { ctx } = fake();
+    const draw = (soft: Set<number> | null) =>
+      drawInstrument(ctx, 1, scene, model, { ...f, soft }, PAL, "sans-serif");
+    const a = new Set([1, 2]);
+    draw(a);
+    const first = pathsOf(scene)!.paths;
+    draw(a);
+    expect(pathsOf(scene)!.paths).toBe(first);
+    draw(new Set([3]));
+    expect(pathsOf(scene)!.paths).not.toBe(first);
+  });
+
+  it("does not call a sector hot because of a locked note, whatever the marks say", () => {
+    const { model, rim } = world();
+    const locked = model.nodes.find((n) => n.kind === "note" && n.locked)!;
+    const marks: WriteMarks = {
+      spike: new Float32Array(model.nodes.length),
+      hot: new Uint8Array(model.nodes.length),
+    };
+    marks.hot[locked.i] = 1;
+    marks.spike[locked.i] = 1;
+    const scene = buildScene(
+      model,
+      "rings",
+      rim.pos,
+      activity(model, NOW),
+      NOW,
+      rim,
+      null,
+      marks,
+    );
+    const f = world().f;
+    const { ctx } = fake();
+    drawInstrument(ctx, 1, scene, model, f, PAL, "sans-serif");
+    const got = pathsOf(scene)!;
+    expect(got.hotBand.every((h) => !h)).toBe(true);
+    expect(got.glow).toBe(-1);
+    // The spike of a locked note stays a stub, so it does not set the label radius.
+    const t = locked.topic;
+    expect(got.paths!.longest[t]).toBeLessThan(76);
   });
 });

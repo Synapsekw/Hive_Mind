@@ -12,10 +12,14 @@ const TAU = Math.PI * 2;
 /** At most this many links are drawn at rest. */
 const WEB_MAX = 2000;
 /** Neighbouring titles are at least this far apart on screen (px). */
-const TITLE_GAP = 13;
+const TITLE_GAP = 15;
 /** A note with no writes still shows where its spike would be. */
 const STUB = 3;
 const DIM = 0.12;
+/** A node outside the preview/hover keep-set. */
+const SOFT = 0.32;
+/** At most this many forced horizontal titles per frame. */
+const FORCED_MAX = 40;
 
 const polar = (r: number, a: number): [number, number] => [
   RIM.CX + r * Math.cos(a),
@@ -44,6 +48,11 @@ type Paths = {
   dim: Path2D; // filtered-out notes
   hotTicks: Path2D;
   spikes: Path2D;
+  /** Notes outside the soft keep-set: ticks and spikes, drawn at SOFT. */
+  soft: Path2D;
+  softSpikes: Path2D;
+  /** Per group: the longest spike drawn (the stub when there is none). */
+  longest: number[];
   hotSpikes: { path: Path2D; width: number }[]; // per group
   /** Per group: does any of its notes stay lit? */
   groupOn: boolean[];
@@ -56,7 +65,22 @@ type Cache = {
   paths: Paths | null;
   every: number[];
   lit: boolean[] | null;
+  soft: Set<number> | null | undefined;
+  /** The sector with the most notes written to now (lowest index on a tie); -1 for none. */
+  glow: number;
 };
+
+/** A node's "written to now" mark; a note the viewer cannot read is never hot. */
+const isHot = (scene: Scene, model: MapModel, i: number) =>
+  scene.marks?.hot[i] === 1 && !model.nodes[i]!.locked;
+
+/** For tests only: the cached paths, hot sectors and glow sector of a scene. */
+export function pathsOf(
+  scene: Scene,
+): { paths: Paths | null; hotBand: boolean[]; glow: number } | undefined {
+  const c = caches.get(scene);
+  return c && { paths: c.paths, hotBand: c.hotBand, glow: c.glow };
+}
 
 const caches = new WeakMap<Scene, Cache>();
 
@@ -102,10 +126,22 @@ function cacheFor(scene: Scene, model: MapModel, rim: RimLayout): Cache {
     wedge(p, s.a0, s.a1, RIM.R, RIM.R + RIM.BAND);
     return p;
   });
-  const hotBand = rim.order.map((list) =>
-    list.some((i) => scene.marks?.hot[i] === 1),
+  const counts = rim.order.map(
+    (list) => list.filter((i) => isHot(scene, model, i)).length,
   );
-  c = { web, bands, hotBand, paths: null, every: [], lit: null };
+  const hotBand = counts.map((n) => n > 0);
+  const top = Math.max(0, ...counts);
+  const glow = top > 0 ? counts.indexOf(top) : -1;
+  c = {
+    web,
+    bands,
+    hotBand,
+    paths: null,
+    every: [],
+    lit: null,
+    soft: undefined,
+    glow,
+  };
   caches.set(scene, c);
   return c;
 }
@@ -116,11 +152,15 @@ function build(
   rim: RimLayout,
   lit: boolean[],
   every: number[],
+  soft: Set<number> | null,
 ): Paths {
   const ticks = Array.from({ length: 8 }, () => new Path2D());
   const dim = new Path2D();
   const hotTicks = new Path2D();
   const spikes = new Path2D();
+  const softTicks = new Path2D();
+  const softSpikes = new Path2D();
+  const longest = rim.order.map(() => STUB);
   const hotSpikes = rim.sectors.map((s) => ({
     path: new Path2D(),
     width: Math.min(5, Math.max(0.6, s.step * (RIM.R + RIM.BAND) * 0.6)),
@@ -133,25 +173,43 @@ function build(
       const a = rim.angle[i]!;
       const on = lit[i] !== false;
       if (on) groupOn[t] = true;
-      const hot = scene.marks?.hot[i] === 1;
+      const hot = isHot(scene, model, i);
+      const dimmed = soft !== null && !soft.has(i);
       const titled = every[t]! > 0 && j % every[t]! === 0 && !n.locked;
       if (!titled) {
         const [r0, r1] = laneSpan(rim, rim.lane[i]!);
-        const level = scene.fresh[i] ?? 0;
+        const level = n.locked ? 0 : (scene.fresh[i] ?? 0);
         const len = (r1 - r0) * (0.25 + (0.6 * level) / 7);
-        const p = !on ? dim : hot ? hotTicks : ticks[level]!;
+        const p = !on
+          ? dim
+          : dimmed
+            ? softTicks
+            : hot
+              ? hotTicks
+              : ticks[level]!;
         p.moveTo(...polar(r0, a));
         p.lineTo(...polar(r0 + len, a));
       }
       if (!on) return;
-      const reach = scene.marks?.spike[i] ?? 0;
+      const reach = n.locked ? 0 : (scene.marks?.spike[i] ?? 0);
       const len = reach > 0 ? STUB + (RIM.SPIKE - STUB) * reach : STUB;
-      const p = hot ? hotSpikes[t]!.path : spikes;
+      if (len > longest[t]!) longest[t] = len;
+      const p = dimmed ? softSpikes : hot ? hotSpikes[t]!.path : spikes;
       p.moveTo(...polar(out, a));
       p.lineTo(...polar(out + len, a));
     });
   });
-  return { ticks, dim, hotTicks, spikes, hotSpikes, groupOn };
+  return {
+    ticks,
+    dim,
+    hotTicks,
+    spikes,
+    soft: softTicks,
+    softSpikes,
+    longest,
+    hotSpikes,
+    groupOn,
+  };
 }
 
 const cuts = new Map<string, string>();
@@ -161,9 +219,9 @@ function cutText(
   ctx: CanvasRenderingContext2D,
   text: string,
   room: number,
-  fontPx: number,
 ): string {
-  const key = `${fontPx}|${Math.round(room)}|${text}`;
+  // The weight and the family are part of ctx.font, which the caller has set.
+  const key = `${ctx.font}|${Math.round(room)}|${text}`;
   const hit = cuts.get(key);
   if (hit !== undefined) return hit;
   let out = text;
@@ -182,6 +240,29 @@ function cutText(
   return out;
 }
 
+/** A rounded label on the page colour, so text stays readable over ticks and links. */
+function pill(
+  ctx: CanvasRenderingContext2D,
+  pal: Palette,
+  text: string,
+  x: number,
+  y: number,
+  align: "left" | "right",
+) {
+  const w = ctx.measureText(text).width + 12;
+  const x0 = align === "left" ? x : x - w;
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = pal.bg;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") ctx.roundRect(x0, y - 10, w, 20, 8);
+  else ctx.rect(x0, y - 10, w, 20);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = pal.fg;
+  ctx.textAlign = align;
+  ctx.fillText(text, align === "left" ? x + 6 : x - 6, y);
+}
+
 export function drawInstrument(
   ctx: CanvasRenderingContext2D,
   dpr: number,
@@ -193,6 +274,31 @@ export function drawInstrument(
 ): Animating {
   const rim = scene.rim;
   if (!rim) return false;
+  // Whatever is set here must not leak into the other views.
+  ctx.save();
+  try {
+    return paint(ctx, dpr, scene, model, rim, f, pal, font);
+  } finally {
+    ctx.restore();
+  }
+}
+
+/** Nodes that are not on the rim: the index, the hubs and the agents. */
+const offRim = (model: MapModel, i: number) => {
+  const k = model.nodes[i]?.kind;
+  return k === "hub" || k === "agent" || k === "root";
+};
+
+function paint(
+  ctx: CanvasRenderingContext2D,
+  dpr: number,
+  scene: Scene,
+  model: MapModel,
+  rim: RimLayout,
+  f: FrameState,
+  pal: Palette,
+  font: string,
+): Animating {
   const s = (f.world.w / 1000) * f.cam.k;
   const px = 1 / s;
   const cssW = ctx.canvas.width / dpr;
@@ -203,25 +309,36 @@ export function drawInstrument(
   const stale =
     !c.paths ||
     c.lit !== f.lit ||
+    c.soft !== f.soft ||
     (!f.moving && wanted.some((v, t) => v !== c.every[t]));
   if (stale) {
-    c.paths = build(scene, model, rim, f.lit, wanted);
+    c.paths = build(scene, model, rim, f.lit, wanted, f.soft ?? null);
     c.every = wanted;
     c.lit = f.lit;
+    c.soft = f.soft;
   }
   const paths = c.paths!;
-  const hot = (i: number) => scene.marks?.hot[i] === 1;
+  const soft = f.soft ?? null;
+  const hot = (i: number) => isHot(scene, model, i);
+  const posOf = (i: number): [number, number] =>
+    model.nodes[i]!.kind === "root"
+      ? [RIM.CX, RIM.CY]
+      : (f.pos[i] ?? rim.pos[i]!);
+  const radiusOf = (i: number) => {
+    const k = model.nodes[i]!.kind;
+    if (k === "root") return (i === f.hot || i === f.sel ? 13 : 10) * s;
+    return (k === "hub" ? 4.5 : 3.2) * (i === f.hot ? 1.4 : 1) * s;
+  };
 
   ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * f.cam.tx, dpr * f.cam.ty);
   ctx.lineCap = "butt";
   ctx.lineJoin = "round";
 
-  // The glow behind the busiest sector that is being written to now.
-  const lit = c.hotBand.indexOf(true);
-  if (lit >= 0) {
+  // The glow behind the sector with the most notes being written to now.
+  if (c.glow >= 0) {
     const [gx, gy] = polar(
       RIM.R + RIM.BAND + RIM.SPIKE / 2,
-      rim.sectors[lit]!.mid,
+      rim.sectors[c.glow]!.mid,
     );
     const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, RIM.SPIKE * 2.4);
     g.addColorStop(0, pal.glow);
@@ -263,6 +380,15 @@ export function drawInstrument(
     ctx.globalAlpha = (busy ? 0.75 : 0.22) * (paths.groupOn[t] ? 1 : 0.4);
     ctx.stroke(band);
   });
+  // A hovered or selected hub: its links are its sector.
+  for (const i of [f.hot, f.sel]) {
+    if (i === null || model.nodes[i]?.kind !== "hub") continue;
+    const band = c.bands[model.nodes[i]!.topic];
+    if (!band) continue;
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = pal.fg;
+    ctx.stroke(band);
+  }
 
   // Ticks by freshness, then the spikes.
   ctx.globalAlpha = 1;
@@ -273,6 +399,10 @@ export function drawInstrument(
   ctx.globalAlpha = DIM;
   ctx.strokeStyle = pal.fresh[3]!;
   ctx.stroke(paths.dim);
+  ctx.globalAlpha = SOFT;
+  ctx.stroke(paths.soft);
+  ctx.strokeStyle = pal.fresh[5]!;
+  ctx.stroke(paths.softSpikes);
   ctx.globalAlpha = 1;
   ctx.strokeStyle = pal.accent;
   ctx.stroke(paths.hotTicks);
@@ -289,16 +419,22 @@ export function drawInstrument(
   // Hubs, agents, the swarm and the index.
   for (const n of model.nodes) {
     if (n.kind !== "hub" && n.kind !== "agent") continue;
-    const [x, y] = f.pos[n.i] ?? rim.pos[n.i]!;
-    const mine = n.i === f.sel || n.i === f.hot;
+    const [x, y] = posOf(n.i);
     ctx.globalAlpha =
-      (f.lit[n.i] === false ? DIM : 1) * (n.kind === "agent" ? 0.8 : 1);
+      (f.lit[n.i] === false ? DIM : soft && !soft.has(n.i) ? SOFT : 1) *
+      (n.kind === "agent" ? 0.8 : 1);
     ctx.fillStyle = n.kind === "hub" ? pal.hub : pal.fg2;
     ctx.beginPath();
-    ctx.arc(x, y, (n.kind === "hub" ? 4.5 : 3.2) * (mine ? 1.4 : 1), 0, TAU);
+    ctx.arc(
+      x,
+      y,
+      (n.kind === "hub" ? 4.5 : 3.2) * (n.i === f.hot ? 1.4 : 1),
+      0,
+      TAU,
+    );
     ctx.fill();
   }
-  if (f.cam.k <= 1.8) {
+  if (f.cam.k < 1.8) {
     ctx.globalAlpha = 0.6;
     ctx.fillStyle = pal.brand;
     for (const [x, y] of scene.core) ctx.fillRect(x - 0.6, y - 0.6, 1.2, 1.2);
@@ -346,9 +482,31 @@ export function drawInstrument(
     ctx.stroke(p);
   }
 
-  // Titles and group names, in screen pixels.
+  // Titles, rings and group names, in screen pixels.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.textBaseline = "middle";
+  const screen = (x: number, y: number): [number, number] => [
+    x * s + f.cam.tx,
+    y * s + f.cam.ty,
+  ];
+
+  // A ring round the selected or keyboard-focused hub, agent or index.
+  for (const [i, colour] of [
+    [f.sel, pal.fg],
+    [f.focusRing, pal.accent],
+  ] as [number | null, string][]) {
+    if (i === null || !offRim(model, i)) continue;
+    const [x, y] = screen(...posOf(i));
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, radiusOf(i) + 4, 0, TAU);
+    ctx.stroke();
+  }
+
+  const wantsLabel = (i: number) =>
+    i === f.hot || i === f.sel || (f.labels.has(i) && f.labelsOn !== false);
   const room = (RIM.BAND - 12) * s;
   rim.order.forEach((list, t) => {
     const every = c.every[t]!;
@@ -357,39 +515,76 @@ export function drawInstrument(
     const fontPx = Math.round(Math.max(9, Math.min(12, stepPx * every * 0.82)));
     list.forEach((i, j) => {
       const n = model.nodes[i]!;
-      const forced = i === f.hot || i === f.sel || f.labels.has(i);
+      const forced = wantsLabel(i);
       if (n.locked || !(j % every === 0 || forced)) return;
       const a = rim.angle[i]!;
-      const [bx, by] = polar(RIM.R + 6, a);
-      const x = bx * s + f.cam.tx;
-      const y = by * s + f.cam.ty;
+      const [x, y] = screen(...polar(RIM.R + 6, a));
       if (x < -room || x > cssW + room || y < -room || y > cssH + room) return;
       ctx.font = `${forced ? 600 : 400} ${fontPx}px ${font}`;
-      const text = cutText(ctx, n.title, room, fontPx);
+      const text = cutText(ctx, n.title, room);
       if (!text) return;
       const flip = Math.cos(a) < 0;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(flip ? a + Math.PI : a);
       ctx.textAlign = flip ? "right" : "left";
-      ctx.globalAlpha = f.lit[i] === false ? DIM : 1;
+      ctx.globalAlpha =
+        f.lit[i] === false ? DIM : !forced && soft && !soft.has(i) ? SOFT : 1;
       ctx.fillStyle = forced
         ? pal.fg
         : hot(i)
           ? pal.accent
-          : pal.fresh[Math.max(3, scene.fresh[i] ?? 0)]!;
+          : pal.fresh[Math.max(2, scene.fresh[i] ?? 0)]!;
       ctx.fillText(text, 0, 0);
       ctx.restore();
     });
   });
 
+  // Horizontal titles: forced notes in a big hive (no radial titles), hot and selected first.
+  ctx.font = `600 12px ${font}`;
+  if (rim.lanes > 1) {
+    const ids = [
+      ...new Set(
+        [f.hot, f.sel, ...f.labels].filter((i): i is number => i !== null),
+      ),
+    ].filter(
+      (i) => onRim(model, i) && !model.nodes[i]!.locked && wantsLabel(i),
+    );
+    for (const i of ids.slice(0, FORCED_MAX)) {
+      const a = rim.angle[i]!;
+      const [x, y] = screen(...polar(RIM.R + RIM.BAND + 10, a));
+      if (x < -200 || x > cssW + 200 || y < -20 || y > cssH + 20) continue;
+      pill(
+        ctx,
+        pal,
+        cutText(ctx, model.nodes[i]!.title, 220),
+        x,
+        y,
+        Math.cos(a) >= 0 ? "left" : "right",
+      );
+    }
+  }
+  // Names of the index, hubs and agents that are hovered, selected or asked for.
+  for (const n of model.nodes) {
+    if (!offRim(model, n.i) || n.locked || !wantsLabel(n.i)) continue;
+    const [x, y] = screen(...posOf(n.i));
+    const r = radiusOf(n.i) + 6;
+    const right = x <= cssW * 0.75;
+    pill(ctx, pal, n.title, right ? x + r : x - r, y, right ? "left" : "right");
+  }
+
   if (f.labelsOn !== false) {
     ctx.font = `600 12px ${font}`;
     scene.groupLabels.forEach((g, t) => {
+      const sec = rim.sectors[t];
+      if (!sec) return;
+      const [gx, gy] = screen(
+        ...polar(RIM.R + RIM.BAND + 4 + paths.longest[t]! + 18, sec.mid),
+      );
       ctx.textAlign = g.align === "centre" ? "center" : g.align;
       ctx.globalAlpha = paths.groupOn[t] ? 1 : 0.4;
       ctx.fillStyle = c.hotBand[t] ? pal.accent : pal.fg;
-      ctx.fillText(g.text, g.x * s + f.cam.tx, g.y * s + f.cam.ty);
+      ctx.fillText(g.text, gx, gy);
     });
   }
   ctx.globalAlpha = 1;

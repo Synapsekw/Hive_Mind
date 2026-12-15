@@ -288,23 +288,6 @@ describe("hover and zoom keep the caches", () => {
       expect(dotBatches(w.scene)).toBe(before);
     });
 
-  it("Rings draws no edge layer: hovering and selecting stroke none", () => {
-    const w = world("rings");
-    const { canvas, ctx } = fakeCanvas();
-    canvas.width = 1000;
-    canvas.height = 760;
-    const hub = w.model.nodes.find((n) => n.kind === "hub" && n.nb.length)!;
-    const draw = (over: Partial<FrameState> = {}) =>
-      drawFrame(ctx, 1, w.scene, w.model, frame("rings", w, over), PAL);
-    draw();
-    draw({ hot: hub.i });
-    draw({ sel: hub.i });
-    const layers = made.reduce(
-      (n, c) => n + (c.log.calls.get("stroke") ?? 0),
-      0,
-    );
-    expect(layers).toBe(0);
-  });
   it("a zoom keeps the dot batches while it moves and rebuilds them once settled", () => {
     const { w, draw } = setup("timeline");
     draw();
