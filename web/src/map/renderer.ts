@@ -7,6 +7,7 @@ import { css, parseColour } from "../theme/colour";
 import type { Cam } from "./camera";
 import { size } from "./nodeShape";
 import { orbitAlpha, type OrbitProjection } from "./orbit3d";
+import { drawInstrument } from "./instrument";
 import type { Scene } from "./scene";
 import type { MapModel, ModelNode, View } from "./types";
 
@@ -42,6 +43,8 @@ export type FrameState = {
   orbit?: OrbitProjection | null;
   /** The "Labels" switch: off hides the group names too. */
   labelsOn?: boolean;
+  /** False while the dots glide to a new layout; the instrument ring is drawn once they land. */
+  landed?: boolean;
 };
 
 export type Pulse = {
@@ -179,7 +182,7 @@ function groupsOn(c: SceneCache, scene: Scene, lit: boolean[]): boolean[] {
 // ---- Text ----
 
 const fonts = new WeakMap<HTMLCanvasElement | OffscreenCanvas, string>();
-function family(ctx: CanvasRenderingContext2D): string {
+export function family(ctx: CanvasRenderingContext2D): string {
   let f = fonts.get(ctx.canvas);
   if (f === undefined) {
     f =
@@ -402,6 +405,8 @@ export function drawFrame(
     if (!f.orbit) return false;
     return drawOrbit(ctx, dpr, scene, model, f, f.orbit, pal, cssW, cssH);
   }
+  if (f.view === "rings" && scene.rim && f.landed !== false && !f.grow)
+    return drawInstrument(ctx, dpr, scene, model, f, pal, family(ctx));
 
   const s = (f.world.w / 1000) * f.cam.k;
   const c = cacheFor(scene);
@@ -604,7 +609,10 @@ const depthOf = (F: Frame, i: number) => (F.depth ? (F.depth[i] ?? 1) : 1);
 
 // ---- The resting layer: guides, resting edges ----
 
-/** The guides (Rings' circles, the Timeline's axis): a few strokes, drawn every frame. */
+/**
+ * The guides (the Timeline's axis; `guides.rings` is always empty, Rings draws its own rim): a
+ * few strokes, drawn every frame.
+ */
 function drawGuides(F: Frame) {
   const { ctx, scene, pal, px } = F;
   if (!scene.guides.rings.length && !scene.guides.axis) return;
@@ -714,6 +722,7 @@ function drawLayer(F: Frame) {
   ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * f.cam.tx, dpr * f.cam.ty);
   ctx.globalAlpha = fade;
   drawGuides(F);
+  // Rings rests nothing here (`scene.rest` is always empty there): the instrument draws its web.
   if (f.view === "timeline" || !scene.rest.length) return;
   const L = layerFor(ctx);
   const W = ctx.canvas.width;

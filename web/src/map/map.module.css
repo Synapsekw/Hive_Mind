@@ -36,6 +36,12 @@
 
 /* ---- The card ---- */
 
+/* The card takes focus only from script, for a moment, when what held it closes (focusHome.ts):
+   no ring. */
+.panel:focus {
+  outline: none;
+}
+
 .panel {
   flex: 999 1 620px;
   min-width: 0;
@@ -912,84 +918,6 @@
   gap: 36px;
 }
 
-.today {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.eyebrow {
-  margin: 0 0 10px;
-  font-size: 10px;
-  color: var(--quiet);
-}
-
-.bigRow {
-  display: flex;
-  align-items: flex-end;
-  gap: 14px;
-}
-
-.big {
-  font-size: 44px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.02em;
-}
-
-.bigNote {
-  margin: 0 0 4px;
-  font-size: 13px;
-  line-height: 1.3;
-  color: var(--muted);
-}
-
-.spark {
-  display: block;
-  width: 100%;
-  height: 54px;
-  overflow: visible;
-}
-
-.sparkLine {
-  stroke: var(--brand);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-  stroke-dasharray: 600;
-  stroke-dashoffset: 600;
-  animation: draw 1.6s 0.4s var(--ease) forwards;
-}
-
-.sparkArea {
-  opacity: 0;
-  animation: fade-in 1s 1s var(--ease) forwards;
-}
-
-@keyframes draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes fade-in {
-  to {
-    opacity: 1;
-  }
-}
-
-.axis {
-  display: flex;
-  justify-content: space-between;
-  margin: 6px 0 0;
-  font-size: 9.5px;
-  color: var(--quiet);
-}
-
-.quiet {
-  margin: 0;
-  color: var(--muted);
-}
-
 .bars {
   display: flex;
   flex-direction: column;
@@ -1161,43 +1089,8 @@
   background: var(--grad);
 }
 
-/* Played once and the panel folded: unfolding shows them drawn, not drawing again. */
-.today[data-played] .sparkLine,
-.today[data-played] .sparkArea,
-.today[data-played] .fill {
-  animation: none;
-}
-
-.today[data-played] .sparkLine {
-  stroke-dashoffset: 0;
-}
-
-.today[data-played] .sparkArea {
-  opacity: 1;
-}
-
 .count {
   color: var(--muted);
-}
-
-.needs {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--fg);
-  text-decoration: none;
-  transition:
-    transform 0.2s var(--ease),
-    border-color 0.2s var(--ease);
-}
-
-.needs:hover {
-  transform: translateY(-1px);
-  border-color: var(--line-hi);
 }
 
 .back {
@@ -1361,6 +1254,388 @@
   align-self: flex-start;
 }
 
+/* The legend's marks for the instrument ring. */
+.legendSpike,
+.legendWeb,
+.legendHot {
+  flex: none;
+  width: 44px;
+  height: 7px;
+}
+
+.legendSpike {
+  height: 10px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--fg2) 0 1px,
+    transparent 1px 5px
+  );
+}
+
+.legendWeb {
+  box-sizing: border-box;
+  border-top: 1px solid var(--fg2);
+  border-radius: 50% 50% 0 0;
+}
+
+.legendHot {
+  border-radius: 4px;
+  background: var(--acc);
+}
+
+/* ---- The counter strip along the top of the map ---- */
+
+.strip {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
+  overflow: hidden;
+}
+
+.strip > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 6px 18px;
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.strip dt {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.strip dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--fg);
+}
+
+.strip .stripHead dd {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg2);
+}
+
+.strip [data-hot] dd,
+.strip [data-needs] dd {
+  color: var(--acc);
+}
+
+/* ---- The panels of the zoomed-in map: out of sight until it is zoomed in ---- */
+
+.panels {
+  display: none;
+  flex: none;
+}
+
+.root[data-zoomed] .panels {
+  display: block;
+}
+
+.panelsIn {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1.35fr 1fr 1fr 1.05fr;
+  grid-template-rows: 150px 126px;
+}
+
+.pn {
+  position: relative;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.pnWide {
+  grid-column: span 2;
+}
+
+.pn h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.pn h3 span {
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+.pnEmpty,
+.pnNote {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pnBig {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+
+.pn[data-needs] .pnBig {
+  color: var(--acc);
+}
+
+.pnGo {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  padding: 5px 10px;
+  border: 1px solid var(--acc);
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--acc);
+  text-decoration: none;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.pnGo:hover {
+  background: var(--fill);
+}
+
+.feed,
+.agentList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.feedRow {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 2.5px 4px;
+  margin: 0 -4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--fg2);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.feedRow:hover {
+  background: var(--fill);
+}
+
+.feedRow:hover .feedWhere {
+  color: var(--fg);
+}
+
+.feedWhen {
+  flex: 0 0 30px;
+  color: var(--quiet);
+}
+
+.feedWho {
+  /* The same width on every row, so the "where" column lines up. */
+  flex: 0 0 min(124px, 36%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.feedWhere {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.feedRow[data-hot] .feedWhere {
+  color: var(--acc);
+}
+
+.hist {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.hist i {
+  flex: 1;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--fresh-3);
+}
+
+.hist i:last-child {
+  background: var(--acc);
+}
+
+.pnAxis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--quiet);
+}
+
+.pn .bars {
+  gap: 0;
+}
+
+/* Zoomed out the bars rest; each time the panels come up the animation starts again (not by
+   remounting them, which would drop the focus of a row). */
+.root:not([data-zoomed]) .panels .fill {
+  animation: none;
+}
+
+.pn .barRow {
+  grid-template-columns: minmax(0, 6.5em) minmax(0, 1fr) auto;
+  padding: 3px 6px;
+  font-size: 12.5px;
+}
+
+.barName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agentList li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 3.5px 0;
+  font-size: 11.5px;
+  color: var(--fg2);
+}
+
+.agentList i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fresh-2);
+}
+
+.agentList [data-live] i {
+  background: var(--acc);
+  box-shadow: 0 0 8px var(--acc);
+}
+
+.agentName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agentSince {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+/* Groups down, days across; the cells share the room the panel has. */
+.heat {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  gap: 2px;
+}
+
+.heat i {
+  min-height: 0;
+  border-radius: 1px;
+  background: var(--fg);
+  opacity: calc(0.07 + var(--v) * 0.6);
+}
+
+.heat i[data-hot] {
+  background: var(--acc);
+  opacity: 1;
+}
+
+/* Narrower windows: the panels run in one row that scrolls sideways, under the map. */
+@media (max-width: 1099px) {
+  .panelsIn {
+    grid-auto-flow: column;
+    grid-auto-columns: 280px;
+    grid-template-columns: none;
+    grid-template-rows: 150px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--fill-on) transparent;
+    /* The row runs on past the edge: its last 48 px fade, so the cut reads as "more". */
+    padding-right: 32px;
+    -webkit-mask-image: linear-gradient(
+      to right,
+      var(--fg) calc(100% - 48px),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      var(--fg) calc(100% - 48px),
+      transparent
+    );
+  }
+
+  .pnWide {
+    grid-column: auto;
+    min-width: 400px;
+  }
+}
+
+/* A phone: the panels stack. */
+@media not (min-width: 700px) {
+  .panelsIn {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-template-rows: none;
+    grid-auto-rows: 150px;
+    overflow: visible;
+    padding-right: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .pnWide {
+    min-width: 0;
+  }
+}
+
 /* ---- Fit the screen ----
    When the three columns sit side by side, the page is exactly one screen
    tall: the map scales to the room the card has, and the side panel scrolls on
@@ -1392,21 +1667,136 @@
     min-height: 0;
     aspect-ratio: auto;
   }
+
+  /* The canvas runs under the glass: the stage is the whole screen, and the rail, the strip, the
+     bar, the side panel and the panels float over it. useInsets tells the camera what they
+     cover. The card itself is only a column that places them. */
+  .root {
+    --bleed: 1;
+    position: relative;
+  }
+
+  .panel {
+    position: static;
+    margin: 8px 4px;
+    padding: 0;
+    gap: 8px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    pointer-events: none;
+  }
+
+  .panel > * {
+    position: relative;
+    z-index: 2;
+    pointer-events: auto;
+  }
+
+  /* The bar's popovers open over the panels; its empty stretches let the map be dragged. */
+  .panel > .bar {
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  .bar > * {
+    pointer-events: auto;
+  }
+
+  .panel > .stageFit {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: 0;
+  }
+
+  .switch,
+  .groupButton,
+  .searchBox,
+  .todayBtn {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+    backdrop-filter: blur(var(--blur)) saturate(150%);
+  }
+
+  .switch {
+    border-radius: 11px;
+  }
+
+  .details {
+    position: relative;
+    z-index: 2;
+  }
+
+  /* The rail (Shell) over the panels, so its account menu, which hangs over them when the rail
+     is folded, is seen and can be pressed. */
+  .root.root > [data-inset="left"] {
+    z-index: 3;
+  }
+
+  /* The panels stay laid out at the column's foot, hidden, so they can rise in and sink out. */
+  .panel > .panels {
+    display: block;
+    margin-top: auto;
+    visibility: hidden;
+    pointer-events: none;
+    transition: visibility 0s linear var(--dur-slow);
+  }
+
+  .root[data-zoomed] .panel > .panels {
+    visibility: visible;
+    transition: none;
+  }
+
+  .pn {
+    pointer-events: auto;
+  }
+
+  .panelsIn {
+    transform: translateY(24px);
+    opacity: 0;
+    transition:
+      transform var(--dur-slow) var(--ease),
+      opacity var(--dur-slow) var(--ease);
+  }
+
+  .root[data-zoomed] .panelsIn {
+    transform: none;
+    opacity: 1;
+  }
+
+  /* The legend opens up from the zoom control: no higher than the free area, scrolling inside
+     when a short window has the panels up. */
+  .zoomLegend {
+    max-height: calc(
+      100cqh - max(8px, var(--inset-bottom, 0px)) - var(--inset-top, 0px) - 56px
+    );
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--fill-on) transparent;
+  }
+
+  /* The zoom control keeps to the free corner: left of the side panel, above the panels. */
+  .zoom {
+    right: calc(max(8px, var(--inset-right, 0px)) + 4px);
+    bottom: calc(max(8px, var(--inset-bottom, 0px)) + 4px);
+    transition:
+      right var(--dur-slow) var(--ease),
+      bottom var(--dur-slow) var(--ease);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sparkLine,
-  .sparkArea,
   .fill {
     animation: none;
   }
 
-  .sparkLine {
-    stroke-dashoffset: 0;
-  }
-
-  .sparkArea {
-    opacity: 1;
+  .panelsIn,
+  .zoom {
+    transition: none;
   }
 
   .tab,

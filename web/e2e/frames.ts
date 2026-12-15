@@ -52,3 +52,45 @@ export async function framesOf(page: Page, act: () => Promise<void>) {
   );
   return { f, p95, longest };
 }
+
+/**
+ * Records every frame for `ms` after `act` starts, for a change that applies at once (no glide,
+ * so `data-animating` may never be set), then waits until the canvas is at rest; returns the
+ * frame times, sorted, without the first two.
+ */
+export async function framesFor(
+  page: Page,
+  act: () => Promise<void>,
+  ms = 1000,
+) {
+  const canvas = page.locator("[data-map-canvas]");
+  await page.evaluate(() => {
+    const w = window as unknown as Frames;
+    w.__f = [];
+    w.__run = true;
+    let last = performance.now();
+    const tick = (t: number) => {
+      w.__f.push(t - last);
+      last = t;
+      if (w.__run) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const t0 = Date.now();
+  await act();
+  await page.waitForTimeout(Math.max(0, ms - (Date.now() - t0)));
+  await expect(canvas).not.toHaveAttribute("data-animating", {
+    timeout: 10_000,
+  });
+  const f = await page.evaluate(() => {
+    const w = window as unknown as Frames;
+    w.__run = false;
+    return w.__f.slice(2).sort((a, b) => a - b);
+  });
+  const p95 = f[Math.floor(f.length * 0.95)]!;
+  const longest = f[f.length - 1]!;
+  console.log(
+    `${test.info().title}: ${f.length} frames, p95 ${p95.toFixed(1)} ms, longest ${longest.toFixed(1)} ms`,
+  );
+  return { f, p95, longest };
+}

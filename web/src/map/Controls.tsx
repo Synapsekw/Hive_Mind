@@ -42,7 +42,7 @@ export function TopBar({
   const group = useRef<HTMLDivElement>(null);
   const pillStyle = useSlidingPill(group, '[aria-pressed="true"]', view);
   return (
-    <div className={s.bar} data-map-bar="">
+    <div className={s.bar} data-map-bar="" data-inset="top">
       <div ref={group} role="group" aria-label="View" className={s.switch}>
         <span aria-hidden="true" className={pill.pill} style={pillStyle} />
         {VIEWS.map(([v, name]) => (

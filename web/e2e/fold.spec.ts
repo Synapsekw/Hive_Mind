@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { HOSTILE_TITLE } from "../src/map/fixture";
+import { freeArea } from "./mapPoint";
 
 // The test server's origin; keep in step with the port in playwright.config.ts.
 const ORIGIN = "http://localhost:3100";
@@ -200,19 +201,19 @@ test("a window narrower than 700 px does not fold and shows no fold button", asy
 
 // ---- The right panel ----
 
-test("the page starts with the panel hidden, and Today opens it and Close details shuts it", async ({
+test("the page starts with the panel hidden; ] opens it and Close details shuts it", async ({
   page,
 }) => {
   await open(page);
   await expect(html(page)).toHaveAttribute("data-panel", "shut");
   await expect(rightPanel(page)).toBeHidden();
-  await expect(todayButton(page)).toHaveAttribute("aria-expanded", "false");
 
-  await todayButton(page).click();
+  await page.keyboard.press("]");
   await expect(html(page)).toHaveAttribute("data-panel", "open");
   await expect(rightPanel(page)).toBeVisible();
   expect((await rightPanel(page).boundingBox())!.width).toBeGreaterThan(150);
-  await expect(todayButton(page)).toHaveAttribute("aria-expanded", "true");
+  // The Today button zooms the map; it neither opens nor follows the side panel.
+  await expect(todayButton(page)).toHaveAttribute("aria-expanded", "false");
 
   await panelButton(page).click();
   await expect(html(page)).toHaveAttribute("data-panel", "shut");
@@ -327,47 +328,6 @@ test("the Today button's name carries today's count and how many need you", asyn
   );
 });
 
-test("a By person row is a button that adds that person to the filter and narrows the count", async ({
-  page,
-  context,
-}) => {
-  // The rail folded leaves room for the chip.
-  await setFold(context, "shut.open");
-  await open(page);
-  await expect(countText(page)).toHaveText(/^\d+ items$/);
-  const person = rightPanel(page).getByRole("button", { name: /^Ahmed/ });
-  await expect(person).toHaveAttribute("aria-pressed", "false");
-  await person.click();
-  await expect(person).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    page.getByRole("button", { name: "Remove Ahmed", exact: true }),
-  ).toBeVisible();
-  await expect(countText(page)).toHaveText(/^\d+ of \d+ shown$/);
-
-  await person.click();
-  await expect(person).toHaveAttribute("aria-pressed", "false");
-  await expect(
-    page.getByRole("button", { name: "Remove Ahmed", exact: true }),
-  ).toHaveCount(0);
-  await expect(countText(page)).toHaveText(/^\d+ items$/);
-});
-
-test("shutting the panel from a focused By person row ends the preview and moves focus to the Today button", async ({
-  page,
-  context,
-}) => {
-  await setFold(context, "open.open");
-  await open(page);
-  const canvas = page.locator("[data-map-canvas]");
-  const person = rightPanel(page).getByRole("button", { name: /^Ahmed/ });
-  await person.focus();
-  await expect(canvas).toHaveAttribute("data-preview", /^member:/);
-  await page.keyboard.press("]");
-  await expect(html(page)).toHaveAttribute("data-panel", "shut");
-  await expect(canvas).toHaveAttribute("data-preview", "");
-  await expect(todayButton(page)).toBeFocused();
-});
-
 // ---- Folding keeps the map's view, and nothing collides ----
 
 /** The zoom control's visible number. */
@@ -402,7 +362,7 @@ test("folding the rail or opening the panel keeps a zoomed-in view zoomed in", a
   await settle(page);
   expect(await zoomPct(page), "unfolded rail").toBeGreaterThan(100);
 
-  await todayButton(page).click();
+  await page.keyboard.press("]");
   await expect(html(page)).toHaveAttribute("data-panel", "open");
   await settle(page);
   expect(await zoomPct(page), "opened panel").toBeGreaterThan(100);
@@ -434,10 +394,15 @@ for (const fold of ["open.open", "shut.open", "open.shut", "shut.shut"]) {
     await expect(list).toHaveCount(0);
     await expect(countText(page)).toHaveText(/^\d+ of \d+ shown$/);
 
-    // The filter is in the bar, wholly above the stage, so it can never run under the zoom control.
+    // The filter is in the bar, wholly above the free area the map is fitted into (the canvas
+    // runs under the bar), so it can never run under the zoom control.
     const a = (await topBar(page).locator("[data-filter-bar]").boundingBox())!;
-    const stage = (await page.locator("[data-map-stage]").boundingBox())!;
-    expect(a.y + a.height).toBeLessThanOrEqual(stage.y + 0.5);
+    const free = await freeArea(page);
+    expect(a.y + a.height).toBeLessThanOrEqual(free.y);
+    const zoom = (await page
+      .getByRole("group", { name: "Zoom" })
+      .boundingBox())!;
+    expect(a.y + a.height).toBeLessThanOrEqual(zoom.y);
     await expect(
       page.locator("[data-map-stage] [data-filter-bar]"),
     ).toHaveCount(0);

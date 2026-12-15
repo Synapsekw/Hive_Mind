@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { fixturePayload } from "./fixture";
 import { activity, buildModel } from "./graph";
 import { freshLevel } from "./freshness";
-import { layout, ringsLayout, timelineScale } from "./layouts";
+import { layout, timelineScale } from "./layouts";
+import { rimLayout } from "./rim";
+import { EMPTY_WRITES } from "./types";
+import { writeMarks } from "./writes";
 import { buildScene, guideLabels } from "./scene";
 
 const NOW = Date.UTC(2026, 10, 23, 14, 0);
@@ -16,26 +19,20 @@ describe("buildScene", () => {
     const grouped = s.byTopic.flat();
     expect(new Set(grouped).size).toBe(grouped.length);
     expect(grouped.length + s.agents.length + 1).toBe(model.nodes.length);
-    const r = ringsLayout(model);
-    expect(s.guides.rings).toEqual([r.hubR, r.firstR, r.agentR]);
   });
-  it("draws only the index-to-hub spokes at rest in Rings", () => {
-    const pos = layout("rings", model, NOW);
-    const s = buildScene(model, "rings", pos, act, NOW);
-    const hubs = model.nodes.filter((n) => n.kind === "hub").map((n) => n.i);
-    expect(hubs.length).toBe(model.topics.length);
-    expect(model.edges.length).toBeGreaterThan(hubs.length);
-    expect(s.rest.map(([u, v]) => (u === 0 ? v : u)).sort()).toEqual(
-      [...hubs].sort(),
-    );
-    for (const e of s.rest) expect(e).toContain(0);
-    expect(s.edges.length).toBe(hubs.length * 4);
-    // Each segment joins the index and its hub.
-    s.rest.forEach(([u, v], k) => {
-      expect([...s.edges.slice(k * 4, k * 4 + 4)]).toEqual(
-        [...pos[u]!, ...pos[v]!].map((x) => Math.fround(x)),
-      );
-    });
+  it("in Rings carries the rim and the write marks, and draws no spokes and no guide rings", () => {
+    const rim = rimLayout(model);
+    const marks = writeMarks(model, EMPTY_WRITES, NOW);
+    const s = buildScene(model, "rings", rim.pos, act, NOW, rim, null, marks);
+    expect(s.rim).toBe(rim);
+    expect(s.marks).toBe(marks);
+    expect(s.rest).toEqual([]);
+    expect(s.guides.rings).toEqual([]);
+    expect(s.groupLabels).toBe(rim.labels);
+  });
+  it("outside Rings carries no rim", () => {
+    const pos = layout("timeline", model, NOW);
+    expect(buildScene(model, "timeline", pos, act, NOW).rim).toBeNull();
   });
   it("keeps every edge in Timeline and Orbit", () => {
     for (const view of ["timeline", "orbit"] as const) {
@@ -58,19 +55,17 @@ describe("buildScene", () => {
     expect(s.fresh.includes(7)).toBe(true);
     expect(s.fresh.includes(4)).toBe(true);
   });
-  it("takes the guides, dot scale and group labels from the rings layout", () => {
+  it("shrinks the dots to 0.6 in Rings and takes the group labels from the rim", () => {
     const big = buildModel(fixturePayload(NOW, { items: 5000 }));
-    const r = ringsLayout(big);
-    expect(r.scale).toBeLessThan(1);
+    const r = rimLayout(big);
     for (const given of [r, undefined, null]) {
       const s = buildScene(big, "rings", r.pos, activity(big, NOW), NOW, given);
-      expect(s.guides.rings).toEqual([r.hubR, r.firstR, r.agentR]);
-      expect(s.dotScale).toBe(r.scale);
+      expect(s.dotScale).toBe(0.6);
       expect(s.groupLabels).toEqual(r.labels);
     }
   });
   it("has no guide labels in Rings", () => {
-    const r = ringsLayout(model);
+    const r = rimLayout(model);
     const s = buildScene(model, "rings", r.pos, act, NOW, r);
     expect(s.guideLabels).toEqual([]);
     expect(guideLabels("rings", NOW)).toEqual([]);

@@ -55,7 +55,12 @@ test("the agents card opens to one line per agent", async ({ page }) => {
   await expect(card).toHaveAttribute("aria-expanded", "false");
   await card.click();
   await expect(card).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByText("Laptop", { exact: true })).toBeVisible();
+  // In the rail's card (the map's Agents panel names the agents too, out of sight until zoomed in).
+  await expect(
+    page
+      .getByRole("complementary", { name: "Navigation" })
+      .getByText("Laptop", { exact: true }),
+  ).toBeVisible();
 });
 
 test("one bar marks the current destination", async ({ page }) => {

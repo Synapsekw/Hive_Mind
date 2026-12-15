@@ -1,22 +1,14 @@
-// The right rail: today's activity until something is selected, then what it is, who wrote
-// it and what it connects to. Every title is rendered as a text node.
+// The side panel: what the selected note is, who wrote it and what it connects to; with nothing
+// selected, a line saying so (today's activity is in the zoomed-in map's panels). Every title is
+// rendered as a text node.
 import Link from "next/link";
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { Fragment, useLayoutEffect, useRef } from "react";
 import type { Preview } from "./MapCanvas";
-import type { Activity, MapModel, ModelNode } from "./types";
+import type { MapModel, ModelNode } from "./types";
 import { KIND_NAMES } from "../topics/types";
 import { foldWide, useFold, useFoldSide } from "../shell/FoldProvider";
 import { Shape } from "./Shape";
-import { daySeries, sparkPath } from "./sparkline";
-import { reducedMotion } from "./useCamera";
+import { focusHome } from "./focusHome";
 import s from "./map.module.css";
 
 const MONTHS = [
@@ -40,171 +32,6 @@ function date(t: number, now: number): string {
   return d.getUTCFullYear() === new Date(now).getUTCFullYear()
     ? base
     : `${base} ${d.getUTCFullYear()}`;
-}
-
-const COUNT_MS = 1100;
-
-/** 0 up to `target` with a cubic ease-out; instant under reduced motion. */
-function useCountUp(target: number): number {
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    if (reducedMotion()) {
-      setV(target);
-      return;
-    }
-    let raf = 0;
-    const t0 = performance.now();
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / COUNT_MS);
-      setV(Math.round(target * (1 - Math.pow(1 - p, 3))));
-      if (p < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [target]);
-  return v;
-}
-
-function Today({
-  model,
-  act,
-  inbox,
-  members,
-  onMembers,
-  onPreview,
-  folded,
-}: {
-  model: MapModel;
-  act: Activity;
-  inbox: number;
-  members: string[];
-  onMembers: (ids: string[]) => void;
-  onPreview: (p: Preview | null) => void;
-  folded: boolean;
-}) {
-  const shown = useCountUp(act.today);
-  // Folding hides this with display: none, and showing it again would replay the sparkline and
-  // bar animations. Once they have been seen and the panel folds, they stay drawn.
-  const seen = useRef(false);
-  const [played, setPlayed] = useState(false);
-  useEffect(() => {
-    if (!folded) seen.current = true;
-    else if (seen.current) setPlayed(true);
-  }, [folded]);
-  const grad = useId();
-  const series = daySeries(act);
-  const total = series.reduce((a, b) => a + b, 0);
-  const { line, area } = sparkPath(series, 260, 54);
-  const max = Math.max(1, ...act.perMember.map((m) => m.count));
-  const me = new Set(model.members.filter((m) => m.isMe).map((m) => m.id));
-  return (
-    <section className={s.today} data-played={played || undefined}>
-      <div>
-        <p className={s.eyebrow}>Today</p>
-        {act.today === 0 ? (
-          <p className={s.quiet}>Nothing written today.</p>
-        ) : (
-          <div className={s.bigRow}>
-            <div className={s.big}>
-              <span aria-hidden="true">{shown}</span>
-              <span className={s.srOnly}>{act.today}</span>
-            </div>
-            <p className={s.bigNote}>
-              notes written
-              <br />
-              or changed
-            </p>
-          </div>
-        )}
-      </div>
-      <div>
-        <svg
-          data-spark=""
-          className={s.spark}
-          viewBox="0 0 260 54"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id={grad} x1="0" y1="0" x2="0" y2="1">
-              <stop
-                offset="0"
-                style={{ stopColor: "var(--brand)", stopOpacity: 0.35 }}
-              />
-              <stop
-                offset="1"
-                style={{ stopColor: "var(--brand)", stopOpacity: 0 }}
-              />
-            </linearGradient>
-          </defs>
-          <path d={area} fill={`url(#${grad})`} className={s.sparkArea} />
-          <path
-            d={line}
-            className={s.sparkLine}
-            fill="none"
-            vectorEffect="non-scaling-stroke"
-          />
-        </svg>
-        <p className={s.srOnly}>
-          Agent writes over the last 14 days: {total} in all, {series[13] ?? 0}{" "}
-          today.
-        </p>
-        <p aria-hidden="true" className={s.axis}>
-          <span>14 days ago</span>
-          <span>agent writes</span>
-          <span>today</span>
-        </p>
-      </div>
-      <div>
-        <p className={s.eyebrow}>By person</p>
-        <div className={s.bars}>
-          {act.perMember.map((m, i) => (
-            <button
-              key={m.id}
-              type="button"
-              className={s.barRow}
-              aria-pressed={members.includes(m.id)}
-              onClick={() =>
-                onMembers(
-                  members.includes(m.id)
-                    ? members.filter((id) => id !== m.id)
-                    : [...members, m.id],
-                )
-              }
-              onPointerEnter={() => onPreview({ member: m.id })}
-              onPointerLeave={() => onPreview(null)}
-              onFocus={() => onPreview({ member: m.id })}
-              onBlur={() => onPreview(null)}
-            >
-              <span>{m.name}</span>
-              <span aria-hidden="true" className={s.track}>
-                <span
-                  className={s.fill}
-                  data-me={me.has(m.id) || undefined}
-                  style={
-                    {
-                      "--w": m.count / max,
-                      "--i": i,
-                    } as CSSProperties
-                  }
-                />
-              </span>
-              <span className={s.count}>{m.count}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-      {inbox > 0 && (
-        <div>
-          <p className={s.eyebrow}>Needs you</p>
-          <Link href="/inbox" className={s.needs}>
-            <span>{inbox} waiting in your inbox</span>
-            <span aria-hidden="true">›</span>
-          </Link>
-        </div>
-      )}
-    </section>
-  );
 }
 
 function Facts({
@@ -319,7 +146,7 @@ function Selected({
   return (
     <section className={s.sel}>
       <button type="button" className={s.back} onClick={onClear}>
-        <span aria-hidden="true">‹</span> Today
+        <span aria-hidden="true">‹</span> Clear
       </button>
       <div className={s.selHead}>
         <Shape model={model} n={n} d={9} />
@@ -368,26 +195,18 @@ function Selected({
 
 export function DetailRail({
   model,
-  act,
   sel,
   agentInfo,
   now,
-  inbox = 0,
-  members,
-  onMembers,
   onPick,
   onHot,
   onPreview,
   onClear,
 }: {
   model: MapModel;
-  act: Activity;
   sel: number | null;
   agentInfo: Map<string, { status: string; selfHosted: boolean }>;
   now: number;
-  inbox?: number;
-  members: string[];
-  onMembers: (ids: string[]) => void;
   onPick: (i: number) => void;
   onHot: (i: number | null) => void;
   onPreview: (p: Preview | null) => void;
@@ -398,17 +217,23 @@ export function DetailRail({
   useFoldSide("panel");
   const folded = fold.panel === "shut";
   const asideRef = useRef<HTMLElement>(null);
-  // Shutting hides the panel: a By person row pointed at or focused there ends its preview, and
-  // focus inside it moves to the Today button rather than being lost. Before paint, while the
-  // focused element is still the active element.
+  // Shutting hides the panel: a preview started there ends, and focus inside it moves to the
+  // Today button (focusHome) rather than being lost. Before paint, while the focused element is
+  // still the active element.
   useLayoutEffect(() => {
     // Under 700 px the panel is always shown and nothing folds, so there is nothing to end.
     if (!folded || !foldWide()) return;
     onPreview(null);
     const active = document.activeElement;
-    if (active && asideRef.current?.contains(active))
-      document.querySelector<HTMLElement>("[data-today]")?.focus();
+    if (active && asideRef.current?.contains(active)) focusHome();
   }, [folded, onPreview]);
+  // Clearing the selection removes the button that was pressed: focus goes home with it.
+  const clear = () => {
+    const active = document.activeElement;
+    const inside = !!active && !!asideRef.current?.contains(active);
+    onClear();
+    if (inside) focusHome();
+  };
   const n = sel !== null ? model.nodes[sel] : undefined;
   const info = n?.kind === "agent" && n.id ? agentInfo.get(n.id) : undefined;
   return (
@@ -417,6 +242,7 @@ export function DetailRail({
       id="hv-details"
       aria-label="Details"
       className={s.details}
+      data-inset="right"
     >
       <button
         type="button"
@@ -451,18 +277,10 @@ export function DetailRail({
               now={now}
               onPick={onPick}
               onHot={onHot}
-              onClear={onClear}
+              onClear={clear}
             />
           ) : (
-            <Today
-              model={model}
-              act={act}
-              inbox={inbox}
-              members={members}
-              onMembers={onMembers}
-              onPreview={onPreview}
-              folded={folded}
-            />
+            <p className={s.pnEmpty}>Select a note to see its details.</p>
           )}
         </div>
       </div>

@@ -4,9 +4,11 @@
 // Path2Ds from this once per scene.
 import { freshLevel } from "./freshness";
 import { agentColumns } from "./graph";
-import { ringsLayout, timelineScale, type RingsLayout } from "./layouts";
+import { timelineScale, type RingsLayout } from "./layouts";
+import { rimLayout, type RimLayout } from "./rim";
 import { COLUMNS, columnLabel, type Scale } from "./timescale";
 import type { Activity, AgentColumn, MapModel, View } from "./types";
+import type { WriteMarks } from "./writes";
 
 export type GuideLabel = {
   text: string;
@@ -17,12 +19,13 @@ export type GuideLabel = {
 
 export type Scene = {
   edges: Float32Array; // x1,y1,x2,y2 per edge in `rest`
-  /** The edges drawn at rest: index-to-hub spokes in Rings, every model edge elsewhere. */
+  /** The edges drawn at rest: none in Rings (the instrument ring draws its own), every model edge elsewhere. */
   rest: [number, number][];
   byTopic: number[][]; // node indices per topic (notes, files, hubs)
   agents: number[];
   root: number;
-  guides: { rings: number[]; axis: [number, number, number] | null }; // ring radii; timeline axis x0,x1,y
+  // Ring radii (always empty: Rings draws its own rim); the timeline axis x0,x1,y.
+  guides: { rings: number[]; axis: [number, number, number] | null };
   guideLabels: GuideLabel[];
   /** Freshness level per model node (freshness.ts): notes and files only, 0 for the rest. */
   fresh: Uint8Array;
@@ -32,6 +35,15 @@ export type Scene = {
   groupLabels: RingsLayout["labels"];
   core: [number, number][]; // swarm points, last-24h writes
   ticks: [number, number][]; // timeline agent-write ticks
+  /** Rings: where everything sits on the rim. Null in the other views. */
+  rim: RimLayout | null;
+  /** Rings: spike length and "written to now" per node, from the write history. */
+  marks: WriteMarks | null;
+  /**
+   * Rings: the busiest group (writes.ts `busiestGroup`, the Today button's target), so the ring's
+   * glow sits where Today zooms in. Absent or null: the group with the most hot notes.
+   */
+  busy?: number | null;
 };
 
 const CX = 500;
@@ -130,19 +142,15 @@ export function buildScene(
   pos: [number, number][],
   act: Activity,
   now: number,
-  rings?: RingsLayout | null, // given in Rings
+  rim?: RimLayout | null, // given in Rings
   /** The scale the Timeline's positions were laid out on; worked out here when not given. */
   scale?: Scale | null,
+  marks?: WriteMarks | null,
+  /** Rings: the busiest group, as the Today button picks it. */
+  busy?: number | null,
 ): Scene {
-  // Rings is quiet at rest: only the spokes from the index to the hubs.
-  const rest =
-    view === "rings"
-      ? model.edges.filter(
-          ([u, v]) =>
-            (u === 0 && model.nodes[v]?.kind === "hub") ||
-            (v === 0 && model.nodes[u]?.kind === "hub"),
-        )
-      : model.edges;
+  // The instrument ring draws its own web of links; nothing rests here.
+  const rest = view === "rings" ? [] : model.edges;
   const edges = new Float32Array(rest.length * 4);
   rest.forEach(([u, v], e) => {
     const a = pos[u] ?? [CX, CY];
@@ -165,7 +173,7 @@ export function buildScene(
 
   const isTime = view === "timeline";
   // Rings without a layout from the caller works it out here.
-  const r = view === "rings" ? (rings ?? ringsLayout(model)) : null;
+  const r = view === "rings" ? (rim ?? rimLayout(model)) : null;
   const sc = isTime ? (scale ?? timelineScale(model, now)) : null;
   return {
     edges,
@@ -174,14 +182,17 @@ export function buildScene(
     agents,
     root: 0,
     guides: {
-      rings: r ? [r.hubR, r.firstR, r.agentR] : [],
+      rings: [],
       axis: isTime ? [X0, 964, 392] : null,
     },
     guideLabels: sc ? guideLabels(view, now, sc) : guideLabels(view, now),
     fresh,
-    dotScale: r ? r.scale : 1,
+    dotScale: r ? 0.6 : 1,
     groupLabels: r ? r.labels : [],
     core: !isTime && act.today > 0 ? swarm(act.today) : [],
     ticks: sc ? ticks(model, pos, agentColumns(model, sc)) : [],
+    rim: r,
+    marks: r ? (marks ?? null) : null,
+    busy: r ? (busy ?? null) : null,
   };
 }

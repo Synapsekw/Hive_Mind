@@ -93,6 +93,15 @@ type Props = {
   fire: { from: number; at: number } | null;
   /** The dots have reached `pos` (a glide landed, or there was none): the hidden list may follow. */
   onLanded?(pos: [number, number][], view: View, model: MapModel): void;
+  /** The zoom once the camera has come to rest (not in Orbit). */
+  onSettledK?(k: number): void;
+  /** The zoom control's Fit was pressed (before the camera fits). */
+  onFit?(): void;
+  /**
+   * The person moved the camera on the stage or with the zoom control: wheel, drag, pinch,
+   * double-click, or the control's + and -. (The map's keys are the map's own.)
+   */
+  onUserCamera?(): void;
 };
 
 type Tween = {
@@ -126,7 +135,7 @@ const MAX_FIRE = 160;
 const ORBIT_SPIN = 0.0012; // rad per frame at 60 fps
 const ORBIT_DRAG = 0.006; // rad per px
 const ORBIT_REST_MS = 3000;
-const PULSE_VIEWS = new Set<View>(["rings"]);
+const PULSE_VIEWS = new Set<View>();
 
 export function MapCanvas(props: Props): JSX.Element {
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -248,20 +257,35 @@ export function MapCanvas(props: Props): JSX.Element {
         }
       : null;
 
-  const camera = useCamera(stage, onCamera, gesture);
+  const onUser = useCallback(() => latest.current.onUserCamera?.(), []);
+  const camera = useCamera(stage, onCamera, gesture, onUser);
   const { cam, size, api, dragged, dragging } = camera;
 
-  /** Starts a glide, a move or a growth when the positions change. */
-  const syncMotion = (p: Props, time: number) => {
+  /**
+   * Starts a glide, a move or a growth when the positions change. Orbit and reduced motion apply
+   * positions at once. So does Rings when it was already Rings: every write reorders a sector,
+   * and the instrument ring is only drawn once the dots have landed, so a tween (or a grow-in)
+   * there would flip it back to plain dots on every refresh or regroup. The first load still
+   * blooms, and a switch into Rings from Timeline or Orbit still glides. Returns true when the
+   * dots jumped to new positions at once (so the dot under the pointer may have changed).
+   */
+  const syncMotion = (p: Props, time: number): boolean => {
     const prev = target.current;
-    if (prev && prev.pos === p.pos) return;
+    if (prev && prev.pos === p.pos) return false;
     target.current = { pos: p.pos, model: p.model, view: p.view };
+    // Every new target reports its landing once, even one whose positions were reported before
+    // (Rings, to Timeline, and back to Rings before that glide landed).
+    reported.current = null;
     const to = p.pos;
-    if (still.current || p.view === "orbit") {
+    if (
+      still.current ||
+      p.view === "orbit" ||
+      (p.view === "rings" && prev?.view === "rings")
+    ) {
       tween.current = null;
       grow.current = null;
       shown.current = to;
-      return;
+      return prev !== null;
     }
     let from: [number, number][];
     let glide = true;
@@ -301,7 +325,7 @@ export function MapCanvas(props: Props): JSX.Element {
     if (!moved) {
       tween.current = null;
       shown.current = to;
-      return;
+      return false;
     }
     const dur = glide ? GLIDE_MS : MOVE_MS;
     const delays = glide
@@ -310,6 +334,7 @@ export function MapCanvas(props: Props): JSX.Element {
     let last = 0;
     for (const d of delays) if (d > last) last = d;
     tween.current = { from, to, delays, t0: time, dur, glide, end: last + dur };
+    return false;
   };
 
   drawRef.current = (time: number) => {
@@ -335,10 +360,12 @@ export function MapCanvas(props: Props): JSX.Element {
     ck.lastT = awake ? time : null;
 
     // Positions: the glide, a move, or where the dots are.
-    syncMotion(p, time);
+    // A jump (Rings refreshed or regrouped) lands at once: hover is tested again below.
+    let landed = syncMotion(p, time);
     let drawn = p.pos;
     let layerAlpha = 1;
-    let landed = false;
+    // True while the dots glide or new ones grow in; the instrument ring waits for them.
+    let gliding = false;
     const tw = tween.current;
     if (tw) {
       const r = tweenPositions(tw.from, tw.to, tw.delays, time - tw.t0, tw.dur);
@@ -348,6 +375,7 @@ export function MapCanvas(props: Props): JSX.Element {
       } else {
         drawn = r.pos;
         motion = true;
+        gliding = true;
         // The guides and links fade in as the dots arrive.
         if (tw.glide) layerAlpha = ease(Math.min(1, (time - tw.t0) / tw.end));
       }
@@ -362,6 +390,7 @@ export function MapCanvas(props: Props): JSX.Element {
       else {
         growing = { nodes: g.nodes, k: ease(Math.max(0, u)) };
         motion = true;
+        gliding = true;
       }
     }
 
@@ -391,9 +420,9 @@ export function MapCanvas(props: Props): JSX.Element {
     } else el.removeAttribute("data-ry");
     orbitProj.current = proj;
 
-    // Pulses: firing ones, and in a calm Rings view a faint ambient one along an edge drawn at
-    // rest (the spokes), one at a time and only while the map is awake.
-    // A hot dot stops the ambient pulses at once (its own firing pulses stay).
+    // Pulses: firing ones, and (in a view in PULSE_VIEWS, none now: the instrument ring draws no
+    // pulses) a faint ambient one along an edge drawn at rest, one at a time and only while the
+    // map is awake. A hot dot stops the ambient pulses at once (its own firing pulses stay).
     pulses.current = pulses.current.filter(
       (q) => time < q.t0 + q.dur && !(q.ambient && p.hot !== null),
     );
@@ -422,7 +451,13 @@ export function MapCanvas(props: Props): JSX.Element {
     const moving = time - lastMove.current < MOVING_MS;
     // Zoom-driven labels were placed for the last settled camera; hide them while it moves.
     let labels = p.labels;
-    if (!moving && zoomSet.current.size > 0 && p.view !== "orbit") {
+    // Rings chooses its own titles (merged ones would be forced bold).
+    if (
+      !moving &&
+      zoomSet.current.size > 0 &&
+      p.view !== "orbit" &&
+      p.view !== "rings"
+    ) {
       const m = merged.current;
       if (m.rule !== p.labels || m.zoom !== zoomSet.current) {
         m.rule = p.labels;
@@ -456,10 +491,12 @@ export function MapCanvas(props: Props): JSX.Element {
         layerAlpha,
         orbit: proj,
         labelsOn: p.labelsOn,
+        landed: !gliding,
       },
       pal.current,
     );
-    el.setAttribute("data-k", cam.current.k.toFixed(2));
+    // The zoom to show: during an inset glide, where it is going (useCamera `k`).
+    el.setAttribute("data-k", api.current.k().toFixed(2));
     // Real motion runs every frame; the decorative breathing, turning and ambient pulses at
     // AMBIENT_FPS while awake. An ambient pulse already in flight when the map goes idle runs
     // out (no new one starts); then the loop stops on this, the settled frame.
@@ -483,7 +520,8 @@ export function MapCanvas(props: Props): JSX.Element {
       el.removeAttribute("data-animating");
       el.removeAttribute("data-ambient");
     }
-    // The dots have landed: the pointer may now be over one, and the hidden list may follow.
+    // The dots have landed (a glide ended, or they jumped): the pointer may now be over another
+    // one, and the hidden list may follow.
     if (landed && pointer.current && !dragging.current) {
       const at = pointer.current;
       setHover(hitAt(at.x, at.y), at);
@@ -524,7 +562,8 @@ export function MapCanvas(props: Props): JSX.Element {
   // Firing: one pulse out along each link of a dot that became hot or selected.
   const { fire } = props;
   useEffect(() => {
-    if (!fire || still.current) return;
+    // Rings draws no pulses: nothing to fire there.
+    if (!fire || still.current || latest.current.view === "rings") return;
     const { model } = latest.current;
     const n = model.nodes[fire.from];
     if (!n) return;
@@ -622,7 +661,8 @@ export function MapCanvas(props: Props): JSX.Element {
         }
         api.current.fitView();
       },
-      frameOn: (pts) => api.current.frameOn(pts),
+      frameOn: (pts, kMin, kMax) => api.current.frameOn(pts, kMin, kMax),
+      setInset: (inset) => api.current.setInset(inset),
       panBy: (dx, dy) => api.current.panBy(dx, dy),
       k: () => api.current.k(),
       screenOf: (i) => {
@@ -651,7 +691,14 @@ export function MapCanvas(props: Props): JSX.Element {
   useEffect(() => {
     const { sw, sh, w, h } = size.current;
     const k = cam.current.k;
-    if (!labelsOn || k < 1.8 || sw <= 0 || view === "orbit") {
+    // Rings places its own titles and ignores these; Orbit has none.
+    if (
+      !labelsOn ||
+      k < 1.8 ||
+      sw <= 0 ||
+      view === "orbit" ||
+      view === "rings"
+    ) {
       if (zoomSet.current.size) {
         zoomSet.current = new Set();
         request();
@@ -724,10 +771,21 @@ export function MapCanvas(props: Props): JSX.Element {
     request,
   ]);
 
+  // The settled zoom, for the map's zoomed-in level (zoomState.ts). Orbit has its own zoom.
+  // Only when the camera settles: a view switch alone must not report the old view's zoom (every
+  // switch fits the view, so a settle follows). The mount, before any settle, reports nothing;
+  // the first measure of the stage settles and reports once.
+  const settledKRef = useRef(props.onSettledK);
+  settledKRef.current = props.onSettledK;
+  useEffect(() => {
+    if (camera.settled === 0 || latest.current.view === "orbit") return;
+    settledKRef.current?.(api.current.k());
+  }, [camera.settled, api]);
+
   // Hit testing runs against where the dots land, not where a glide has them mid-way.
   const grid = useMemo(() => buildHitGrid(pos), [pos]);
   // The zoom a screen reader hears: only once the camera settles, not on every frame.
-  const settledK = useMemo(() => cam.current.k, [camera.settled, cam]);
+  const settledK = useMemo(() => api.current.k(), [camera.settled, api]);
 
   const hitAt = (clientX: number, clientY: number): number | null => {
     const el = canvas.current;
@@ -830,10 +888,17 @@ export function MapCanvas(props: Props): JSX.Element {
         }}
       />
       <ZoomControl
-        k={orbiting ? orbitZoom : cam.current.k}
+        k={orbiting ? orbitZoom : api.current.k()}
         settledK={orbiting ? orbitZoom : settledK}
-        onZoom={(f) => (orbiting ? orbitZoomBy(f) : api.current.zoomBy(f))}
-        onFit={() => props.cameraRef.current?.fitView()}
+        onZoom={(f) => {
+          if (orbiting) return orbitZoomBy(f);
+          props.onUserCamera?.();
+          api.current.zoomBy(f);
+        }}
+        onFit={() => {
+          props.onFit?.();
+          props.cameraRef.current?.fitView();
+        }}
         names={props.labelsOn}
         onNames={props.onNames}
         legend={props.legend}

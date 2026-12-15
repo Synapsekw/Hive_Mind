@@ -10,18 +10,14 @@ import {
   useDeferredValue,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { activity, agentStatus, buildModel } from "./graph";
-import {
-  layout,
-  orbit,
-  ringsLayout,
-  timelineScale,
-  type RingsLayout,
-} from "./layouts";
+import { layout, orbit, timelineScale } from "./layouts";
+import { rimLayout, type RimLayout } from "./rim";
 import type { Scale } from "./timescale";
 import {
   GROUP_HEADING,
@@ -33,7 +29,16 @@ import {
 } from "./arrange";
 import { lit, nodeIndex, nodeKey, shown, topicIndexOf } from "./select";
 import { buildScene } from "./scene";
-import type { MapModel, MapPayload, NodeKind, View } from "./types";
+import {
+  EMPTY_WRITES,
+  type MapModel,
+  type MapPayload,
+  type MapWrites,
+  type NodeKind,
+  type View,
+} from "./types";
+import { busiestGroup, feedRows, freshGrid, writeMarks } from "./writes";
+import { ZOOM_IN_K, zoomedIn } from "./zoomState";
 import { KIND_NAMES, type Kind } from "../topics/types";
 import { TopBar } from "./Controls";
 import { TodayButton } from "./TodayButton";
@@ -42,7 +47,10 @@ import { DotList } from "./DotList";
 import { FilterBar } from "./FilterBar";
 import { Legend } from "./Legend";
 import { MapCanvas, type CameraApi, type Preview } from "./MapCanvas";
+import { Panels, type AgentLine } from "./Panels";
 import { Peek } from "./Peek";
+import { Strip } from "./Strip";
+import { useInsets } from "./useInsets";
 import {
   foldKeyIgnored,
   foldWide,
@@ -51,6 +59,7 @@ import {
   useFoldSidePresent,
 } from "../shell/FoldProvider";
 import { Shell, type AgentRow } from "../shell/Shell";
+import { agentShort } from "../shell/agentShort";
 import s from "./map.module.css";
 
 const DAY_MS = 86_400_000;
@@ -62,12 +71,37 @@ type Entry = {
   timelineAt: number;
   /** The scale `timeline` was laid out on; the scene takes its labels and agent row from it. */
   scale: Scale | null;
-  rings: RingsLayout | null;
+  /** The instrument ring's layout: Rings' positions, and Orbit's flat stand-in. */
+  rim: RimLayout | null;
   orbit: [number, number, number][] | null;
   orbitFlat: [number, number][] | null;
 };
 
 const PAN = 60;
+/** How close the Today button comes in on the busiest group (the zoom line is 1.8). */
+const ZOOM_TO_K = 2.4;
+/** In Rings zoomed out, the closest a pick frames: short of the zoom line. */
+const PICK_OUT_K = 1.6;
+/** The grouping's name in the counter strip ("Rings · by folder"). */
+const GROUP_NAME: Record<Arrange, string> = {
+  folder: "Folder",
+  category: "Category",
+  topic: "Topic",
+  links: "Links",
+  time: "Time",
+};
+/** The keys that move the camera (zoom, pan, fit, Escape). */
+const CAMERA_KEYS = new Set([
+  "+",
+  "=",
+  "-",
+  "0",
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Escape",
+]);
 /** How long the pointer rests on a dot before it becomes hot. */
 const HOT_DELAY_MS = 80;
 
@@ -75,11 +109,14 @@ export function HiveMap({
   payload,
   now,
   inbox,
+  writes = EMPTY_WRITES,
 }: {
   payload: MapPayload;
   now: number;
   /** How much waits in the inbox, for the rail. */
   inbox?: number;
+  /** The write history (`map_writes`): spikes, the hot notes, the feed and the freshness grid. */
+  writes?: MapWrites;
 }) {
   const [view, setView] = useState<View>("rings");
   const [arrange, setArrange] = useState<Arrange>("folder");
@@ -106,7 +143,8 @@ export function HiveMap({
   const cameraRef = useRef<CameraApi | null>(null);
   const hotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hotRef = useRef<number | null>(null);
-  const { fold, togglePanel, openPanel } = useFold();
+  const { fold, togglePanel, openPanel, holdRail } = useFold();
+  const rootRef = useRef<HTMLDivElement>(null);
   const sidePresent = useFoldSidePresent();
 
   // A refresh that delivers the same payload keeps the model, so no layout runs again.
@@ -133,7 +171,7 @@ export function HiveMap({
         timeline: null,
         timelineAt: 0,
         scale: null,
-        rings: null,
+        rim: null,
         orbit: null,
         orbitFlat: null,
       };
@@ -179,6 +217,23 @@ export function HiveMap({
   }
   const model = entry.model;
   const act = useMemo(() => activity(model, now), [model, now]);
+  const marks = useMemo(
+    () => writeMarks(model, writes, now),
+    [model, writes, now],
+  );
+  const feedRaw = useMemo(
+    () => feedRows(model, writes, now, 6),
+    [model, writes, now],
+  );
+  const grid = useMemo(
+    () => freshGrid(model, writes, now, 28, marks),
+    [model, writes, now, marks],
+  );
+  // The busy group: the accent-coloured one on the ring, where the Today button zooms in.
+  const busy = useMemo(
+    () => busiestGroup(model, writes, marks),
+    [model, writes, marks],
+  );
 
   const sel = useMemo(() => nodeIndex(model, selKey), [model, selKey]);
   // Groups and people the model does not have are left out here at once, then dropped from state
@@ -217,9 +272,7 @@ export function HiveMap({
   // timeline depends on `now`, so only it is redone when `now` moves.
   const cache = entry;
   const isOrbit = view === "orbit";
-  if (view === "rings" || isOrbit) {
-    if (!cache.rings) cache.rings = ringsLayout(model);
-  }
+  if (view === "rings" || isOrbit) cache.rim ??= rimLayout(model);
   let flatPos: [number, number][];
   if (view === "timeline") {
     if (!cache.timeline || cache.timelineAt !== now) {
@@ -231,7 +284,7 @@ export function HiveMap({
     }
     flatPos = cache.timeline;
   } else {
-    flatPos = cache.rings!.pos;
+    flatPos = cache.rim!.pos;
   }
   if (isOrbit && !cache.orbit) cache.orbit = orbit(model);
   // Orbit keeps its own copy of those positions: the canvas and the hidden list tell a view
@@ -242,14 +295,22 @@ export function HiveMap({
   // The hidden list's positions follow the canvas only once a glide has landed, so a view switch
   // never waits on 5,000 buttons' data-x/data-y before its first frame.
   const [listAt, setListAt] = useState({ pos, view, model });
+  // Set by the Today button outside Rings: once the switch into Rings has landed, zoom in.
+  const wantZoom = useRef(false);
+  const zoomRef = useRef<() => void>(() => {});
   const onLanded = useCallback(
-    (p: [number, number][], v: View, m: typeof model) =>
+    (p: [number, number][], v: View, m: typeof model) => {
+      if (wantZoom.current && v === "rings") {
+        wantZoom.current = false;
+        zoomRef.current();
+      }
       // A transition: React may yield to the canvas's frames while it re-renders the list.
       startTransition(() =>
         setListAt((cur) =>
           cur.pos === p && cur.view === v ? cur : { pos: p, view: v, model: m },
         ),
-      ),
+      );
+    },
     [],
   );
   // The list's own positions and view, so a view switch within one model changes nothing there
@@ -267,10 +328,12 @@ export function HiveMap({
         pos,
         act,
         now,
-        view === "rings" ? cache.rings : null,
+        view === "rings" ? cache.rim : null,
         view === "timeline" ? cache.scale : null,
+        marks,
+        busy,
       ),
-    [model, view, pos, act, now, cache],
+    [model, view, pos, act, now, cache, marks, busy],
   );
 
   const agentInfo = useMemo(() => {
@@ -286,6 +349,18 @@ export function HiveMap({
       });
     return m;
   }, [payload, now]);
+  // The feed names the viewer's own agents as the Agents panel and the rail do (their own name);
+  // anyone else's keep what feedRows gives ("<member>, <provider>", "<member>'s agent").
+  const feed = useMemo(() => {
+    const agentOf = new Map<string, string | null>(
+      writes.recent.map((r) => [`${r.note_id}:${r.at}`, r.agent_id]),
+    );
+    return feedRaw.map((r) => {
+      const id = agentOf.get(r.key);
+      const name = id ? agentInfo.get(id)?.name : null;
+      return name ? { ...r, who: name } : r;
+    });
+  }, [feedRaw, writes, agentInfo]);
   const agents: AgentRow[] = useMemo(
     () =>
       model.nodes
@@ -304,6 +379,56 @@ export function HiveMap({
         }),
     [model, agentInfo, lastUsed],
   );
+  // The Agents panel and the counter strip: the same agents as the rail.
+  const agentLines: AgentLine[] = useMemo(
+    () =>
+      agents.map((a) => {
+        const short = agentShort(a.lastUsedAt ?? null, now);
+        return {
+          id: a.id,
+          name: a.name,
+          status: a.connected
+            ? "live"
+            : short === "never"
+              ? "never used"
+              : `${short} ago`,
+          live: a.connected,
+        };
+      }),
+    [agents, now],
+  );
+  // When anything was last written: the newest write in the history, else the newest change.
+  const lastWrite = useMemo(() => {
+    const first = writes.recent[0];
+    const at = first ? Date.parse(first.at) : NaN;
+    if (Number.isFinite(at)) return at;
+    return model.nodes.reduce(
+      (m, n) => (n.locked ? m : Math.max(m, n.updatedAt)),
+      0,
+    );
+  }, [writes, model]);
+
+  // The zoomed-in level: from 180% in Rings, as the camera settles there. Zoomed in, the rail is
+  // held shut and the panels come up; zooming out, or leaving the page, gives the rail back.
+  const [zoomed, setZoomed] = useState(false);
+  const zoomedRef = useRef(zoomed);
+  zoomedRef.current = zoomed;
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  const onSettledK = useCallback(
+    (k: number) => setZoomed(zoomedIn(viewNow.current, k)),
+    [],
+  );
+  if (zoomed && view !== "rings") setZoomed(false);
+  // A layout effect, before useInsets': the fold has started (`data-folding`) when the insets
+  // look, so they wait for its end and measure once.
+  useLayoutEffect(() => {
+    holdRail(zoomed);
+    return () => holdRail(false);
+  }, [zoomed, holdRail]);
+  // What covers the canvas, for the camera (only where the canvas runs under the glass).
+  useInsets(rootRef, cameraRef, `${zoomed}.${fold.panel}.${fold.rail}`);
+
   const query = dq.trim();
   // In Rings by Links or Time a group's name is a note's title or a month, not a word the user
   // filed by, so the search does not light whole groups by it.
@@ -363,14 +488,26 @@ export function HiveMap({
       setSelKey(key);
       // A folded panel opens to show what was selected; a narrow window stacks and never folds.
       if (foldWide()) openPanel();
-      setFire({ from: i, at: performance.now() });
+      // Rings draws no pulses, so nothing fires there.
+      if (viewNow.current !== "rings")
+        setFire({ from: i, at: performance.now() });
       const p = posRef.current;
       const n = model.nodes[i];
-      if (n && p[i])
-        cameraRef.current?.frameOn([
-          p[i]!,
-          ...n.nb.map((j) => p[j]).filter((v) => v !== undefined),
-        ]);
+      // Framing the pick never crosses the zoom line: zoomed in it stays in (panning only), and
+      // in Rings zoomed out it stays out (the panels come up only when the person zooms in).
+      const cam = cameraRef.current;
+      if (n && p[i] && cam) {
+        if (zoomedRef.current) {
+          // Zoomed in, the zoom stays where it is: the map only pans to the note.
+          const k = Math.max(cam.k(), ZOOM_IN_K);
+          cam.frameOn([p[i]!], k, k);
+        } else
+          cam.frameOn(
+            [p[i]!, ...n.nb.map((j) => p[j]).filter((v) => v !== undefined)],
+            1,
+            viewNow.current !== "rings" ? 3 : PICK_OUT_K,
+          );
+      }
     },
     [model, openPanel],
   );
@@ -393,7 +530,8 @@ export function HiveMap({
       setAnchor(
         i === null ? null : (at ?? cameraRef.current?.screenOf(i) ?? null),
       );
-      if (i !== null) setFire({ from: i, at: performance.now() });
+      if (i !== null && viewNow.current !== "rings")
+        setFire({ from: i, at: performance.now() });
     },
     [],
   );
@@ -453,13 +591,48 @@ export function HiveMap({
   );
 
   const switchView = (v: View) => {
+    if (v !== "rings") wantZoom.current = false;
     setView(v);
     setHot(null);
     cameraRef.current?.fitView();
   };
 
+  // The Today button: zoomed out, it zooms in on the busiest group (switching to Rings first);
+  // zoomed in, it fits the map again.
+  // The group's slots and its name outside the spikes: the frame's centre lies outward of the
+  // rim, so the busy group faces the free area with its spikes and name in view, and the rest of
+  // the ring runs off behind it.
+  const zoomToBusiest = () => {
+    const rim = cache.rim;
+    const g = busy;
+    const points: [number, number][] =
+      rim && g !== null ? (rim.order[g] ?? []).map((i) => rim.pos[i]!) : [];
+    const name = g !== null ? rim?.labels[g] : undefined;
+    if (name) points.push([name.x, name.y]);
+    cameraRef.current?.frameOn(
+      points.length > 0 ? points : [[500, 380]],
+      ZOOM_IN_K,
+      ZOOM_TO_K,
+    );
+  };
+  zoomRef.current = zoomToBusiest;
+  const jumpToday = () => {
+    if (zoomed) return cameraRef.current?.fitView();
+    if (view !== "rings") {
+      wantZoom.current = true;
+      return switchView("rings");
+    }
+    zoomToBusiest();
+  };
+
+  // Any other way of moving the map, or of changing what Rings shows, cancels a pending zoom.
+  const cancelZoom = useCallback(() => {
+    wantZoom.current = false;
+  }, []);
+
   const changeArrange = (a: Arrange) => {
     if (a === arrange) return;
+    cancelZoom();
     setArrange(a);
     // The group filter and the preview name groups of the old arrangement.
     setTopicNames([]);
@@ -469,6 +642,7 @@ export function HiveMap({
   };
 
   const changeKind = (k: string) => {
+    cancelZoom();
     setPickedKind(k as Kind | "all");
     // As with a new arrangement: the group filter names groups of the old one.
     setTopicNames([]);
@@ -500,6 +674,8 @@ export function HiveMap({
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (quietTarget(e.target)) return;
       const cam = cameraRef.current;
+      // A key that moves the camera itself cancels a pending zoom.
+      if (CAMERA_KEYS.has(e.key)) cancelZoom();
       switch (e.key) {
         case "+":
         case "=":
@@ -537,12 +713,35 @@ export function HiveMap({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [togglePanel, sidePresent]);
+  }, [togglePanel, sidePresent, cancelZoom]);
 
   return (
-    <div className={s.root}>
+    <div
+      ref={rootRef}
+      className={s.root}
+      data-zoomed={zoomed ? "" : undefined}
+      data-busy={busy ?? ""}
+    >
       <Shell current="map" agents={agents} inbox={inbox} now={now} />
       <main aria-label="Hive map" className={s.panel}>
+        <Strip
+          view={
+            view === "rings"
+              ? "Rings"
+              : view === "timeline"
+                ? "Timeline"
+                : "Orbit"
+          }
+          grouping={view === "rings" ? GROUP_NAME[arrange] : null}
+          items={counts.total}
+          today={act.today}
+          links={parsed.links.length}
+          live={agentLines.filter((a) => a.live).length}
+          agents={agentLines.length}
+          lastWrite={lastWrite}
+          now={now}
+          needs={inbox ?? 0}
+        />
         <TopBar
           view={view}
           onView={switchView}
@@ -588,9 +787,9 @@ export function HiveMap({
             <TodayButton
               today={act.today}
               needs={inbox ?? 0}
-              open={fold.panel === "open"}
-              controls="hv-details"
-              onToggle={togglePanel}
+              open={zoomed}
+              controls="hv-panels"
+              onToggle={jumpToday}
             />
           }
         />
@@ -621,6 +820,9 @@ export function HiveMap({
             cameraRef={cameraRef}
             fire={fire}
             onLanded={onLanded}
+            onSettledK={onSettledK}
+            onFit={cancelZoom}
+            onUserCamera={cancelZoom}
           />
           <DotList
             model={model}
@@ -643,16 +845,26 @@ export function HiveMap({
             anchor={anchor}
           />
         )}
+        <Panels
+          model={model}
+          act={act}
+          feed={feed}
+          grid={grid}
+          agents={agentLines}
+          now={now}
+          inbox={inbox ?? 0}
+          members={members}
+          onMembers={filter(setMemberIds)}
+          onPreview={setPreview}
+          onPick={pick}
+          shown={zoomed}
+        />
       </main>
       <DetailRail
         model={model}
-        act={act}
         sel={sel}
         agentInfo={agentInfo}
         now={now}
-        inbox={inbox}
-        members={members}
-        onMembers={filter(setMemberIds)}
         onPick={pick}
         onHot={setHot}
         onPreview={setPreview}

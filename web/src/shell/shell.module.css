@@ -1,5 +1,8 @@
 /* The left rail: a glass panel over the page. */
 .rail {
+  /* Above the map, whose canvas runs under the rail on a wide screen. */
+  position: relative;
+  z-index: 1;
   flex: 1 1 208px;
   max-width: 100%;
   min-width: 0;
