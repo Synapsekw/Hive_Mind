@@ -11,6 +11,9 @@
   /* The height of the banner of a hive that is being deleted; ClosingBanner.tsx measures it.
      The pages that are one window tall take it off their height. */
   --closing-banner: 0px;
+  /* A popover's fill: the surface laid over itself, so about 99% opaque. One layer (90%) let the
+     text behind a menu show through its own. */
+  --pop: linear-gradient(var(--surface), var(--surface)), var(--surface);
 }
 
 * {

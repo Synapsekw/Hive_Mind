@@ -121,7 +121,7 @@
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 13px;
-  background: var(--surface);
+  background: var(--pop);
   -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
   backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
@@ -602,7 +602,7 @@
   padding: 6px;
   border: 1px solid var(--line-hi);
   border-radius: 13px;
-  background: var(--surface);
+  background: var(--pop);
   -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
   backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);

@@ -582,7 +582,7 @@
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: var(--surface);
+  background: var(--pop);
   -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
   backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: 0 12px 32px var(--line);
@@ -735,7 +735,7 @@
 
 @media (min-width: 700px) {
   /* Raised above the card next to it, so the account menu, which hangs over the card, is
-     seen and can be pressed. The strip has no fill of its own, so nothing else changes. */
+     seen and can be pressed. The folded strip is the same glass panel, only narrower. */
   :global(html[data-rail="shut"]) .rail {
     position: relative;
     z-index: 2;
