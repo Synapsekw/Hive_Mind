@@ -1,6 +1,6 @@
 ---
 type: spec
-status: draft
+status: approved
 last-updated: 2026-12-15
 tags: [project/hive-mind, spec, ui, map, themes]
 related:
