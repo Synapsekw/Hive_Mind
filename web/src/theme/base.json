@@ -1,7 +1,7 @@
 {
   "note": "The fixed look, the same in every theme: the page gradient's stops (top is the lightest point, to the darkest), text, glass and the grey freshness ramp (old, middle, fresh). A value that fails contrast.test.ts is changed here by hand.",
   "page": {
-    "top": "#1a1b1e",
+    "top": "#2a2c31",
     "side": "#222327",
     "from": "#1d1e22",
     "mid": "#111214",
@@ -9,7 +9,7 @@
   },
   "text": "#eceef1",
   "fg2": "#c9cbd2",
-  "muted": "#b8bbc4",
+  "muted": "#b6b9c2",
   "quiet": "#868991",
   "glass": 0.055,
   "surface": { "colour": "#18191c", "alpha": 0.9 },

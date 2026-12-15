@@ -66,7 +66,7 @@ export function topicColours(t: Theme): RGB[] {
   const midH = h1.h + (((h2.h - h1.h + 540) % 360) - 180) / 2;
   return [0, 4, 1, 5, 2, 6, 3, 7].map((k, i) => {
     if (h1.c < 0.03) {
-      const l = Number((0.55 + k * 0.055).toFixed(3));
+      const l = Number((0.68 + k * 0.04).toFixed(3));
       return quantize(fromOklch(l, 0.012, Number(midH.toFixed(0))));
     }
     const h = Number(((midH - 80 + (k * 160) / 7 + 720) % 360).toFixed(0));

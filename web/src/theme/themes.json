@@ -23,7 +23,7 @@
     {
       "id": "ember",
       "label": "Ember",
-      "accent": "#ff7142",
+      "accent": "#ff7848",
       "onAccent": "#0e0e10",
       "glow": "#ff5a2a",
       "hub": "#ff9a5c",
@@ -50,7 +50,7 @@
     {
       "id": "ultraviolet",
       "label": "Ultraviolet",
-      "accent": "#cc85ff",
+      "accent": "#c980ff",
       "onAccent": "#0e0e10",
       "glow": "#d05cff",
       "hub": "#ff9ae0",
