@@ -12,10 +12,10 @@ related: ["[[2026-12-15-decision-18-a-single-map-and-reading-wheel]]"]
 
 ## What changed
 
-- Integrated Timeline (`7d6650b`), agent activity (`9b31636`) and the approved design (`65e6c3e`). Removed Orbit, the counter header and motion picker.
+- Integrated Timeline (`2758839`), agent activity (`3dc7225`) and the approved design (`1a7c10d`). Removed Orbit, the counter header and motion picker.
 - Added floating navigation, a reversible zoom, a wheel that steps by note or folder, and an on-demand Markdown reader.
 - Deferred Vault import and Markdown code, reused Gallery and Vault lists and kept camera frames off the React render path in the overview.
-- Reused native keyboard buttons (`49b3f90`). All seven dense-map checks passed. At 5,000 items, full-map zoom measured 16.7 ms p95 both ways and the longest regroup frame fell from about 600 ms to 150 ms.
+- Reused native keyboard buttons (`d31e942`). All seven dense-map checks passed. At 5,000 items, full-map zoom measured 16.7 ms p95 both ways and the longest regroup frame fell from about 600 ms to 150 ms.
 
 ## Why
 
