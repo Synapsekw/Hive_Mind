@@ -35,6 +35,12 @@ export type CameraApi = {
   /** What covers the stage's edges; the map fits into what is left free. */
   setInset(inset: Inset): void;
   panBy(dx: number, dy: number): void;
+  /**
+   * The zoom to show (the zoom control, `data-k`, a pick's zoom): the camera's, except during the
+   * glide that follows a new inset, when it is where that glide is going. The glide starts from
+   * a stand-in camera that only looks the same on screen (`sameOnScreen`), whose k is not a zoom
+   * anyone chose.
+   */
   k(): number;
   /** Where node `i` is drawn now, in client px (the peek's anchor for a focused dot). */
   screenOf(i: number): { x: number; y: number } | null;
@@ -78,6 +84,8 @@ export function useCamera(
   stage: RefObject<HTMLElement | null>,
   onChange: () => void,
   gesture?: RefObject<Gesture | null>,
+  /** The person moved the camera on the stage: wheel, drag, pinch or double-click. */
+  onUser?: () => void,
 ) {
   const cam = useRef<Cam>({ k: 1, tx: 0, ty: 0 });
   const size = useRef<Size>({ sw: 0, sh: 0, w: 0, h: 0 });
@@ -91,6 +99,10 @@ export function useCamera(
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const change = useRef(onChange);
   change.current = onChange;
+  const user = useRef(onUser);
+  user.current = onUser;
+  /** True while the running glide is the one `setInset` started; cleared by any other change. */
+  const insetGlide = useRef(false);
 
   const settle = useCallback((ms: number) => {
     if (settleTimer.current) clearTimeout(settleTimer.current);
@@ -106,6 +118,7 @@ export function useCamera(
   const stop = useCallback(() => {
     if (glide.current !== null) cancelAnimationFrame(glide.current);
     glide.current = null;
+    insetGlide.current = false;
   }, []);
 
   const jump = useCallback(
@@ -120,15 +133,17 @@ export function useCamera(
   // The running glide's ends and start time, so a resize mid-glide can carry them to the new size.
   const path = useRef<{ from: Cam; to: Cam; t0: number } | null>(null);
   const glideTo = useCallback(
-    (to: Cam) => {
+    (to: Cam, inset = false) => {
       stop();
       if (reducedMotion()) return jump(to);
       const g = { from: cam.current, to, t0: performance.now() };
       path.current = g;
+      insetGlide.current = inset;
       const step = (now: number) => {
         const p = Math.min(1, (now - g.t0) / GLIDE_MS);
         const e = ease(p);
         const { from, to } = g;
+        if (p >= 1) insetGlide.current = false;
         set(
           p >= 1
             ? to
@@ -157,14 +172,21 @@ export function useCamera(
     return true;
   }, []);
 
+  /** The camera as it is to be shown: an inset glide's target while one runs. */
+  const shownCam = (): Cam =>
+    insetGlide.current && glide.current !== null && path.current
+      ? path.current.to
+      : cam.current;
+
   const api = useRef<CamOnly>(null as unknown as CamOnly);
   api.current = {
     zoomBy(f) {
       const { sw, sh } = size.current;
       const i = inset.current;
+      // From the zoom shown, so + and - during an inset glide step from the real zoom.
       jump(
         zoomAt(
-          cam.current,
+          shownCam(),
           f,
           i.left + (sw - i.left - i.right) / 2,
           i.top + (sh - i.top - i.bottom) / 2,
@@ -203,7 +225,7 @@ export function useCamera(
         Math.abs(to.tx - from.tx) > 0.5 ||
         Math.abs(to.ty - from.ty) > 0.5
       )
-        glideTo(to);
+        glideTo(to, true);
       else {
         stop();
         set(from);
@@ -214,7 +236,7 @@ export function useCamera(
       const c = cam.current;
       jump({ k: c.k, tx: c.tx + dx, ty: c.ty + dy });
     },
-    k: () => cam.current.k,
+    k: () => shownCam().k,
   };
 
   // Size: the box fitted to the stage. The first measure fits; a later resize (a rail folding)
@@ -263,6 +285,7 @@ export function useCamera(
       if (onOverlay(e)) return;
       e.preventDefault();
       if (gesture?.current) return gesture.current.wheel(e.deltaY);
+      user.current?.();
       const [x, y] = local(e);
       jump(zoomAt(cam.current, wheelFactor(e.deltaY, e.ctrlKey), x, y));
     };
@@ -285,6 +308,7 @@ export function useCamera(
         touches.set(e.pointerId, [x, y]);
         if (touches.size === 1) pinched = false;
         if (touches.size >= 2) {
+          user.current?.();
           pinched = true;
           dragged.current = true; // a pinch is never a click
           dragging.current = false;
@@ -330,6 +354,7 @@ export function useCamera(
       if (!dragging.current) {
         dragging.current = true;
         dragged.current = true;
+        if (!gesture?.current) user.current?.();
         stop();
         try {
           el.setPointerCapture(e.pointerId);
@@ -363,6 +388,7 @@ export function useCamera(
     };
     const dbl = (e: MouseEvent) => {
       if (onOverlay(e) || gesture?.current) return;
+      user.current?.();
       const [x, y] = local(e);
       const to = zoomAt(cam.current, 2, x, y);
       to.k = clampK(to.k);

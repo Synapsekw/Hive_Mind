@@ -165,9 +165,9 @@ export function frame(
   }
   const aw = Math.max(1, sw - inset.left - inset.right);
   const ah = Math.max(1, sh - inset.top - inset.bottom);
-  const k = Math.max(
-    kMin,
-    Math.min(kMax, aw / (x1 - x0 + 120), ah / (y1 - y0 + 120)),
+  // Within the camera's range too, whatever floor the caller asks for.
+  const k = clampK(
+    Math.max(kMin, Math.min(kMax, aw / (x1 - x0 + 120), ah / (y1 - y0 + 120))),
   );
   const [cx, cy] = centre(sw, sh, inset);
   return { k, tx: cx - ((x0 + x1) / 2) * k, ty: cy - ((y0 + y1) / 2) * k };

@@ -90,6 +90,18 @@ const GROUP_NAME: Record<Arrange, string> = {
   links: "Links",
   time: "Time",
 };
+/** The keys that move the camera (zoom, pan, fit, Escape). */
+const CAMERA_KEYS = new Set([
+  "+",
+  "=",
+  "-",
+  "0",
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Escape",
+]);
 /** How long the pointer rests on a dot before it becomes hot. */
 const HOT_DELAY_MS = 80;
 
@@ -214,8 +226,13 @@ export function HiveMap({
     [model, writes, now],
   );
   const grid = useMemo(
-    () => freshGrid(model, writes, now),
-    [model, writes, now],
+    () => freshGrid(model, writes, now, 28, marks),
+    [model, writes, now, marks],
+  );
+  // The busy group: the accent-coloured one on the ring, where the Today button zooms in.
+  const busy = useMemo(
+    () => busiestGroup(model, writes, marks),
+    [model, writes, marks],
   );
 
   const sel = useMemo(() => nodeIndex(model, selKey), [model, selKey]);
@@ -314,8 +331,9 @@ export function HiveMap({
         view === "rings" ? cache.rim : null,
         view === "timeline" ? cache.scale : null,
         marks,
+        busy,
       ),
-    [model, view, pos, act, now, cache, marks],
+    [model, view, pos, act, now, cache, marks, busy],
   );
 
   const agentInfo = useMemo(() => {
@@ -470,7 +488,9 @@ export function HiveMap({
       setSelKey(key);
       // A folded panel opens to show what was selected; a narrow window stacks and never folds.
       if (foldWide()) openPanel();
-      setFire({ from: i, at: performance.now() });
+      // Rings draws no pulses, so nothing fires there.
+      if (viewNow.current !== "rings")
+        setFire({ from: i, at: performance.now() });
       const p = posRef.current;
       const n = model.nodes[i];
       // Framing the pick never crosses the zoom line: zoomed in it stays in (panning only), and
@@ -510,7 +530,8 @@ export function HiveMap({
       setAnchor(
         i === null ? null : (at ?? cameraRef.current?.screenOf(i) ?? null),
       );
-      if (i !== null) setFire({ from: i, at: performance.now() });
+      if (i !== null && viewNow.current !== "rings")
+        setFire({ from: i, at: performance.now() });
     },
     [],
   );
@@ -583,7 +604,7 @@ export function HiveMap({
   // the ring runs off behind it.
   const zoomToBusiest = () => {
     const rim = cache.rim;
-    const g = busiestGroup(model, writes);
+    const g = busy;
     const points: [number, number][] =
       rim && g !== null ? (rim.order[g] ?? []).map((i) => rim.pos[i]!) : [];
     const name = g !== null ? rim?.labels[g] : undefined;
@@ -604,8 +625,14 @@ export function HiveMap({
     zoomToBusiest();
   };
 
+  // Any other way of moving the map, or of changing what Rings shows, cancels a pending zoom.
+  const cancelZoom = useCallback(() => {
+    wantZoom.current = false;
+  }, []);
+
   const changeArrange = (a: Arrange) => {
     if (a === arrange) return;
+    cancelZoom();
     setArrange(a);
     // The group filter and the preview name groups of the old arrangement.
     setTopicNames([]);
@@ -615,6 +642,7 @@ export function HiveMap({
   };
 
   const changeKind = (k: string) => {
+    cancelZoom();
     setPickedKind(k as Kind | "all");
     // As with a new arrangement: the group filter names groups of the old one.
     setTopicNames([]);
@@ -646,6 +674,8 @@ export function HiveMap({
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (quietTarget(e.target)) return;
       const cam = cameraRef.current;
+      // A key that moves the camera itself cancels a pending zoom.
+      if (CAMERA_KEYS.has(e.key)) cancelZoom();
       switch (e.key) {
         case "+":
         case "=":
@@ -655,7 +685,6 @@ export function HiveMap({
           cam?.zoomBy(1 / 1.25);
           break;
         case "0":
-          wantZoom.current = false;
           cam?.fitView();
           break;
         case "ArrowLeft":
@@ -671,7 +700,6 @@ export function HiveMap({
           cam?.panBy(0, -PAN);
           break;
         case "Escape":
-          wantZoom.current = false;
           setSelKey(null);
           cam?.fitView();
           break;
@@ -685,10 +713,15 @@ export function HiveMap({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [togglePanel, sidePresent]);
+  }, [togglePanel, sidePresent, cancelZoom]);
 
   return (
-    <div ref={rootRef} className={s.root} data-zoomed={zoomed ? "" : undefined}>
+    <div
+      ref={rootRef}
+      className={s.root}
+      data-zoomed={zoomed ? "" : undefined}
+      data-busy={busy ?? ""}
+    >
       <Shell current="map" agents={agents} inbox={inbox} now={now} />
       <main aria-label="Hive map" className={s.panel}>
         <Strip
@@ -788,9 +821,8 @@ export function HiveMap({
             fire={fire}
             onLanded={onLanded}
             onSettledK={onSettledK}
-            onFit={() => {
-              wantZoom.current = false;
-            }}
+            onFit={cancelZoom}
+            onUserCamera={cancelZoom}
           />
           <DotList
             model={model}

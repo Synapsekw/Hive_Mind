@@ -97,6 +97,11 @@ type Props = {
   onSettledK?(k: number): void;
   /** The zoom control's Fit was pressed (before the camera fits). */
   onFit?(): void;
+  /**
+   * The person moved the camera on the stage or with the zoom control: wheel, drag, pinch,
+   * double-click, or the control's + and -. (The map's keys are the map's own.)
+   */
+  onUserCamera?(): void;
 };
 
 type Tween = {
@@ -252,7 +257,8 @@ export function MapCanvas(props: Props): JSX.Element {
         }
       : null;
 
-  const camera = useCamera(stage, onCamera, gesture);
+  const onUser = useCallback(() => latest.current.onUserCamera?.(), []);
+  const camera = useCamera(stage, onCamera, gesture, onUser);
   const { cam, size, api, dragged, dragging } = camera;
 
   /**
@@ -267,6 +273,9 @@ export function MapCanvas(props: Props): JSX.Element {
     const prev = target.current;
     if (prev && prev.pos === p.pos) return false;
     target.current = { pos: p.pos, model: p.model, view: p.view };
+    // Every new target reports its landing once, even one whose positions were reported before
+    // (Rings, to Timeline, and back to Rings before that glide landed).
+    reported.current = null;
     const to = p.pos;
     if (
       still.current ||
@@ -486,7 +495,8 @@ export function MapCanvas(props: Props): JSX.Element {
       },
       pal.current,
     );
-    el.setAttribute("data-k", cam.current.k.toFixed(2));
+    // The zoom to show: during an inset glide, where it is going (useCamera `k`).
+    el.setAttribute("data-k", api.current.k().toFixed(2));
     // Real motion runs every frame; the decorative breathing, turning and ambient pulses at
     // AMBIENT_FPS while awake. An ambient pulse already in flight when the map goes idle runs
     // out (no new one starts); then the loop stops on this, the settled frame.
@@ -552,7 +562,8 @@ export function MapCanvas(props: Props): JSX.Element {
   // Firing: one pulse out along each link of a dot that became hot or selected.
   const { fire } = props;
   useEffect(() => {
-    if (!fire || still.current) return;
+    // Rings draws no pulses: nothing to fire there.
+    if (!fire || still.current || latest.current.view === "rings") return;
     const { model } = latest.current;
     const n = model.nodes[fire.from];
     if (!n) return;
@@ -680,7 +691,14 @@ export function MapCanvas(props: Props): JSX.Element {
   useEffect(() => {
     const { sw, sh, w, h } = size.current;
     const k = cam.current.k;
-    if (!labelsOn || k < 1.8 || sw <= 0 || view === "orbit") {
+    // Rings places its own titles and ignores these; Orbit has none.
+    if (
+      !labelsOn ||
+      k < 1.8 ||
+      sw <= 0 ||
+      view === "orbit" ||
+      view === "rings"
+    ) {
       if (zoomSet.current.size) {
         zoomSet.current = new Set();
         request();
@@ -761,13 +779,13 @@ export function MapCanvas(props: Props): JSX.Element {
   settledKRef.current = props.onSettledK;
   useEffect(() => {
     if (camera.settled === 0 || latest.current.view === "orbit") return;
-    settledKRef.current?.(cam.current.k);
-  }, [camera.settled, cam]);
+    settledKRef.current?.(api.current.k());
+  }, [camera.settled, api]);
 
   // Hit testing runs against where the dots land, not where a glide has them mid-way.
   const grid = useMemo(() => buildHitGrid(pos), [pos]);
   // The zoom a screen reader hears: only once the camera settles, not on every frame.
-  const settledK = useMemo(() => cam.current.k, [camera.settled, cam]);
+  const settledK = useMemo(() => api.current.k(), [camera.settled, api]);
 
   const hitAt = (clientX: number, clientY: number): number | null => {
     const el = canvas.current;
@@ -870,9 +888,13 @@ export function MapCanvas(props: Props): JSX.Element {
         }}
       />
       <ZoomControl
-        k={orbiting ? orbitZoom : cam.current.k}
+        k={orbiting ? orbitZoom : api.current.k()}
         settledK={orbiting ? orbitZoom : settledK}
-        onZoom={(f) => (orbiting ? orbitZoomBy(f) : api.current.zoomBy(f))}
+        onZoom={(f) => {
+          if (orbiting) return orbitZoomBy(f);
+          props.onUserCamera?.();
+          api.current.zoomBy(f);
+        }}
         onFit={() => {
           props.onFit?.();
           props.cameraRef.current?.fitView();

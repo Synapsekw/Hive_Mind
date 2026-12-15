@@ -37,6 +37,11 @@ describe("camera", () => {
   it("fits the world centred at 100%", () => {
     expect(fit(800, 608, 1000, 700)).toEqual({ k: 1, tx: 100, ty: 46 });
   });
+  it("never frames closer than K_MAX, whatever floor it is given", () => {
+    const inset = { top: 40, right: 0, bottom: 200, left: 60 };
+    const c = frame([[500, 380]], 800, 608, 1000, 700, inset, 20);
+    expect(c.k).toBe(K_MAX);
+  });
   it("frames no points as a plain fit", () => {
     expect(frame([], 800, 608, 1000, 700)).toEqual(fit(800, 608, 1000, 700));
   });
