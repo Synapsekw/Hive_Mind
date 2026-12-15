@@ -31,15 +31,15 @@ async function atRestZoomedIn(page: Page) {
   await expect(panels(page)).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await settled(page);
+  // The glide that follows the new insets starts as the fold ends, a frame after the canvas may
+  // have looked still: at rest means still at rest a moment later. (The zoom shown no longer
+  // jumps during that glide, so it need not be compared.)
   await expect
     .poll(async () => {
-      const a = await canvas(page).getAttribute("data-k");
       await page.waitForTimeout(150);
-      const b = await canvas(page).getAttribute("data-k");
-      const moving = await canvas(page).getAttribute("data-animating");
-      return a === b && moving === null;
+      return canvas(page).getAttribute("data-animating");
     })
-    .toBe(true);
+    .toBeNull();
 }
 
 /** Presses Today and waits until the zoomed-in screen has come to rest. */
@@ -72,6 +72,14 @@ test("zoomed out there are no panels; the Today button zooms in and shows seven"
   expect(k).toBeGreaterThanOrEqual(180);
   expect(k).toBeLessThanOrEqual(240);
   await expect(today(page)).toHaveAttribute("aria-expanded", "true");
+  // It came in on the busy group: the one whose notes are written to now (the hot rows of
+  // Recent writes), which is also the accent-coloured one on the ring.
+  const hotRow = panels(page).locator("li button[data-hot]").first();
+  await expect(hotRow).toHaveAttribute("data-topic", /^\d+$/);
+  await expect(root(page)).toHaveAttribute(
+    "data-busy",
+    (await hotRow.getAttribute("data-topic"))!,
+  );
 });
 
 test("pressed again, the Today button fits the map and the panels go", async ({
@@ -156,10 +164,6 @@ test("in Timeline the Today button switches to Rings and zooms in", async ({
 test("Today pressed while the switch to Timeline is still gliding still ends zoomed in", async ({
   page,
 }) => {
-  test.fixme(
-    true,
-    "app defect: Today during the Rings-to-Timeline glide lands in Rings at 100%, never zoomed in",
-  );
   await open(page);
   await page
     .getByRole("group", { name: "View" })
@@ -294,6 +298,8 @@ test("a By person button with focus hands it to the Today button when the panels
   await zoomIn(page);
   const person = panels(page).getByRole("button", { name: /^Ahmed/ });
   await person.focus();
+  // Focus previews the person on the map.
+  await expect(canvas(page)).toHaveAttribute("data-preview", /^member:/);
   for (let i = 0; i < 3; i++) {
     await page.keyboard.press("-");
     await settled(page);
@@ -303,6 +309,8 @@ test("a By person button with focus hands it to the Today button when the panels
     timeout: 10_000,
   });
   await expect(today(page)).toBeFocused();
+  // The panels went inert and focus left them: the preview ended with it.
+  await expect(canvas(page)).toHaveAttribute("data-preview", "");
 });
 
 test("switching into Rings from a Timeline zoomed past 180% does not flash the panels", async ({
@@ -401,6 +409,42 @@ test.describe("with reduced motion", () => {
     await zoomIn(page);
     expect(await zoomPct(page)).toBeGreaterThanOrEqual(180);
   });
+  test("the Today button lands zoomed in, measured and at rest, without waiting for a fold", async ({
+    page,
+  }) => {
+    // Wide enough that the bar's own layout does not change as the rail folds (below about
+    // 1,700 px its filter group's flex-basis transition would end the fold mark by chance).
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    await open(page);
+    // The rail has no transition under reduced motion, so no fold mark may hold the measures
+    // back: the panels are up, the insets measured and the canvas still well within 600 ms.
+    await page.evaluate(() => {
+      (window as unknown as { __t0: number }).__t0 = performance.now();
+    });
+    await today(page).click();
+    const took = await page
+      .waitForFunction(
+        () => {
+          const p = document.querySelector("#hv-panels");
+          const c = document.querySelector("[data-map-canvas]");
+          const r = p?.closest("[data-zoomed]") as HTMLElement | null;
+          if (!p || !c || !r || p.hasAttribute("inert")) return false;
+          if (document.documentElement.hasAttribute("data-folding"))
+            return false;
+          if (c.hasAttribute("data-animating")) return false;
+          if (parseFloat(r.style.getPropertyValue("--inset-bottom")) <= 0)
+            return false;
+          return (
+            performance.now() - (window as unknown as { __t0: number }).__t0
+          );
+        },
+        null,
+        { timeout: 5000, polling: "raf" },
+      )
+      .then((h) => h.jsonValue() as Promise<number>);
+    expect(took).toBeLessThan(600);
+    await expect(panels(page)).toBeVisible();
+  });
 });
 
 test("a click on a note in Rings zoomed out frames it without crossing the line", async ({
@@ -425,4 +469,161 @@ test("the counter strip sits above the bar", async ({ page }) => {
   const bar = (await page.locator("[data-map-bar]").boundingBox())!;
   expect(strip.y + strip.height).toBeLessThanOrEqual(bar.y + 0.5);
   await expect(page.locator("[data-map-strip]")).toContainText("Items");
+});
+
+/** The Group by button, named by its visible text, and choosing an entry from its menu. */
+async function groupBy(page: Page, from: string, name: string) {
+  await page
+    .getByRole("button", { name: `Group by ${from}`, exact: true })
+    .click();
+  await page
+    .getByRole("menu", { name: "Group by" })
+    .getByRole("menuitemradio", { name, exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: `Group by ${name}`, exact: true }),
+  ).toBeVisible();
+}
+
+const viewButton = (page: Page, name: string) =>
+  page.getByRole("group", { name: "View" }).getByRole("button", { name });
+
+test("Rings, Timeline and back before the glide lands, then a regroup: the map stays zoomed out", async ({
+  page,
+}) => {
+  await open(page);
+  await viewButton(page, "Timeline").click();
+  await viewButton(page, "Rings").click();
+  await expect(canvas(page)).toHaveAttribute("data-view", "rings");
+  await settled(page);
+  await groupBy(page, "Folder", "Category");
+  await settled(page);
+  await page.waitForTimeout(800);
+  await settled(page);
+  await expect(zoomValue(page)).toHaveText("100%");
+  await expect(panels(page)).toBeHidden();
+  await expect(root(page)).not.toHaveAttribute("data-zoomed", /.*/);
+});
+
+test("a wheel while Today is still switching to Rings cancels the zoom, and a regroup does not bring it back", async ({
+  page,
+}) => {
+  await open(page);
+  await viewButton(page, "Timeline").click();
+  await settled(page);
+  await today(page).click();
+  // The person zooms by hand before the switch has landed: the pending zoom is theirs to drop.
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -60);
+  await expect(canvas(page)).toHaveAttribute("data-view", "rings");
+  await settled(page);
+  await page.waitForTimeout(800);
+  await settled(page);
+  expect(await zoomPct(page)).toBeLessThan(180);
+  await expect(panels(page)).toBeHidden();
+  await groupBy(page, "Folder", "Category");
+  await settled(page);
+  await page.waitForTimeout(800);
+  await settled(page);
+  await expect(zoomValue(page)).toHaveText("100%");
+  await expect(panels(page)).toBeHidden();
+});
+
+test("the zoom shown never runs past the Today button's zoom while the panels come up", async ({
+  page,
+}) => {
+  await open(page);
+  // Every frame from the click until rest: the canvas's data-k, the zoom the map reports.
+  await page.evaluate(() => {
+    const w = window as unknown as { __k: number[]; __stop: boolean };
+    w.__k = [];
+    w.__stop = false;
+    const c = document.querySelector("[data-map-canvas]")!;
+    const tick = () => {
+      w.__k.push(Number(c.getAttribute("data-k")));
+      if (!w.__stop) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await zoomIn(page);
+  const ks = await page.evaluate(() => {
+    const w = window as unknown as { __k: number[]; __stop: boolean };
+    w.__stop = true;
+    return w.__k;
+  });
+  expect(ks.length).toBeGreaterThan(30);
+  expect(Math.max(...ks)).toBeLessThanOrEqual(2.45);
+  expect(ks[ks.length - 1]).toBeGreaterThanOrEqual(1.8);
+});
+
+test("the Agents card in the held-shut rail opens the rail and its list, and leaves the cookie alone", async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  const html = page.locator("html");
+  const cookie = async () =>
+    (await context.cookies()).find((c) => c.name === "hive-fold")?.value;
+  const before = await cookie();
+  await zoomIn(page);
+  await expect(html).toHaveAttribute("data-rail", "shut");
+  const rail = page.getByRole("complementary", { name: "Navigation" });
+  const card = rail.getByRole("button", { name: /^Agents, \d+ of \d+ live/ });
+  await card.click();
+  await expect(html).toHaveAttribute("data-rail", "open");
+  await expect(card).toHaveAttribute("aria-expanded", "true");
+  await expect(rail.getByText("Laptop", { exact: true })).toBeVisible();
+  expect((await cookie())?.split(".")[0]).toBe(before?.split(".")[0]);
+});
+
+test.describe("below 700 px, where the Today button is not shown", () => {
+  test.use({ viewport: { width: 600, height: 900 } });
+  test("clearing a selection made from the keyboard keeps focus on the map", async ({
+    page,
+  }) => {
+    await open(page);
+    await expect(today(page)).toBeHidden();
+    const dot = page
+      .locator('[data-map-dot][data-kind="note"]:not([data-locked])')
+      .first();
+    await dot.focus();
+    await page.keyboard.press("Enter");
+    await expect(dot).toHaveAttribute("aria-pressed", "true");
+    const clear = details(page).getByRole("button", {
+      name: "Clear selection",
+    });
+    await clear.focus();
+    await page.keyboard.press("Enter");
+    await expect(dot).toHaveAttribute("aria-pressed", "false");
+    await expect(clear).toHaveCount(0);
+    const active = await page.evaluate(
+      () =>
+        `${document.activeElement?.tagName}:${document.activeElement?.getAttribute("aria-label") ?? ""}`,
+    );
+    expect(active).not.toMatch(/^BODY/);
+    expect(active).toBe("MAIN:Hive map");
+  });
+  test("zooming out with focus in the panels keeps focus on the map", async ({
+    page,
+  }) => {
+    await open(page);
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press("+");
+      await settled(page);
+    }
+    await expect(root(page)).toHaveAttribute("data-zoomed", "", {
+      timeout: 10_000,
+    });
+    const row = panels(page).locator("li button").first();
+    await row.focus();
+    await expect(row).toBeFocused();
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press("-");
+      await settled(page);
+      if ((await root(page).getAttribute("data-zoomed")) === null) break;
+    }
+    await expect(root(page)).not.toHaveAttribute("data-zoomed", /.*/);
+    await expect(page.getByRole("main", { name: "Hive map" })).toBeFocused();
+  });
 });
