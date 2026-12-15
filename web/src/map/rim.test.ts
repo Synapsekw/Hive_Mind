@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixturePayload } from "./fixture";
 import { buildModel } from "./graph";
 import { layout } from "./layouts";
-import { RIM, rimLayout } from "./rim";
+import { RIM, rimHit, rimLayout } from "./rim";
 
 const NOW = Date.UTC(2026, 11, 15, 12);
 const model = buildModel(fixturePayload(NOW));
@@ -108,5 +108,52 @@ describe("rimLayout", () => {
     );
     expect(empty.pos).toEqual([[RIM.CX, RIM.CY]]);
     expect(empty.lanes).toBe(1);
+  });
+});
+
+describe("rimHit", () => {
+  const all = { eligible: () => true, out: () => 3, slop: 2 };
+  const at = (i: number, r: number, da = 0) => {
+    const a = rim.angle[i]! + da;
+    return [RIM.CX + r * Math.cos(a), RIM.CY + r * Math.sin(a)] as const;
+  };
+  const notes = model.nodes.filter(
+    (n) => n.kind === "note" || n.kind === "file",
+  );
+
+  it("picks a note anywhere along its slot across the band", () => {
+    expect(rim.lanes).toBe(1);
+    for (const n of notes)
+      for (const r of [RIM.R + 1, RIM.R + RIM.BAND / 2, RIM.R + RIM.BAND - 1])
+        expect(rimHit(rim, ...at(n.i, r), all)).toBe(n.i);
+  });
+
+  it("picks a note on its spike, as far as the spike reaches", () => {
+    const n = notes[0]!;
+    const long = { ...all, out: (i: number) => (i === n.i ? 60 : 3) };
+    expect(rimHit(rim, ...at(n.i, RIM.R + RIM.BAND + 50), long)).toBe(n.i);
+    expect(rimHit(rim, ...at(n.i, RIM.R + RIM.BAND + 50), all)).toBeNull();
+  });
+
+  it("is null inside the ring and beyond the spikes", () => {
+    const n = notes[0]!;
+    expect(rimHit(rim, ...at(n.i, RIM.R - 20), all)).toBeNull();
+    expect(rimHit(rim, RIM.CX, RIM.CY, all)).toBeNull();
+    expect(
+      rimHit(rim, ...at(n.i, RIM.R + RIM.BAND + RIM.SPIKE + 20), all),
+    ).toBeNull();
+  });
+
+  it("skips a note that is not eligible; a neighbour is picked only within the slop", () => {
+    const list = rim.order.find((l) => l.length > 2)!;
+    const [a, b] = [list[0]!, list[1]!];
+    const r = RIM.R + RIM.BAND / 2;
+    const step = rim.sectors[model.nodes[a]!.topic]!.step;
+    const notA = { ...all, eligible: (i: number) => i !== a };
+    // The middle of a's slot: b's slot is half a step away, more than the slop.
+    expect(step * r * 0.5).toBeGreaterThan(all.slop);
+    expect(rimHit(rim, ...at(a, r), notA)).toBeNull();
+    // Just inside a's slot, next to b: within the slop of b.
+    expect(rimHit(rim, ...at(a, r, step * 0.49), notA)).toBe(b);
   });
 });

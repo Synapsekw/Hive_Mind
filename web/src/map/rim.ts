@@ -117,3 +117,78 @@ export function rimLayout(model: MapModel): RimLayout {
   });
   return { pos, angle, lane, lanes, sectors, order, labels };
 }
+
+/** A note with no writes still shows where its spike would be. */
+export const STUB = 3;
+
+/** How far a spike reaches beyond the band, for a write mark of 0 to 1. */
+export const spikeLength = (reach: number) =>
+  reach > 0 ? STUB + (RIM.SPIKE - STUB) * reach : STUB;
+
+const mod = (a: number) => ((a % TAU) + TAU) % TAU;
+
+/**
+ * The note or file whose slot is under (x, y), in box units: anywhere along its tick or title
+ * across the band, or on its spike beyond it. `out(i)` is how far i's spike reaches beyond the
+ * band; `slop` is how far outside its own slot a pointer may still pick it (so a filtered-out
+ * neighbour never swallows the click). Only `eligible(i)` nodes count. Null outside the rim.
+ */
+export function rimHit(
+  rim: RimLayout,
+  x: number,
+  y: number,
+  o: {
+    eligible: (i: number) => boolean;
+    out: (i: number) => number;
+    slop: number;
+  },
+): number | null {
+  const r = Math.hypot(x - RIM.CX, y - RIM.CY);
+  const outer = RIM.R + RIM.BAND;
+  if (r < RIM.R - o.slop || r > outer + RIM.SPIKE + o.slop) return null;
+  const a = Math.atan2(y - RIM.CY, x - RIM.CX);
+  const slopA = o.slop / r;
+  const h = RIM.BAND / rim.lanes;
+  let best: number | null = null;
+  let score = Infinity;
+  rim.sectors.forEach((s, t) => {
+    const list = rim.order[t]!;
+    if (list.length === 0) return;
+    // The pointer's angle from the sector's start, in (-PI, PI].
+    let d = mod(a - s.a0);
+    if (d > Math.PI) d -= TAU;
+    if (d < -slopA || d > s.a1 - s.a0 + slopA) return;
+    const slots = Math.ceil(list.length / rim.lanes);
+    const at = Math.floor(d / s.step);
+    const span = Math.min(8, Math.ceil(slopA / s.step));
+    for (let c = at - span; c <= at + span; c++) {
+      if (c < 0 || c >= slots) continue;
+      // The arc from the pointer to the slot's edge: 0 inside the slot.
+      const arc = Math.max(0, Math.abs(d - (c + 0.5) * s.step) - s.step / 2);
+      if (arc > slopA) continue;
+      for (let l = rim.lanes - 1; l >= 0; l--) {
+        const i = list[c * rim.lanes + l];
+        if (i === undefined || !o.eligible(i)) continue;
+        const r0 = RIM.R + h * l;
+        const r1 = RIM.R + h * (l + 1);
+        const reach = outer + o.out(i);
+        // Beyond the band every lane's spike starts at the band's edge.
+        const off =
+          r > outer
+            ? Math.max(0, r - reach)
+            : r < r0
+              ? r0 - r
+              : r > r1
+                ? r - r1
+                : 0;
+        if (off > o.slop) continue;
+        const sc = off * 4 + arc * r;
+        if (sc < score) {
+          score = sc;
+          best = i;
+        }
+      }
+    }
+  });
+  return best;
+}
