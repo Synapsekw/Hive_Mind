@@ -3,6 +3,7 @@ import { grouping } from "./arrange";
 import { buildModel, dayIndex } from "./graph";
 import { layout, orbit, ringsLayout, timelineScale } from "./layouts";
 import { fixturePayload } from "./fixture";
+import { rimLayout } from "./rim";
 import type { MapModel, MapNode, MapPayload } from "./types";
 
 const NOW = Date.UTC(2026, 10, 22, 12, 0, 0);
@@ -225,7 +226,7 @@ describe.each(RINGS_CASES)("ringsLayout on %s", (_name, model) => {
   });
 
   it("is what layout gives for rings", () => {
-    expect(layout("rings", model, NOW)).toEqual(r.pos);
+    expect(layout("rings", model, NOW)).toEqual(rimLayout(model).pos);
   });
 });
 

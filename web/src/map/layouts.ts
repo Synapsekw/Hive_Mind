@@ -1,12 +1,13 @@
 // One pure function per view, from the model to positions in the 1000 x 760 box (orbit: 3D).
 // Ported from the prototype's geometry in docs/ui/map.dc.html (`build()`).
 import { BOX } from "./graph";
+import { rimLayout } from "./rim";
 import { COLUMNS, columnOf, pickScale, type Scale } from "./timescale";
 import type { MapModel } from "./types";
 
 type P2 = [number, number];
 type P3 = [number, number, number];
-type Sector = { a0: number; w: number; mid: number };
+export type Sector = { a0: number; w: number; mid: number };
 
 const CX = 500;
 const CY = 380;
@@ -25,14 +26,14 @@ const polar = (r: number, a: number): P2 => [
   CY + r * Math.sin(a),
 ];
 
-type Parts = {
+export type Parts = {
   hubs: number[]; // node index of each topic's hub
   items: number[][]; // node indices of each topic's items, in model order
   agents: number[];
   sec: Sector[];
 };
 
-function parts(model: MapModel): Parts {
+export function parts(model: MapModel): Parts {
   const T = model.topics.length;
   const hubs = new Array<number>(T).fill(0);
   const items: number[][] = model.topics.map(() => []);
@@ -111,7 +112,7 @@ const LABEL_PAST = 20;
 const NAME_MAX = 44;
 
 /** Newest first, ties by id, so the order never depends on the payload's. */
-function byFreshness(model: MapModel, list: number[]): number[] {
+export function byFreshness(model: MapModel, list: number[]): number[] {
   return list.sort((a, b) => {
     const x = model.nodes[a]!;
     const y = model.nodes[b]!;
@@ -296,7 +297,7 @@ export function layout(
 ): [number, number][] {
   switch (view) {
     case "rings":
-      return ringsLayout(model).pos;
+      return rimLayout(model).pos;
     case "timeline":
       return inBox(
         timeline(model, parts(model), scale ?? timelineScale(model, now)),
