@@ -70,8 +70,8 @@ drawn on the same canvas, and zooming, the panels, Group by, filter and search c
   the top of the rail.
 - The canvas runs under the glass (full bleed) only in windows of 1100 x 560 and up. Smaller
   windows keep the map in a card with the panels below it.
-- The Today button zooms in on the busiest group, to about 240%. A click on a note while zoomed
-  out frames it at no more than 160%, so a click never opens the zoomed-in level.
+- The Today button frames the busiest group at no less than 180% and no more than about 240%. In
+  Rings, a click on a note while zoomed out frames it at no more than 160%, so a click never opens the zoomed-in level.
 - Contrast is checked on glass over the lightest and the darkest point of the page gradient, and in
   a menu.
 

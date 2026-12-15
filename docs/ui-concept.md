@@ -43,20 +43,20 @@ replaced the Keystone glass look ([[2026-11-22-decision-13-keystone-glass-look-w
 which replaced the navy look the first map was built with. The fixed colours are in
 [`ui/base.json`](ui/base.json); a theme changes only its accent.
 
-| Token      | Choice                                                                                                                                                                                                                                                                             |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Background | The page gradient (`--page`): two soft lights, one at the top left and one at the bottom right, over a diagonal of dark greys. It is the same in every theme                                                                                                                       |
-| Map card   | Glass: 5.5% white over the page, a backdrop blur of 22 px with 150% saturation, a 1 px line, 20 px radius. In the full-bleed layout the map canvas runs under the glass (section 3)                                                                                                |
-| Side panel | The same glass and line as the card                                                                                                                                                                                                                                                |
-| Left rail  | The same glass and line as the card                                                                                                                                                                                                                                                |
-| Popovers   | Menus, the filter list and the account popover use `--pop`, a 99% opaque dark fill with no blur, because text behind a 90% fill showed through. A browser without backdrop blur gets solid fills everywhere                                                                        |
-| Text       | The same in every theme: `text`, a second text grey, `muted` and `quiet`, all from `base.json`                                                                                                                                                                                     |
-| Accent     | The theme's one accent. Fills that mark "active" or "primary" use it as a single colour; an active nav row is the accent at 10% with the theme's own active text                                                                                                                   |
-| Type       | Geist 400 / 500 / 600, self-hosted, with tabular figures for counts. Counts and labels are Geist in sentence case; there are no uppercase labels. JetBrains Mono is kept only for code-like text (paths, tokens, code)                                                             |
-| Controls   | 8 px radius (7 px inside the 10 px view-switch track). Hairlines brighten on hover, never thicken: the line moves from 11% to 20% white                                                                                                                                            |
-| Nav rows   | 24 px icon slot, then the label. Active row: the accent fill plus a 3 px bar of the accent on the rail's outer edge                                                                                                                                                                |
-| Depth      | Depth is the glass itself and the blur behind it. No drop shadows on controls. Backdrop blur costs the GPU on every frame; section 7 says how that is measured                                                                                                                     |
-| Motion     | Dots glide between views in a staggered wave; in Timeline and Orbit hubs and the freshest dots breathe, the orbit turns and links fire a pulse. Rings does not rotate or pulse. Shared tokens `--dur-fast`, `--dur`, `--dur-slow`, `.rise`; easing `cubic-bezier(0.16, 1, 0.3, 1)` |
+| Token      | Choice                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Background | The page gradient (`--page`): two soft lights, one at the top left and one at the bottom right, over a diagonal of dark greys. It is the same in every theme                                                                                                                                                                                                                         |
+| Map card   | Glass: 5.5% white over the page, a backdrop blur of 22 px with 150% saturation, a 1 px line, 20 px radius. In the full-bleed layout the map canvas runs under the glass (section 3)                                                                                                                                                                                                  |
+| Side panel | The same glass and line as the card                                                                                                                                                                                                                                                                                                                                                  |
+| Left rail  | The same glass and line as the card                                                                                                                                                                                                                                                                                                                                                  |
+| Popovers   | Menus, the filter list and the account popover use `--pop`, a 99% opaque dark fill with no blur, because text behind a 90% fill showed through. A browser without backdrop blur gets solid fills everywhere                                                                                                                                                                          |
+| Text       | The same in every theme: `text`, a second text grey, `muted` and `quiet`, all from `base.json`                                                                                                                                                                                                                                                                                       |
+| Accent     | The theme's one accent. Fills that mark "active" or "primary" use it as a single colour; an active nav row is the accent at 10% with the theme's own active text                                                                                                                                                                                                                     |
+| Type       | Geist 400 / 500 / 600, self-hosted, with tabular figures for counts. Counts and labels are Geist in sentence case; there are no uppercase labels. JetBrains Mono is kept only for code-like text (paths, tokens, code)                                                                                                                                                               |
+| Controls   | 8 px radius (7 px inside the 10 px view-switch track). Hairlines brighten on hover, never thicken: the line moves from 11% to 20% white                                                                                                                                                                                                                                              |
+| Nav rows   | 24 px icon slot, then the label. Active row: the accent fill plus a 3 px bar of the accent on the rail's outer edge                                                                                                                                                                                                                                                                  |
+| Depth      | Depth is the glass itself and the blur behind it. No drop shadows on controls. Backdrop blur costs the GPU on every frame; section 7 says how that is measured                                                                                                                                                                                                                       |
+| Motion     | Dots glide between views in a staggered wave; in Timeline and Orbit hubs and the freshest dots breathe, the orbit turns and links fire a pulse. The Rings ring does not rotate and its links fire no pulses; the swarm at its centre is still, and is drawn only below 180% zoom. Shared tokens `--dur-fast`, `--dur`, `--dur-slow`, `.rise`; easing `cubic-bezier(0.16, 1, 0.3, 1)` |
 
 ### Themes
 
@@ -180,10 +180,12 @@ Rings is the instrument ring; Timeline and Orbit keep their layouts and take onl
   zoom control (+, −, Fit), and keys. Orbit turns by dragging. Labels are chosen once motion
   settles; zoom-driven labels are capped at 60 and never overlap (rule labels are not capped). In
   Rings the line between the two levels is a settled zoom of 180% (see "The zoomed-in level"). A
-  click on a note while zoomed out frames it at no more than 160%, so a click never opens the
+  click on a note while zoomed out frames it, in Rings, at no more than 160%, so a click never opens the
   zoomed-in level; a pick while zoomed in only pans.
-- **Hover peek:** a small card with the title, group and owner; in Timeline and Orbit links fire a
-  pulse along their length, and in Rings they are drawn bright. The index's card says "Groups"
+- **Hover peek:** a small card with the kind, the title and Topic (the group), By (the owner),
+  Written, Changed and Links; for an item not shared with the viewer, only the Topic and "Not
+  shared with you". In Timeline and Orbit links fire a pulse along their length, and in Rings
+  they are drawn bright. The index's card says "Groups"
   with a count.
 - **Top bar:** one row at the top of the card holds the view switch, Group by (Rings only), the
   search field with a Filter button at its end, the chips, one count and the Today button. The
@@ -213,7 +215,7 @@ Rings is the instrument ring; Timeline and Orbit keep their layouts and take onl
   filter or search text is on, and "5,000 most recent items" when the map was cut to its newest
   5,000 (then "96 of 5,000 shown" when filtered). The number of links is not shown. Clear all
   follows the count while anything is filtered. Choosing a filter clears the selection, and
-  choosing another grouping clears the group choice. A "By person" row in the side panel is a
+  choosing another grouping clears the group choice. Each bar of the By person panel is a
   button that adds the same person to the filter.
 - **Bottom right corner:** the zoom control, then Labels ("Aa") and the Legend ("?"). Labels
   toggles the labels. The Legend opens upward and lists the shapes and, in Rings only, four more
@@ -227,7 +229,8 @@ Rings is the instrument ring; Timeline and Orbit keep their layouts and take onl
 - **Core:** a swarm at the centre showing the last 24 hours of writes, round the index.
 - **Isolate, don't hide:** choosing a group, a kind or a person dims everything else.
 - **Click a dot:** it lights up with its connections; the side panel shows what it is, who wrote
-  it and what it connects to. An unshared note shows only "Private note" and its topic.
+  it and what it connects to. For a note that is not shared with the viewer it shows the folder and a line saying that its
+  owner has not shared it, so the viewer sees where it sits but not what it says.
 - **Search:** matching dots stay lit and get labels when there are few enough.
 
 Layout: a glass left rail (mark and the hive's name, five destinations with icons, agents summary,
@@ -248,8 +251,8 @@ The left rail folds, held shut by the map, and seven glass panels rise from the 
 drawn from what the page already loaded, and each is out of sight, inert and out of the
 accessibility tree while zoomed out.
 
-- **Recent writes:** the 50 newest writes, each as how long ago, who wrote it and which note. A row
-  picks that note. The agent id of a write is given only on the viewer's own notes.
+- **Recent writes:** the six newest writes (the database returns the 50 newest). Each row says how
+  long ago, who wrote it and which note; a row selects that note. The agent id of a write is given only on the viewer's own notes.
 - **Agent writes** (14 days): a histogram of agent writes, one bar a day, from "14 days ago" to
   "today".
 - **By person** (today): one bar per person with the count. A bar is a button that adds the person
@@ -272,8 +275,8 @@ button is not shown.
 
 **The Today button** is the last control in the top bar. It shows today's number of writes, and a
 small accent mark when anything needs the person. Its name reads "Today, 82 notes written or
-changed", with ", 5 need you" added when that applies. It zooms in on the busiest group, to about
-240%, where the panels come up; pressed again it fits the map. In Timeline or Orbit it switches to
+changed", with ", 5 need you" added when that applies. It frames the busiest group at no less than
+180% and no more than about 240%, where the panels come up; pressed again it fits the map. In Timeline or Orbit it switches to
 Rings first. The busiest group is one rule everywhere: the group with the most notes written to in
 the last hour, then the most writes in 24 hours, then the group of the newest note.
 
@@ -556,22 +559,22 @@ the plain force graph ([[2026-11-20-decision-07-brain-dashboard-is-the-map]]).
 
 ## 5. Overlays and states
 
-| Overlay or state         | Behaviour                                                   |
-| ------------------------ | ----------------------------------------------------------- |
-| Command palette          | Searches notes, entities, files and actions                 |
-| Share dialog             | Private, group or named members; shows what will change     |
-| Handshake                | Names the entity only; share or decline; a decline is final |
-| Contradiction resolver   | Two facts side by side with owners and dates                |
-| Token dialog             | Name, workspace, trust tier, expiry; token shown once       |
-| First run                | Empty map with the onboarding steps and a connect action    |
-| No hive yet              | The home page's empty state with the New hive form          |
-| Hive switcher            | Popover from the hive's name: hives, role, tick, New hive   |
-| Hive being deleted       | Banner on every screen with the date; an owner can cancel   |
-| Import a folder          | Panel in the vault: pick, summary, destination, progress    |
-| Token revoked or expired | Inbox item with a regenerate action                         |
-| Write rejected           | Inbox item with the attempted path and the reason           |
-| Synthesis failed         | Entity page shows the last good version with a retry        |
-| Offline                  | Map freezes with a reconnect notice                         |
+| Overlay or state         | Behaviour                                                              |
+| ------------------------ | ---------------------------------------------------------------------- |
+| Command palette          | Not built. Searches notes, entities, files and actions                 |
+| Share dialog             | Private, group or named members; shows what will change                |
+| Handshake                | Not built. Names the entity only; share or decline; a decline is final |
+| Contradiction resolver   | Not built. Two facts side by side with owners and dates                |
+| Token dialog             | Name, workspace, trust tier, expiry; token shown once                  |
+| First run                | Not built. Empty map with the onboarding steps and a connect action    |
+| No hive yet              | The home page's empty state with the New hive form                     |
+| Hive switcher            | Popover from the hive's name: hives, role, tick, New hive              |
+| Hive being deleted       | Banner on every screen with the date; an owner can cancel              |
+| Import a folder          | Panel in the vault: pick, summary, destination, progress               |
+| Token revoked or expired | Not built. Inbox item with a regenerate action                         |
+| Write rejected           | Not built. Inbox item with the attempted path and the reason           |
+| Synthesis failed         | Not built. Entity page shows the last good version with a retry        |
+| Offline                  | Not built. Map freezes with a reconnect notice                         |
 
 ## 6. Accessibility
 
@@ -601,9 +604,11 @@ ticks and spikes into paths cached per scene, writes titles only where there is 
 screen, and draws at most 2,000 links at rest. A browser check (`e2e/map-perf.spec.ts`)
 keeps the 95th-percentile frame of a one-second wheel zoom on 5,000 items under 34 ms, and the same
 limit holds for the glide after choosing another grouping and after switching Rings to
-Timeline; neither glide may have a frame of a second or more. In Timeline and Orbit, halos are
-skipped when more than 400 notes are at the two freshest levels, because stamping a halo per fresh
-note on every frame while all the dots move broke the 34 ms limit at 5,000 items. The glass costs
+Timeline; neither glide may have a frame of a second or more. The instrument ring draws no halos. A soft halo under the freshest dots (the two freshest
+levels) and a glow on hubs appears only in the plain dot drawing that Rings uses while the dots glide
+in from another view or grow in after a refresh, and it is skipped when more than 400 notes are at
+those levels, because stamping a halo per fresh note on every frame while all the dots move broke
+the 34 ms limit at 5,000 items. The glass costs
 the GPU a backdrop blur on every frame, and a headless browser without a GPU hides that cost, so
 `e2e/zoom-map-perf.spec.ts` measures the zoomed map with the GPU on at a device scale factor of 2
 (the perf project runs on one worker). In development, `/dev/map?items=N`

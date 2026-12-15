@@ -39,11 +39,13 @@ not duplicate content — it points to the canonical home of each topic.
   the housekeeper.
 - [UI concept](ui-concept.md) — principles, tokens, the map's three views, other pages. Prototypes
   in [`ui/`](ui/).
-- Instrument ring and glass look (built): [spec](superpowers/specs/2026-12-15-instrument-ring-glass-look-design.md),
-  [plan](superpowers/plans/2026-12-15-instrument-ring-glass-look.md),
-  [decision 17](../vault/decisions/2026-12-15-decision-17-one-glass-look-with-accent-themes.md).
-  One grey glass look for every page, seven accent themes, Rings drawn as one instrument ring, and a
-  zoomed-in level with seven panels.
+- [Instrument ring and glass look — spec](superpowers/specs/2026-12-15-instrument-ring-glass-look-design.md)
+  — one grey glass look for every page, seven accent themes, Rings as the instrument ring, and a
+  zoomed-in level with seven panels (built).
+- [Instrument ring and glass look — plan](superpowers/plans/2026-12-15-instrument-ring-glass-look.md)
+  — the tasks, the refinements of the spec and the execution DAG.
+- [Decision 17](../vault/decisions/2026-12-15-decision-17-one-glass-look-with-accent-themes.md) —
+  what was decided and where the build departs from the spec.
 
 ## Roadmap & current state
 
