@@ -93,6 +93,8 @@ type Props = {
   fire: { from: number; at: number } | null;
   /** The dots have reached `pos` (a glide landed, or there was none): the hidden list may follow. */
   onLanded?(pos: [number, number][], view: View, model: MapModel): void;
+  /** The zoom once the camera has come to rest (not in Orbit). */
+  onSettledK?(k: number): void;
 };
 
 type Tween = {
@@ -256,11 +258,12 @@ export function MapCanvas(props: Props): JSX.Element {
    * positions at once. So does Rings when it was already Rings: every write reorders a sector,
    * and the instrument ring is only drawn once the dots have landed, so a tween (or a grow-in)
    * there would flip it back to plain dots on every refresh or regroup. The first load still
-   * blooms, and a switch into Rings from Timeline or Orbit still glides.
+   * blooms, and a switch into Rings from Timeline or Orbit still glides. Returns true when the
+   * dots jumped to new positions at once (so the dot under the pointer may have changed).
    */
-  const syncMotion = (p: Props, time: number) => {
+  const syncMotion = (p: Props, time: number): boolean => {
     const prev = target.current;
-    if (prev && prev.pos === p.pos) return;
+    if (prev && prev.pos === p.pos) return false;
     target.current = { pos: p.pos, model: p.model, view: p.view };
     const to = p.pos;
     if (
@@ -271,7 +274,7 @@ export function MapCanvas(props: Props): JSX.Element {
       tween.current = null;
       grow.current = null;
       shown.current = to;
-      return;
+      return prev !== null;
     }
     let from: [number, number][];
     let glide = true;
@@ -311,7 +314,7 @@ export function MapCanvas(props: Props): JSX.Element {
     if (!moved) {
       tween.current = null;
       shown.current = to;
-      return;
+      return false;
     }
     const dur = glide ? GLIDE_MS : MOVE_MS;
     const delays = glide
@@ -320,6 +323,7 @@ export function MapCanvas(props: Props): JSX.Element {
     let last = 0;
     for (const d of delays) if (d > last) last = d;
     tween.current = { from, to, delays, t0: time, dur, glide, end: last + dur };
+    return false;
   };
 
   drawRef.current = (time: number) => {
@@ -345,10 +349,10 @@ export function MapCanvas(props: Props): JSX.Element {
     ck.lastT = awake ? time : null;
 
     // Positions: the glide, a move, or where the dots are.
-    syncMotion(p, time);
+    // A jump (Rings refreshed or regrouped) lands at once: hover is tested again below.
+    let landed = syncMotion(p, time);
     let drawn = p.pos;
     let layerAlpha = 1;
-    let landed = false;
     // True while the dots glide or new ones grow in; the instrument ring waits for them.
     let gliding = false;
     const tw = tween.current;
@@ -504,7 +508,8 @@ export function MapCanvas(props: Props): JSX.Element {
       el.removeAttribute("data-animating");
       el.removeAttribute("data-ambient");
     }
-    // The dots have landed: the pointer may now be over one, and the hidden list may follow.
+    // The dots have landed (a glide ended, or they jumped): the pointer may now be over another
+    // one, and the hidden list may follow.
     if (landed && pointer.current && !dragging.current) {
       const at = pointer.current;
       setHover(hitAt(at.x, at.y), at);
@@ -643,7 +648,7 @@ export function MapCanvas(props: Props): JSX.Element {
         }
         api.current.fitView();
       },
-      frameOn: (pts, kMin) => api.current.frameOn(pts, kMin),
+      frameOn: (pts, kMin, kMax) => api.current.frameOn(pts, kMin, kMax),
       setInset: (inset) => api.current.setInset(inset),
       panBy: (dx, dy) => api.current.panBy(dx, dy),
       k: () => api.current.k(),
@@ -745,6 +750,13 @@ export function MapCanvas(props: Props): JSX.Element {
     size,
     request,
   ]);
+
+  // The settled zoom, for the map's zoomed-in level (zoomState.ts). Orbit has its own zoom.
+  const settledKRef = useRef(props.onSettledK);
+  settledKRef.current = props.onSettledK;
+  useEffect(() => {
+    if (view !== "orbit") settledKRef.current?.(cam.current.k);
+  }, [camera.settled, view, cam]);
 
   // Hit testing runs against where the dots land, not where a glide has them mid-way.
   const grid = useMemo(() => buildHitGrid(pos), [pos]);

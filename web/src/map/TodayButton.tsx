@@ -1,5 +1,6 @@
-// The Today button, last in the map's top bar: opens and closes the side panel. Its name is
-// today's writes and what waits for the person; the visible word and number are for the eye.
+// The Today button, last in the map's top bar: zooms the map in on the busiest group, where the
+// panels come up, and out again. Its name is today's writes and what waits for the person; the
+// visible word and number are for the eye.
 import { todayName } from "./todayName";
 import s from "./map.module.css";
 
@@ -24,7 +25,6 @@ export function TodayButton({
       aria-label={todayName(today, needs)}
       aria-expanded={open}
       aria-controls={controls}
-      aria-keyshortcuts="]"
       onClick={onToggle}
     >
       <span aria-hidden="true" className={s.todayBtnWord}>

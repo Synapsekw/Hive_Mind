@@ -30,7 +30,12 @@ export default async function Home() {
   return (
     <>
       <Refresher />
-      <HiveMap payload={result.payload} now={Date.now()} inbox={inbox} />
+      <HiveMap
+        payload={result.payload}
+        now={Date.now()}
+        inbox={inbox}
+        writes={result.writes}
+      />
     </>
   );
 }

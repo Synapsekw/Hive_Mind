@@ -205,6 +205,11 @@ describe("insets", () => {
     ];
     expect(frame(wide, z.w, z.h, z.sw, z.sh, inset).k).toBe(1);
     expect(frame(wide, z.w, z.h, z.sw, z.sh, inset, 1.8).k).toBe(1.8);
+    // A ceiling: a single point would come in to 3; it stops at the one given.
+    expect(frame([[500, 380]], z.w, z.h, z.sw, z.sh, inset).k).toBe(3);
+    expect(frame([[500, 380]], z.w, z.h, z.sw, z.sh, inset, 1.8, 2.4).k).toBe(
+      2.4,
+    );
     const c = frame([[500, 380]], z.w, z.h, z.sw, z.sh, inset);
     const [x, y] = toScreen(c, 500, 380, z.w, z.h);
     expect(x).toBeCloseTo(800);

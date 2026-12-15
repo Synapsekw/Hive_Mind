@@ -31,7 +31,7 @@ import { foldAware } from "./foldResize";
 export type CameraApi = {
   zoomBy(f: number): void;
   fitView(): void;
-  frameOn(points: [number, number][], kMin?: number): void;
+  frameOn(points: [number, number][], kMin?: number, kMax?: number): void;
   /** What covers the stage's edges; the map fits into what is left free. */
   setInset(inset: Inset): void;
   panBy(dx: number, dy: number): void;
@@ -175,9 +175,9 @@ export function useCamera(
       const { w, h, sw, sh } = size.current;
       glideTo(fit(w, h, sw, sh, inset.current));
     },
-    frameOn(points, kMin = 1) {
+    frameOn(points, kMin = 1, kMax = 3) {
       const { w, h, sw, sh } = size.current;
-      glideTo(frame(points, w, h, sw, sh, inset.current, kMin));
+      glideTo(frame(points, w, h, sw, sh, inset.current, kMin, kMax));
     },
     setInset(next) {
       const p = inset.current;

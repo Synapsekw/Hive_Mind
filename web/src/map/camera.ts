@@ -147,6 +147,8 @@ export function frame(
   sh: number,
   inset: Inset = NO_INSET,
   kMin = 1,
+  /** The closest it may come; at least `kMin`. */
+  kMax = 3,
 ): Cam {
   if (points.length === 0) return fit(w, h, sw, sh, inset);
   let x0 = Infinity;
@@ -165,7 +167,7 @@ export function frame(
   const ah = Math.max(1, sh - inset.top - inset.bottom);
   const k = Math.max(
     kMin,
-    Math.min(3, aw / (x1 - x0 + 120), ah / (y1 - y0 + 120)),
+    Math.min(kMax, aw / (x1 - x0 + 120), ah / (y1 - y0 + 120)),
   );
   const [cx, cy] = centre(sw, sh, inset);
   return { k, tx: cx - ((x0 + x1) / 2) * k, ty: cy - ((y0 + y1) / 2) * k };

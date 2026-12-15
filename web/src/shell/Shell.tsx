@@ -156,7 +156,12 @@ export function Shell({
   return (
     // No entry animation: every page and loading screen draws its own rail, so one would replay
     // on each move between pages and the rail would jump.
-    <aside id={railId} aria-label="Navigation" className={s.rail}>
+    <aside
+      id={railId}
+      aria-label="Navigation"
+      className={s.rail}
+      data-inset="left"
+    >
       <div className={s.brand}>
         <Mark className={s.mark} />
         <HiveSwitcher actions={hiveActions ?? provided} />
