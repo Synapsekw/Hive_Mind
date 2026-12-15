@@ -564,11 +564,16 @@ function paint(
       );
     }
   }
-  // Names of the index, hubs and agents that are hovered, selected or asked for.
-  for (const n of model.nodes) {
-    if (!offRim(model, n.i) || n.locked || !wantsLabel(n.i)) continue;
-    const [x, y] = screen(...posOf(n.i));
-    const r = radiusOf(n.i) + 6;
+  // Names of the index, hubs and agents that are hovered, selected or asked for. Only those
+  // candidates are walked (not every node), in index order as before.
+  const named = new Set<number>(f.labels);
+  if (f.hot !== null) named.add(f.hot);
+  if (f.sel !== null) named.add(f.sel);
+  for (const i of [...named].sort((a, b) => a - b)) {
+    const n = model.nodes[i];
+    if (!n || !offRim(model, i) || n.locked || !wantsLabel(i)) continue;
+    const [x, y] = screen(...posOf(i));
+    const r = radiusOf(i) + 6;
     const right = x <= cssW * 0.75;
     pill(ctx, pal, n.title, right ? x + r : x - r, y, right ? "left" : "right");
   }
