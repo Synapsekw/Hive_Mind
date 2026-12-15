@@ -622,7 +622,8 @@ export function MapCanvas(props: Props): JSX.Element {
         }
         api.current.fitView();
       },
-      frameOn: (pts) => api.current.frameOn(pts),
+      frameOn: (pts, kMin) => api.current.frameOn(pts, kMin),
+      setInset: (inset) => api.current.setInset(inset),
       panBy: (dx, dy) => api.current.panBy(dx, dy),
       k: () => api.current.k(),
       screenOf: (i) => {

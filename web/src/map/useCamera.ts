@@ -16,10 +16,13 @@ import {
   fit,
   frame,
   keepView,
+  NO_INSET,
   pinchCam,
+  sizeOf,
   wheelFactor,
   zoomAt,
   type Cam,
+  type Inset,
   type StageSize,
 } from "./camera";
 import { foldAware } from "./foldResize";
@@ -27,7 +30,9 @@ import { foldAware } from "./foldResize";
 export type CameraApi = {
   zoomBy(f: number): void;
   fitView(): void;
-  frameOn(points: [number, number][]): void;
+  frameOn(points: [number, number][], kMin?: number): void;
+  /** What covers the stage's edges; the map fits into what is left free. */
+  setInset(inset: Inset): void;
   panBy(dx: number, dy: number): void;
   k(): number;
   /** Where node `i` is drawn now, in client px (the peek's anchor for a focused dot). */
@@ -75,6 +80,7 @@ export function useCamera(
 ) {
   const cam = useRef<Cam>({ k: 1, tx: 0, ty: 0 });
   const size = useRef<Size>({ sw: 0, sh: 0, w: 0, h: 0 });
+  const inset = useRef<Inset>(NO_INSET);
   /** True from the moment a pointer-down moves 4 px until the next pointer-down. */
   const dragged = useRef(false);
   const dragging = useRef(false);
@@ -143,15 +149,39 @@ export function useCamera(
   api.current = {
     zoomBy(f) {
       const { sw, sh } = size.current;
-      jump(zoomAt(cam.current, f, sw / 2, sh / 2));
+      const i = inset.current;
+      jump(
+        zoomAt(
+          cam.current,
+          f,
+          i.left + (sw - i.left - i.right) / 2,
+          i.top + (sh - i.top - i.bottom) / 2,
+        ),
+      );
     },
     fitView() {
       const { w, h, sw, sh } = size.current;
-      glideTo(fit(w, h, sw, sh));
+      glideTo(fit(w, h, sw, sh, inset.current));
     },
-    frameOn(points) {
+    frameOn(points, kMin = 1) {
       const { w, h, sw, sh } = size.current;
-      glideTo(frame(points, w, h, sw, sh));
+      glideTo(frame(points, w, h, sw, sh, inset.current, kMin));
+    },
+    setInset(next) {
+      const p = inset.current;
+      if (
+        p.top === next.top &&
+        p.right === next.right &&
+        p.bottom === next.bottom &&
+        p.left === next.left
+      )
+        return;
+      inset.current = next;
+      const a = size.current;
+      if (a.sw === 0) return;
+      const b = sizeOf(a.sw, a.sh, next);
+      size.current = b;
+      glideTo(keepView(cam.current, a, b));
     },
     panBy(dx, dy) {
       const c = cam.current;
@@ -170,9 +200,8 @@ export function useCamera(
       const r = el.getBoundingClientRect();
       const sw = r.width;
       const sh = r.height;
-      const s0 = Math.min(sw / 1000, sh / 760);
       const a = size.current;
-      const b = { sw, sh, w: 1000 * s0, h: 760 * s0 };
+      const b = sizeOf(sw, sh, inset.current);
       if (a.sw === b.sw && a.sh === b.sh) return;
       size.current = b;
       const g = glide.current !== null ? path.current : null;
