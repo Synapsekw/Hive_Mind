@@ -314,7 +314,7 @@ function Shortcuts({
   const max = Math.max(1, ...days.map((d) => d.total));
   const total = days.reduce((v, d) => v + d.total, 0);
   const [page, setPage] = useState({ current, limit: 20 });
-  if (current !== page.current) setPage({ current, limit: 20 });
+  const limit = page.current === current ? page.limit : 20;
   const related =
     current === null
       ? []
@@ -377,7 +377,7 @@ function Shortcuts({
         </h3>
         {related.length ? (
           <ul className={s.feed} key={current}>
-            {related.slice(0, page.limit).map((n) => (
+            {related.slice(0, limit).map((n) => (
               <li key={n.i}>
                 <button className={s.feedRow} onClick={() => onBrowse(n.i)}>
                   <span className={s.feedWhere}>{n.title}</span>
@@ -385,11 +385,11 @@ function Shortcuts({
                 </button>
               </li>
             ))}
-            {related.length > page.limit && (
+            {related.length > limit && (
               <li>
                 <button
                   className={s.feedRow}
-                  onClick={() => setPage({ current, limit: page.limit + 20 })}
+                  onClick={() => setPage({ current, limit: limit + 20 })}
                 >
                   Show more links
                 </button>
