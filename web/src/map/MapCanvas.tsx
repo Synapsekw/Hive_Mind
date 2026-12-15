@@ -36,6 +36,7 @@ import {
   type Pulse,
 } from "./renderer";
 import type { Scene } from "./scene";
+import type { RingMotion, RingSignals } from "./ringSignals";
 import { nodeKey } from "./select";
 import { staggerDelay } from "./stagger";
 import { ease, tweenPositions } from "./tween";
@@ -69,6 +70,8 @@ export function previewTag(p: Preview | null): string {
 }
 
 type Props = {
+  motionMode?: RingMotion;
+  signals?: RingSignals;
   model: MapModel;
   scene: Scene;
   view: View;
@@ -356,10 +359,17 @@ export function MapCanvas(props: Props): JSX.Element {
     }
     const p = latest.current;
     let motion = false;
-    const awake = ambientAwake(ambient.current, time, still.current);
+    // The instrument keeps its own quiet motion while visible. Other views
+    // still go idle after the last input. The renderer stops the instrument
+    // when reading, zoomed in, or in Still mode.
+    const awake =
+      p.view === "rings"
+        ? !still.current && p.motionMode !== "still"
+        : ambientAwake(ambient.current, time, still.current);
     const ck = clock.current;
     if (ck.value === null) ck.value = time;
-    else if (awake && ck.lastT !== null) ck.value += time - ck.lastT;
+    else if (awake && ck.lastT !== null)
+      ck.value += Math.min(150, time - ck.lastT);
     ck.lastT = awake ? time : null;
 
     // Positions: the glide, a move, or where the dots are.
@@ -476,6 +486,8 @@ export function MapCanvas(props: Props): JSX.Element {
       p.model,
       {
         view: p.view,
+        motionMode: p.motionMode,
+        signals: p.signals,
         cam: cam.current,
         world: { w, h },
         pos: drawn,
@@ -592,6 +604,7 @@ export function MapCanvas(props: Props): JSX.Element {
     const el = canvas.current;
     const resume = () => {
       if (onScreen.current && !document.hidden) request();
+      else clock.current.lastT = null;
     };
     document.addEventListener("visibilitychange", resume);
     const io =

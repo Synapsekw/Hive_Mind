@@ -9,9 +9,12 @@ import { size } from "./nodeShape";
 import { orbitAlpha, type OrbitProjection } from "./orbit3d";
 import { drawInstrument } from "./instrument";
 import type { Scene } from "./scene";
+import type { RingMotion, RingSignals } from "./ringSignals";
 import type { MapModel, ModelNode, View } from "./types";
 
 export type FrameState = {
+  motionMode?: RingMotion;
+  signals?: RingSignals;
   view: View;
   cam: Cam; // stage pixels
   world: { w: number; h: number }; // box fitted at k = 1

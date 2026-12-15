@@ -6,12 +6,23 @@
 import type { Animating, FrameState, Palette } from "./renderer";
 import { RIM, STUB, spikeLength, type RimLayout } from "./rim";
 import type { Scene } from "./scene";
+import {
+  drawCore,
+  drawMark,
+  drawTrail,
+  traceWire,
+  wire,
+  type Wire,
+} from "./ringMotion";
+import { agentMark } from "./ringSignals";
 import type { MapModel } from "./types";
 import { hotCounts } from "./writes";
 
 const TAU = Math.PI * 2;
 /** At most this many links are drawn at rest. */
 const WEB_MAX = 2000;
+/** Only these links need moving control points. The remainder stay cached. */
+const MOVING_LINKS = 360;
 /** Neighbouring titles are at least this far apart on screen (px). */
 const TITLE_GAP = 15;
 const DIM = 0.12;
@@ -59,6 +70,9 @@ type Paths = {
 
 type Cache = {
   web: Path2D;
+  resting: Path2D;
+  wires: Map<number, Wire>;
+  byId: Map<string, number>;
   bands: Path2D[];
   hotBand: boolean[];
   paths: Paths | null;
@@ -115,15 +129,27 @@ const onRim = (model: MapModel, i: number) => {
   return k === "note" || k === "file";
 };
 
+// The same curve is used in both directions, including during hover.
+function edgeKey(model: MapModel, u: number, v: number) {
+  return Math.min(u, v) * model.nodes.length + Math.max(u, v);
+}
+
 function cacheFor(scene: Scene, model: MapModel, rim: RimLayout): Cache {
   let c = caches.get(scene);
   if (c) return c;
   const web = new Path2D();
+  const resting = new Path2D();
+  const wires = new Map<number, Wire>();
   let drawn = 0;
   for (const [u, v] of model.edges) {
     if (drawn >= WEB_MAX) break;
     if (!onRim(model, u) || !onRim(model, v)) continue;
-    curve(web, rim.angle[u]!, rim.angle[v]!);
+    const a = rim.angle[u]!,
+      b = rim.angle[v]!;
+    if (drawn < MOVING_LINKS) {
+      wires.set(edgeKey(model, u, v), wire(a, b, drawn));
+      curve(resting, a, b);
+    } else curve(web, a, b);
     drawn++;
   }
   const bands = rim.sectors.map((s) => {
@@ -140,10 +166,16 @@ function cacheFor(scene: Scene, model: MapModel, rim: RimLayout): Cache {
   const glow =
     top === 0 ? -1 : (counts[busy] ?? 0) > 0 ? busy : counts.indexOf(top);
   const offRim: number[] = [];
-  for (const n of model.nodes)
+  const byId = new Map<string, number>();
+  for (const n of model.nodes) {
     if (n.kind === "hub" || n.kind === "agent") offRim.push(n.i);
+    if (n.id !== null) byId.set(n.id, n.i);
+  }
   c = {
     web,
+    resting,
+    wires,
+    byId,
     bands,
     hotBand,
     paths: null,
@@ -370,20 +402,40 @@ function paint(
     );
   }
 
+  const mode = f.motionMode ?? "both";
+  const overview = f.cam.k < 1.8;
+  const active =
+    overview && !f.reducedMotion && mode !== "still" && f.sel === null;
+  const seconds = active ? (f.clock ?? f.time) / 1000 : 0;
+  const core = active && (mode === "both" || mode === "core");
+  const web = active && (mode === "both" || mode === "web") && c.wires.size > 0;
+  let ambient = core || web;
+
   // The web of links, then the links of the hovered and the selected note, bright.
   ctx.globalAlpha = 0.12;
   ctx.strokeStyle = pal.fg;
   ctx.lineWidth = 0.6 * px;
   ctx.stroke(c.web);
+  if (web) {
+    ctx.beginPath();
+    for (const w of c.wires.values()) traceWire(ctx, w, seconds);
+    ctx.stroke();
+  } else ctx.stroke(c.resting);
   for (const i of [f.sel, f.hot]) {
     if (i === null || !onRim(model, i)) continue;
     const p = new Path2D();
-    for (const j of model.nodes[i]!.nb)
-      if (onRim(model, j)) curve(p, rim.angle[i]!, rim.angle[j]!);
+    ctx.beginPath();
+    for (const j of model.nodes[i]!.nb) {
+      if (!onRim(model, j)) continue;
+      const w = web ? c.wires.get(edgeKey(model, i, j)) : undefined;
+      if (w) traceWire(ctx, w, seconds);
+      else curve(p, rim.angle[i]!, rim.angle[j]!);
+    }
     ctx.globalAlpha = 0.85;
     ctx.strokeStyle = pal.accent;
     ctx.lineWidth = 1.2 * px;
     ctx.stroke(p);
+    ctx.stroke();
   }
 
   // The band, sector by sector.
@@ -433,13 +485,35 @@ function paint(
     ctx.stroke(h.path);
   }
 
-  // Hubs, agents, the swarm and the index.
+  // Keep the agent track and static identity marks in Still mode, too.
+  if (core) drawCore(ctx, pal, px, seconds);
+  else if (overview) {
+    ctx.globalAlpha = 0.6;
+    ctx.fillStyle = pal.brand;
+    for (const [x, y] of scene.core) ctx.fillRect(x - 0.6, y - 0.6, 1.2, 1.2);
+  }
+  if (scene.agents.length) {
+    ctx.globalAlpha = 0.12;
+    ctx.strokeStyle = pal.fg;
+    ctx.lineWidth = 0.8 * px;
+    ctx.beginPath();
+    ctx.arc(RIM.CX, RIM.CY, RIM.AGENT, 0, TAU);
+    ctx.stroke();
+  }
+
+  // Hubs, agents and the index.
   for (const i of c.offRim) {
     const n = model.nodes[i]!;
     const [x, y] = posOf(n.i);
-    ctx.globalAlpha =
-      (f.lit[n.i] === false ? DIM : soft && !soft.has(n.i) ? SOFT : 1) *
-      (n.kind === "agent" ? 0.8 : 1);
+    const alpha = f.lit[i] === false ? DIM : soft && !soft.has(i) ? SOFT : 1;
+    const mark =
+      n.kind === "agent" && n.id ? f.signals?.live.get(n.id) : undefined;
+    if (mark) {
+      drawMark(ctx, pal, x, y, px, mark, seconds, alpha);
+      if (active) ambient = true;
+      continue;
+    }
+    ctx.globalAlpha = alpha * (n.kind === "agent" ? 0.8 : 1);
     ctx.fillStyle = n.kind === "hub" ? pal.hub : pal.fg2;
     ctx.beginPath();
     ctx.arc(
@@ -451,11 +525,6 @@ function paint(
     );
     ctx.fill();
   }
-  if (f.cam.k < 1.8) {
-    ctx.globalAlpha = 0.6;
-    ctx.fillStyle = pal.brand;
-    for (const [x, y] of scene.core) ctx.fillRect(x - 0.6, y - 0.6, 1.2, 1.2);
-  }
   ctx.globalAlpha = 1;
   ctx.fillStyle = pal.fg;
   ctx.beginPath();
@@ -465,6 +534,46 @@ function paint(
     );
   ctx.closePath();
   ctx.fill();
+
+  // Resolve both endpoints against this layout. A different grouping can
+  // omit the target, or paint a different note in its slot.
+  let flying = false;
+  if (active && f.signals) {
+    for (const trail of f.signals.trails) {
+      const from = c.byId.get(trail.agentId),
+        to = c.byId.get(trail.noteId);
+      if (from === undefined || to === undefined || !f.lit[from] || !f.lit[to])
+        continue;
+      const agent = model.nodes[from]!,
+        note = model.nodes[to]!;
+      if (
+        agent.kind !== "agent" ||
+        !agent.mine ||
+        note.kind !== "note" ||
+        note.locked ||
+        !note.mine
+      )
+        continue;
+      const angle = rim.angle[to]!;
+      const dest =
+        rim.lanes === 1 ? polar(RIM.R + RIM.BAND + 6, angle) : posOf(to);
+      const mark =
+        f.signals.live.get(trail.agentId) ?? agentMark(trail.agentId);
+      if (
+        drawTrail(
+          ctx,
+          pal,
+          px,
+          mark,
+          posOf(from),
+          angle,
+          dest,
+          f.time - trail.t0,
+        )
+      )
+        flying = true;
+    }
+  }
 
   // The slot of the hovered, the selected and the keyboard-focused note.
   const marked: [number | null, string, number][] = [
@@ -636,5 +745,5 @@ function paint(
     });
   }
   ctx.globalAlpha = 1;
-  return false;
+  return flying ? "motion" : ambient ? "ambient" : false;
 }
