@@ -36,6 +36,12 @@
 
 /* ---- The card ---- */
 
+/* The card takes focus only from script, for a moment, when what held it closes (focusHome.ts):
+   no ring. */
+.panel:focus {
+  outline: none;
+}
+
 .panel {
   flex: 999 1 620px;
   min-width: 0;

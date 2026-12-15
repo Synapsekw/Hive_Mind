@@ -23,7 +23,10 @@ type FoldApi = {
   togglePanel(): void;
   /** Opens the panel; nothing happens when it is already open. */
   openPanel(): void;
-  /** Opens the rail; nothing happens when it is already open. */
+  /**
+   * Opens the rail; nothing happens when it is already open. While the map holds it shut, the
+   * hold ends (the person asked for the rail), and the rail ends open.
+   */
   openRail(): void;
   /** Shuts the rail for now (the map, zoomed in) without touching the cookie; false gives it back. */
   holdRail(on: boolean): void;
@@ -54,9 +57,11 @@ let foldTimer: ReturnType<typeof setTimeout> | null = null;
 /**
  * Marks the rail's width transition as under way, so the map keeps its canvas bitmap until it
  * ends (map/foldResize.ts clears the mark on the transition's end). Cleared here too, in case
- * no map is on the page or no transition runs.
+ * no map is on the page or no transition runs. With reduced motion the rail has no transition,
+ * so no end would come: nothing is marked, and the map measures at once.
  */
 function startFold() {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   const root = document.documentElement;
   root.setAttribute(FOLDING_ATTR, "");
   if (foldTimer !== null) clearTimeout(foldTimer);
@@ -108,26 +113,31 @@ export function FoldProvider({
     set(next);
   }, []);
 
-  const toggleRail = useCallback(() => {
-    if (heldNow.current) {
-      // Asked for while the map holds it shut: the person wants it open, so the hold ends.
-      heldNow.current = false;
-      setHeld(false);
-      if (latest.current.rail === "open") {
-        if (foldWide()) startFold();
-        paint(latest.current);
-        return;
-      }
-      change({ rail: "open" });
+  // Asked for while the map holds the rail shut: the person wants it open, so the hold ends and
+  // the rail opens (written to the cookie only when the remembered rail was shut).
+  const release = useCallback(() => {
+    heldNow.current = false;
+    setHeld(false);
+    if (latest.current.rail === "open") {
+      if (foldWide()) startFold();
+      paint(latest.current);
       return;
     }
-    change({ rail: latest.current.rail === "open" ? "shut" : "open" });
+    change({ rail: "open" });
   }, [change]);
+
+  const toggleRail = useCallback(() => {
+    if (heldNow.current) return release();
+    change({ rail: latest.current.rail === "open" ? "shut" : "open" });
+  }, [change, release]);
   const togglePanel = useCallback(
     () => change({ panel: latest.current.panel === "open" ? "shut" : "open" }),
     [change],
   );
-  const openRail = useCallback(() => change({ rail: "open" }), [change]);
+  const openRail = useCallback(() => {
+    if (heldNow.current) return release();
+    change({ rail: "open" });
+  }, [change, release]);
   const openPanel = useCallback(() => change({ panel: "open" }), [change]);
 
   // A server refresh renders the layout again with the cookie as it is now, which another tab

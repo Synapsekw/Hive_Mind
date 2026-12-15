@@ -8,6 +8,7 @@ import type { MapModel, ModelNode } from "./types";
 import { KIND_NAMES } from "../topics/types";
 import { foldWide, useFold, useFoldSide } from "../shell/FoldProvider";
 import { Shape } from "./Shape";
+import { focusHome } from "./focusHome";
 import s from "./map.module.css";
 
 const MONTHS = [
@@ -217,16 +218,22 @@ export function DetailRail({
   const folded = fold.panel === "shut";
   const asideRef = useRef<HTMLElement>(null);
   // Shutting hides the panel: a preview started there ends, and focus inside it moves to the
-  // Today button rather than being lost. Before paint, while the
-  // focused element is still the active element.
+  // Today button (focusHome) rather than being lost. Before paint, while the focused element is
+  // still the active element.
   useLayoutEffect(() => {
     // Under 700 px the panel is always shown and nothing folds, so there is nothing to end.
     if (!folded || !foldWide()) return;
     onPreview(null);
     const active = document.activeElement;
-    if (active && asideRef.current?.contains(active))
-      document.querySelector<HTMLElement>("[data-today]")?.focus();
+    if (active && asideRef.current?.contains(active)) focusHome();
   }, [folded, onPreview]);
+  // Clearing the selection removes the button that was pressed: focus goes home with it.
+  const clear = () => {
+    const active = document.activeElement;
+    const inside = !!active && !!asideRef.current?.contains(active);
+    onClear();
+    if (inside) focusHome();
+  };
   const n = sel !== null ? model.nodes[sel] : undefined;
   const info = n?.kind === "agent" && n.id ? agentInfo.get(n.id) : undefined;
   return (
@@ -270,7 +277,7 @@ export function DetailRail({
               now={now}
               onPick={onPick}
               onHot={onHot}
-              onClear={onClear}
+              onClear={clear}
             />
           ) : (
             <p className={s.pnEmpty}>Select a note to see its details.</p>

@@ -5,6 +5,7 @@
 // of the accessibility tree while the map is zoomed out.
 import Link from "next/link";
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { focusHome } from "./focusHome";
 import { ago, agoWords } from "./ago";
 import { daySeries } from "./sparkline";
 import s from "./map.module.css";
@@ -49,16 +50,14 @@ export function Panels({
   /** True when the map is zoomed in: the panels are on screen and take focus. */
   shown: boolean;
 }) {
-  const today = useCountUp(shown ? act.today : 0);
-  // Zooming out makes the panels inert: focus inside them moves to the Today button rather than
-  // falling to the page. Before paint, while the focused element is still the active one (as
-  // the side panel does when it shuts).
+  // Zooming out makes the panels inert: focus inside them moves to the Today button (or the map,
+  // where that is not shown) rather than falling to the page. Before paint, while the focused
+  // element is still the active one (as the side panel does when it shuts).
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (shown) return;
     const active = document.activeElement;
-    if (active && ref.current?.contains(active))
-      document.querySelector<HTMLElement>("[data-today]")?.focus();
+    if (active && ref.current?.contains(active)) focusHome();
   }, [shown]);
   const series = daySeries(act);
   const peak = Math.max(1, ...series);
@@ -87,6 +86,7 @@ export function Panels({
                     type="button"
                     className={s.feedRow}
                     data-hot={r.hot ? "" : undefined}
+                    data-topic={model.nodes[r.node]?.topic}
                     aria-label={`${r.where}, written by ${r.who}, ${agoWords(now - r.at)}`}
                     onClick={() => onPick(r.node)}
                   >
@@ -184,7 +184,7 @@ export function Panels({
         <article className={s.pn}>
           <h3>Today</h3>
           <p className={s.pnBig}>
-            <span aria-hidden="true">{today.toLocaleString("en")}</span>
+            <TodayCount value={act.today} shown={shown} />
             <span className={s.srOnly}>{act.today}</span>
           </p>
           <p className={s.pnNote}>
@@ -238,4 +238,14 @@ export function Panels({
       </div>
     </section>
   );
+}
+
+/**
+ * The Today panel's number: counts up from 0 the first time the panels show, then follows the
+ * count. Its own component, so the frames of the count re-render only this span. Screen readers
+ * get the exact count beside it.
+ */
+function TodayCount({ value, shown }: { value: number; shown: boolean }) {
+  const n = useCountUp(value, shown);
+  return <span aria-hidden="true">{n.toLocaleString("en")}</span>;
 }

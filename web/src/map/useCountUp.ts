@@ -1,15 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { reducedMotion } from "./useCamera";
 
 export const COUNT_MS = 1100;
 
-/** 0 up to `target` with a cubic ease-out; instant under reduced motion. */
-export function useCountUp(target: number): number {
+/**
+ * Counts to `target` with a cubic ease-out while `active`: from 0 the first time, then from the
+ * value already shown (a refresh moves the number on, it does not replay the count). Holds its
+ * value while inactive. Instant under reduced motion.
+ */
+export function useCountUp(target: number, active = true): number {
   const [v, setV] = useState(0);
+  const shown = useRef(0);
   useEffect(() => {
-    if (reducedMotion()) {
+    if (!active) return;
+    const from = shown.current;
+    if (from === target || reducedMotion()) {
+      shown.current = target;
       setV(target);
       return;
     }
@@ -17,11 +25,13 @@ export function useCountUp(target: number): number {
     const t0 = performance.now();
     const step = (now: number) => {
       const p = Math.min(1, (now - t0) / COUNT_MS);
-      setV(Math.round(target * (1 - Math.pow(1 - p, 3))));
+      const n = Math.round(from + (target - from) * (1 - Math.pow(1 - p, 3)));
+      shown.current = n;
+      setV(n);
       if (p < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target]);
+  }, [target, active]);
   return v;
 }
