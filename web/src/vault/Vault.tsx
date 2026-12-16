@@ -63,6 +63,7 @@ import type {
   VaultNote,
 } from "./types";
 import s from "./vault.module.css";
+import library from "./library.module.css";
 
 const Import = dynamic(() => import("./Import").then((m) => m.Import), {
   loading: () => <p role="status">Loading import…</p>,
@@ -227,7 +228,10 @@ export function Vault({
     const id = noteOfClick(e, link, window.location);
     if (id === null) return;
     e.preventDefault();
-    if (id === shownId && !opening.pending) return;
+    if (id === shownId && !opening.pending) {
+      backToNotes.current?.focus();
+      return;
+    }
     void openNote(id, link.href);
   }
 
@@ -244,6 +248,16 @@ export function Vault({
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
   }, []);
+
+  // When the panes stack, opening a note from deep in the list must bring it
+  // into view. On desktop the return button is hidden and focus stays on the row.
+  const backToNotes = useRef<HTMLButtonElement>(null);
+  const lastShown = useRef(shownId);
+  useEffect(() => {
+    if (lastShown.current !== shownId || opening.failed)
+      backToNotes.current?.focus();
+    lastShown.current = shownId;
+  }, [shownId, opening.failed]);
 
   function dismiss() {
     // The button leaves the page: the focus goes to the open note's row, else as after a delete.
@@ -524,7 +538,11 @@ export function Vault({
 
   const scopeList = (
     <>
-      <div role="group" aria-label={SWITCH} className={`${s.tabs} ${s.switch}`}>
+      <div
+        role="group"
+        aria-label={SWITCH}
+        className={`${library.tabs} ${s.switch}`}
+      >
         {(
           [
             ["folders", BY_FOLDERS],
@@ -534,7 +552,7 @@ export function Vault({
           <button
             key={by}
             type="button"
-            className={s.tab}
+            className={library.tab}
             aria-pressed={local.by === by}
             onClick={() =>
               setLocal((l) =>
@@ -639,7 +657,7 @@ export function Vault({
   );
 
   return (
-    <div className={s.root}>
+    <div data-workspace="" className={s.root}>
       <Shell current="vault" inbox={inbox} />
       <main
         ref={main}
@@ -648,18 +666,17 @@ export function Vault({
         style={{ "--rise-delay": "0.08s" } as CSSProperties}
         onClickCapture={follow}
       >
-        <div className={s.bar}>
+        <div className={library.bar}>
           <Tabs
             data={data}
             hrefWorkspace={hrefWorkspace}
             hrefShared={hrefShared}
           />
-          <label className={s.filter}>
+          <label className={library.filter}>
             <span className={s.srOnly}>Filter notes</span>
             <input
               ref={filterRef}
               type="search"
-              className={s.search}
               placeholder="Filter by title or path"
               value={local.q}
               onChange={(e) => {
@@ -757,6 +774,22 @@ export function Vault({
             more={more}
           />
           <Preview
+            back={
+              <button
+                type="button"
+                ref={backToNotes}
+                className={s.back}
+                onClick={() => {
+                  dismiss();
+                  void openNote(
+                    null,
+                    shared ? hrefShared : hrefWorkspace(wsId!),
+                  );
+                }}
+              >
+                <span aria-hidden="true">←</span> Back to notes
+              </button>
+            }
             data={data}
             pending={opening.pending}
             failed={opening.failed}

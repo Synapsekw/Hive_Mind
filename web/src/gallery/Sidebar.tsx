@@ -7,7 +7,7 @@
 // them, and deleting one leaves its files in the gallery.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DRAG_TYPE } from "./FileCard";
-import { More } from "./icons";
+import { Caret, More } from "./icons";
 import { usePopover } from "./usePopover";
 import type { GalleryFolder, Scope } from "./types";
 import s from "./gallery.module.css";
@@ -141,6 +141,22 @@ function FolderMenu({
 
 export function Sidebar(props: SidebarProps) {
   const { counts, scope, folder: current, tree, folderCounts } = props;
+  const [expanded, setExpanded] = useState(false);
+  const browse = useRef<HTMLButtonElement>(null);
+  const folder =
+    current &&
+    tree
+      .flatMap((t) => [t.folder, ...t.children])
+      .find((f) => f.id === current);
+  const label = folder
+    ? folder.name
+    : SCOPES.find((x) => x.key === scope)?.label;
+  function collapse() {
+    if (!expanded) return;
+    setExpanded(false);
+    browse.current?.focus();
+  }
+
   // Which folder is being named, renamed or asked about; one at a time.
   const [creating, setCreating] = useState<{ parent: string | null } | null>(
     null,
@@ -187,7 +203,10 @@ export function Sidebar(props: SidebarProps) {
             className={s.rowButton}
             aria-pressed={current === f.id}
             data-over={over === f.id || undefined}
-            onClick={() => props.onFolder(f.id)}
+            onClick={() => {
+              props.onFolder(f.id);
+              collapse();
+            }}
             onDragOver={(e) => {
               if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
               e.preventDefault();
@@ -241,7 +260,27 @@ export function Sidebar(props: SidebarProps) {
   );
 
   return (
-    <nav aria-label="Gallery sidebar" className={s.side}>
+    <nav
+      aria-label="Gallery sidebar"
+      className={s.side}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented) collapse();
+      }}
+    >
+      <button
+        type="button"
+        className={s.browse}
+        ref={browse}
+        aria-expanded={expanded}
+        aria-label={`Browse files: ${label}`}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <span className={s.rowName}>{label}</span>
+        <span className={s.count}>
+          {folder ? (folderCounts.get(folder.id) ?? 0) : counts[scope]}
+        </span>
+        <Caret />
+      </button>
       <div role="group" aria-label="Scope" className={s.rows}>
         {SCOPES.map((x) => (
           <button
@@ -249,7 +288,10 @@ export function Sidebar(props: SidebarProps) {
             type="button"
             className={s.rowButton}
             aria-pressed={current === null && scope === x.key}
-            onClick={() => props.onScope(x.key)}
+            onClick={() => {
+              props.onScope(x.key);
+              collapse();
+            }}
           >
             <span className={s.rowName}>{x.label}</span>{" "}
             <span className={s.count}>{counts[x.key]}</span>

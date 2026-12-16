@@ -5,7 +5,14 @@
 // said in words and nothing is worked around. Delete and "Change home note" are offered on the
 // person's own files only (the database would refuse them on anyone else's).
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { AddToFolder } from "./AddToFolder";
 import { Preview } from "./FileCard";
 import { Cross, SharingMark } from "./icons";
@@ -125,6 +132,7 @@ export function Facts({
 }
 
 export type FilePanelProps = {
+  closeRef: RefObject<HTMLButtonElement | null>;
   file: GalleryFile;
   session: GallerySession | null;
   /** In tree order. */
@@ -140,6 +148,7 @@ export type FilePanelProps = {
 };
 
 export function FilePanel({
+  closeRef,
   file,
   session,
   folders,
@@ -201,6 +210,7 @@ export function FilePanel({
         <button
           type="button"
           className={s.icon}
+          ref={closeRef}
           aria-label="Close details"
           onClick={onClose}
         >

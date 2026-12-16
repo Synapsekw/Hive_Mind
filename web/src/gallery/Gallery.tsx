@@ -55,6 +55,7 @@ import { UploadDialog } from "./UploadDialog";
 import { useGalleryUrl } from "./useGalleryUrl";
 import { Viewer } from "./Viewer";
 import s from "./gallery.module.css";
+import library from "../vault/library.module.css";
 
 const PAUSE = 250;
 const VIEWS: { key: View; label: string }[] = [
@@ -145,6 +146,7 @@ export function Gallery({
     filesNow.current = files;
   });
   const focusCard = useRef<string | null>(null);
+  const details = useRef<HTMLButtonElement>(null);
   const asked = useRef(0);
   const views = useRef<HTMLDivElement>(null);
   const pill = useSlidingPill(views, '[aria-pressed="true"]', filters.view);
@@ -206,6 +208,17 @@ export function Gallery({
   }, [pool, filters, sessions, folderFiles, now]);
   const slide = viewing ? slides.findIndex((f) => f.id === viewing) : -1;
   const picked = shown.find((f) => f.id === selected) ?? null;
+
+  // On small screens details sit above the files. Show a new selection
+  // without interrupting desktop double-click or Enter.
+  function showDetails() {
+    const close = details.current;
+    if (!viewing && close && window.matchMedia("(width < 1100px)").matches) {
+      close.focus({ preventScroll: true });
+      close.scrollIntoView({ block: "start" });
+    }
+  }
+  useEffect(showDetails, [selected]);
 
   const counts = useMemo(() => scopeCounts(files), [files]);
   const loadedIds = useMemo(() => new Set(files.map((f) => f.id)), [files]);
@@ -444,7 +457,10 @@ export function Gallery({
       key={f.id}
       file={f}
       selected={selected === f.id}
-      onSelect={() => setSelected(f.id)}
+      onSelect={() => {
+        if (selected === f.id) showDetails();
+        setSelected(f.id);
+      }}
       onOpen={viewable(f) ? () => open(f.id) : undefined}
     />
   );
@@ -494,8 +510,8 @@ export function Gallery({
   const modal = viewed !== null || uploading !== null;
 
   return (
-    <div className={s.root}>
-      <div className={s.page} inert={modal || undefined}>
+    <>
+      <div data-workspace="" className={s.page} inert={modal || undefined}>
         <Shell current="gallery" inbox={inbox} />
         <main
           aria-label="Gallery"
@@ -529,12 +545,12 @@ export function Gallery({
             }}
           />
           <div className={s.center}>
-            <div className={s.bar}>
+            <div className={library.bar}>
               <div
                 ref={views}
                 role="group"
                 aria-label="View"
-                className={s.tabs}
+                className={library.tabs}
               >
                 <span
                   aria-hidden="true"
@@ -545,7 +561,7 @@ export function Gallery({
                   <button
                     key={v.key}
                     type="button"
-                    className={s.tab}
+                    className={library.tab}
                     aria-pressed={filters.view === v.key}
                     onClick={() => {
                       change({ view: v.key });
@@ -556,12 +572,11 @@ export function Gallery({
                   </button>
                 ))}
               </div>
-              <div className={s.filter}>
+              <div className={library.filter}>
                 <input
                   type="search"
                   aria-label="Filter by name"
                   placeholder="Filter by name"
-                  className={s.search}
                   value={filters.q}
                   maxLength={200}
                   onChange={(e) => change({ q: e.currentTarget.value })}
@@ -572,6 +587,19 @@ export function Gallery({
                 className={s.primary}
                 onClick={() => setUploading([])}
               >
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M8 10V2m-3.5 3.5L8 2l3.5 3.5M2 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2" />
+                </svg>
                 Upload
               </button>
             </div>
@@ -625,6 +653,7 @@ export function Gallery({
           {picked && (
             <FilePanel
               key={picked.id}
+              closeRef={details}
               file={picked}
               session={sessionOf(picked)}
               folders={ordered}
@@ -684,6 +713,6 @@ export function Gallery({
           onClose={() => setUploading(null)}
         />
       )}
-    </div>
+    </>
   );
 }
