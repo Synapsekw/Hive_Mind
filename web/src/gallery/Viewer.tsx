@@ -89,10 +89,12 @@ function Tile({
 export function Stage({
   file,
   openFile: open,
+  fitWidth,
   download,
 }: {
   file: StageFile;
   openFile: ViewerProps["actions"]["openFile"];
+  fitWidth?: boolean;
   download?: () => Promise<boolean>;
 }) {
   const shows = previewable(file);
@@ -185,7 +187,7 @@ export function Stage({
         />
       );
     case "pdf":
-      return <PdfView blob={shown.blob} name={file.name} />;
+      return <PdfView blob={shown.blob} name={file.name} fitWidth={fitWidth} />;
     case "text":
       return (
         <TextView

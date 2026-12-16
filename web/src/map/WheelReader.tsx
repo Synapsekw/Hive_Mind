@@ -390,6 +390,7 @@ function FileBody({
       {sample}
       <div className={s.filePreview}>
         <FileStage
+          fitWidth
           file={{ id, name }}
           openFile={
             demo ? async () => ({ kind: "pdf", url: SAMPLES.pdf }) : openFile

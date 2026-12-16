@@ -90,14 +90,17 @@ test("a sample PDF loads only on demand and its controls fit the narrow wheel", 
   for (const width of [1600, 900, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const toolbar = content.getByRole("toolbar", { name: "PDF" });
-    // At 100% the page is wider than the preview. Its left edge must stay reachable.
+    await expect
+      .poll(() => pdf.evaluate((el) => el.scrollWidth <= el.clientWidth))
+      .toBe(true);
     await expect
       .poll(() =>
         pdf.evaluate((el) => {
-          const first = el.querySelector("canvas")!;
+          const sheet = el.querySelector("canvas")!.getBoundingClientRect();
           return (
-            first.getBoundingClientRect().left >=
-            el.getBoundingClientRect().left
+            sheet.width > 0.8 * el.clientWidth &&
+            sheet.left >= el.getBoundingClientRect().left &&
+            sheet.right <= el.getBoundingClientRect().right
           );
         }),
       )
@@ -109,6 +112,14 @@ test("a sample PDF loads only on demand and its controls fit the narrow wheel", 
       content.getByRole("button", { name: "Zoom in", exact: true }),
     ).toBeInViewport({ ratio: 1 });
   }
+  await content.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await expect
+    .poll(() => pdf.evaluate((el) => el.scrollWidth > el.clientWidth))
+    .toBe(true);
+  await content.getByRole("button", { name: /reset to fit width/i }).click();
+  await expect
+    .poll(() => pdf.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .toBe(true);
   await pdf.focus();
   await page.keyboard.press("PageDown");
   await expect(content.getByTestId("pdf-current")).toHaveText("2");
