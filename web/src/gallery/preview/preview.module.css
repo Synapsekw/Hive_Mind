@@ -170,7 +170,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  /* A page wider than the viewer must keep its left edge reachable. */
+  align-items: safe center;
   gap: 16px;
   padding: 20px;
   overflow: auto;
@@ -323,6 +324,27 @@
 
   .pdf {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The map's preview can be narrow even on a desktop. */
+@container file-preview (max-width: 500px) {
+  .strip {
+    display: none;
+  }
+
+  .pdf {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pdfBar {
+    gap: 4px;
+    padding: 6px;
+    flex-wrap: wrap;
+  }
+
+  .column {
+    padding: 8px;
   }
 }
 

@@ -244,3 +244,25 @@ test("trackpad momentum cannot skip the first note, a new gesture turns it", asy
   await reader.dispatchEvent("wheel", { deltaY: 90 });
   await expect(heading).not.toHaveText(initial!);
 });
+
+test("a visible agent write briefly wakes the reader without moving the selection", async ({
+  page,
+}) => {
+  // The small hive fits every slot on the reading arc.
+  await page.goto("/dev/map?live=1&items=10", { waitUntil: "networkidle" });
+  const canvas = page.locator("[data-map-canvas]");
+  await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+  const current = page
+    .getByRole("region", { name: "Browse ring" })
+    .getByRole("heading");
+  await expect(current).toBeVisible();
+  const title = await current.innerText();
+  const latest = page.locator("[data-latest] strong");
+  await expect(latest).not.toHaveText((await latest.textContent())!, {
+    timeout: 8500,
+  });
+  await expect(canvas).toHaveAttribute("data-animating", "");
+  await expect(canvas).not.toHaveAttribute("data-animating");
+  await expect(canvas).not.toHaveAttribute("data-ambient");
+  await expect(current).toHaveText(title);
+});

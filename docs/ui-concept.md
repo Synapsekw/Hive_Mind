@@ -139,7 +139,15 @@ Rings is the instrument ring; Timeline and Orbit keep their layouts and take onl
   on the band's inner edge, one per group. Agents sit on a small circle round the index, the
   hexagon at the centre. The ring does not rotate; the camera frames the busy group.
 
-  Colour is spent only where something happens. At rest every note is grey, from the ramp, by how
+  A fine accent follows the outside of each group even when the write history is empty. It
+  stays separate from the spikes. A fresh write attributed to the viewer’s agent sends a trail
+  to the readable note. Two short waves spread from that slot along the edge and fade. On the
+  zoomed wheel only visible slots animate. Reduced motion keeps the edge still.
+
+  On the wheel, **Read note** opens text and **Open file** opens the Gallery preview in place.
+  Files without a preview offer **Download**. Escape closes the content and preserves the slot.
+
+  At rest every note is grey, from the ramp, by how
   recently it changed. The accent marks a note written to in the last hour, its spike, its group's
   sector and name, and Needs you. A note the viewer cannot read never takes the accent and has no
   spike beyond the stub. A soft glow sits behind the busiest sector. No link pulses are drawn in

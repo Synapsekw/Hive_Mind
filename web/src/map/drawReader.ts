@@ -1,3 +1,5 @@
+import { drawRimEdge, drawRimWave, TRAIL_TRAVEL_MS } from "./ringMotion";
+import { agentMark, type RingSignals } from "./ringSignals";
 import { cutText } from "./instrument";
 import { type WheelItem, wrapIndex, wheelOffset } from "./wheel";
 import type { MapModel } from "./types";
@@ -67,6 +69,7 @@ export function drawReader(
   time: number,
   still: boolean,
   labels: boolean,
+  signals?: RingSignals,
   pose?: DialPose,
 ) {
   const { items, at } = reader,
@@ -136,7 +139,10 @@ export function drawReader(
     ctx.stroke();
   };
   const selected = items[at]!;
-  for (let d = -limit; d <= limit && d + limit < n; d++) {
+  let anim: "motion" | "ambient" | false = offset !== 0 ? "motion" : false;
+  const last = Math.min(limit, n - limit - 1);
+  let edgeStart = 0;
+  for (let d = -limit; d <= last; d++) {
     const j = wrapIndex(mid + d, n),
       slot = items[j]!,
       node = model.nodes[slot.i]!,
@@ -144,10 +150,14 @@ export function drawReader(
     const focus = j === at,
       active = selected.group === slot.group;
     const hot = !!scene.marks?.hot[node.i] && !node.locked;
-    ctx.save();
-    ctx.rotate(a);
     const from = step * (slot.rank === 1 ? -0.38 : -0.5),
       to = step * (slot.rank === slot.count ? 0.38 : 0.5);
+    // Stroke the edge once per visible group to avoid seams between slots.
+    if (d === -limit || slot.rank === 1) edgeStart = a + from;
+    if (d === last || slot.rank === slot.count)
+      drawRimEdge(ctx, pal, 1, 0, 0, radius, edgeStart, a + to, opacity);
+    ctx.save();
+    ctx.rotate(a);
     const tint = active ? pal.accent : pal.fg;
     arc(
       from,
@@ -202,6 +212,30 @@ export function drawReader(
         hot ? 2 : 1,
       );
     }
+    // Only wake the canvas for a write to a visible slot. Its local rotation
+    // keeps the wave attached even when the wheel crosses zero.
+    if (
+      !still &&
+      signals?.trails.length &&
+      node.kind === "note" &&
+      node.mine &&
+      !node.locked &&
+      Math.abs(Math.sin(a) * radius) <= h / 2 &&
+      x + radius * Math.cos(a) >= 0
+    ) {
+      for (const trail of signals.trails) {
+        if (trail.noteId !== node.id) continue;
+        const elapsed = time - trail.t0;
+        if (elapsed < TRAIL_TRAVEL_MS) {
+          if (!anim) anim = "ambient";
+          continue;
+        }
+        const mark =
+          signals.live.get(trail.agentId) ?? agentMark(trail.agentId);
+        if (drawRimWave(ctx, pal, 1, 0, 0, radius, 0, mark, elapsed, opacity))
+          anim = "motion";
+      }
+    }
     // Draw only real note/file connections. Pin the endpoint at its current slot.
     let connections = 0;
     if (!node.locked)
@@ -233,5 +267,5 @@ export function drawReader(
   ctx.arc(radius + 4, 0, 2.5, 0, 2 * Math.PI);
   ctx.fill();
   ctx.restore();
-  return offset !== 0 ? ("motion" as const) : false;
+  return anim;
 }

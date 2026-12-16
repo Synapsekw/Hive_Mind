@@ -413,6 +413,7 @@ export function MapCanvas(props: Props): JSX.Element {
         time,
         !awake,
         p.labelsOn,
+        p.signals,
         { x, y, radius, rotation: angle * (1 - t), opacity: fade },
       );
       if (fade < 1) {
@@ -452,6 +453,7 @@ export function MapCanvas(props: Props): JSX.Element {
             time,
             !awake,
             p.labelsOn,
+            p.signals,
           )
         : overview();
     }

@@ -71,8 +71,14 @@ describe("fetchChecked", () => {
   it("cuts text to the cap instead of refusing it", async () => {
     globalThis.fetch = answer("a".repeat(2000), "text/plain");
     const r = await fetchChecked("u", "text", 1000);
+    expect(r.ok && r.truncated).toBe(true);
     expect(r.ok && r.blob.size).toBe(1000);
     expect(r.ok && r.blob.type).toBe("text/plain");
+  });
+  it("does not mark a complete text at the exact limit as truncated", async () => {
+    globalThis.fetch = answer("abcd", "text/plain");
+    const r = await fetchChecked("u", "text", 4);
+    expect(r.ok && r.truncated).toBe(false);
   });
   it("says network when the request fails or is not ok", async () => {
     globalThis.fetch = vi.fn(async () => {

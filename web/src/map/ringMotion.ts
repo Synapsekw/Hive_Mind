@@ -6,6 +6,8 @@ import { RIM } from "./rim";
 
 const { CX, CY, R } = RIM;
 const TAU = 2 * Math.PI;
+export const TRAIL_TRAVEL_MS = 1500;
+const WAVE_MS = 1550;
 type Ctx = CanvasRenderingContext2D;
 
 function glow(
@@ -146,7 +148,7 @@ export function drawTrail(
     qy = CY + R * 0.7 * Math.sin(a);
   let running = false;
   for (let j = 0; j < (split ? 2 : 1); j++) {
-    const age = (elapsed - 260 * j) / 1500;
+    const age = (elapsed - 260 * j) / TRAIL_TRAVEL_MS;
     if (age >= 1.55) continue;
     running = true;
     if (age < 0) continue;
@@ -173,4 +175,80 @@ export function drawTrail(
     }
   }
   return running;
+}
+
+// A fine outline between the band and the start of the data spikes. It
+// belongs to the wheel itself, so its intensity never implies a write.
+const EDGE = 2.4;
+export function drawRimEdge(
+  ctx: Ctx,
+  pal: Palette,
+  px: number,
+  x: number,
+  y: number,
+  radius: number,
+  from: number,
+  to: number,
+  opacity = 1,
+) {
+  ctx.strokeStyle = pal.accent;
+  ctx.globalAlpha = 0.46 * opacity;
+  ctx.lineWidth = 1.2 * px;
+  ctx.beginPath();
+  ctx.arc(x, y, radius + EDGE, from, to);
+  ctx.stroke();
+  ctx.globalAlpha = 0.065 * opacity;
+  ctx.lineWidth = 5 * px;
+  ctx.stroke();
+}
+
+// The first arriving particle sends light along the circumference. The two
+// fronts ease apart and fade. The longer arm follows the writing agent's spin.
+// Both renderers pass the centre and angle in their own drawing coordinates.
+export function drawRimWave(
+  ctx: Ctx,
+  pal: Palette,
+  px: number,
+  x: number,
+  y: number,
+  radius: number,
+  angle: number,
+  mark: AgentMark,
+  elapsed: number,
+  opacity = 1,
+) {
+  const age = (elapsed - TRAIL_TRAVEL_MS) / WAVE_MS;
+  if (age < 0 || age >= 1) return false;
+  const r = radius + EDGE;
+  const reach = Math.min(0.47, (125 * px) / r);
+  const alpha = opacity * (1 - age * age);
+  const progress = 1 - (1 - age) ** 2;
+  const originX = x + r * Math.cos(angle),
+    originY = y + r * Math.sin(angle);
+  glow(ctx, originX, originY, 23 * px, pal.glow, 0.78 * alpha * (1 - age));
+  ctx.lineCap = "round";
+  for (const sign of [-1, 1]) {
+    const span = sign * reach * (sign * mark.spin > 0 ? 1 : 0.64);
+    const head = angle + span * progress;
+    const tail = angle + span * progress * progress;
+    ctx.strokeStyle = pal.accent;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(x, y, r, Math.min(head, tail), Math.max(head, tail));
+    ctx.lineWidth = 2.6 * px;
+    ctx.stroke();
+    ctx.globalAlpha = 0.22 * alpha;
+    ctx.lineWidth = 8 * px;
+    ctx.stroke();
+    const hx = x + r * Math.cos(head),
+      hy = y + r * Math.sin(head);
+    glow(ctx, hx, hy, 12 * px, pal.glow, 0.8 * alpha);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = pal.fg;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 1.95 * px, 0, TAU);
+    ctx.fill();
+  }
+  ctx.lineCap = "butt";
+  return true;
 }

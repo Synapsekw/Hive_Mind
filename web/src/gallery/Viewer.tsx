@@ -25,11 +25,15 @@ import p from "./preview/preview.module.css";
 
 const CSV_VIEW_MAX = 2 * 1024 * 1024;
 
+// The map has just the name and id. Only the server can supply the preview kind there.
+type StageFile = Pick<GalleryFile, "id" | "name"> &
+  Partial<Pick<GalleryFile, "kind" | "size">>;
+
 type Shown =
   | { phase: "opening" }
   | { phase: "image"; url: string }
   | { phase: "pdf"; blob: Blob }
-  | { phase: "text"; blob: Blob }
+  | { phase: "text"; blob: Blob; truncated: boolean }
   | { phase: "csv"; blob: Blob }
   /** The server gave no link. */
   | { phase: "refused" }
@@ -37,12 +41,13 @@ type Shown =
   | { phase: "tile" };
 
 /** Whether the viewer draws this file at all; anything else goes straight to its tile. */
-function previewable(f: GalleryFile): boolean {
+function previewable(f: StageFile): boolean {
   return (
+    f.kind === undefined ||
     f.kind === "image" ||
     f.kind === "text" ||
     f.kind === "csv" ||
-    (f.kind === "pdf" && f.size <= PDF_VIEW_MAX)
+    (f.kind === "pdf" && (f.size === undefined || f.size <= PDF_VIEW_MAX))
   );
 }
 
@@ -51,24 +56,26 @@ function Tile({
   text,
   download,
 }: {
-  file: GalleryFile;
+  file: StageFile;
   text: string;
-  download: () => Promise<boolean>;
+  download?: () => Promise<boolean>;
 }) {
   const [failed, setFailed] = useState(false);
   return (
     <div className={s.instead}>
-      <Sheet file={file} />
+      <Sheet file={{ name: file.name, kind: file.kind ?? "other" }} />
       <p role="status" className={s.insteadText}>
         {text}
       </p>
-      <button
-        type="button"
-        className={s.secondary}
-        onClick={async () => setFailed(!(await download()))}
-      >
-        Download
-      </button>
+      {download && (
+        <button
+          type="button"
+          className={s.secondary}
+          onClick={async () => setFailed(!(await download()))}
+        >
+          Download
+        </button>
+      )}
       {failed && (
         <p role="alert" className={s.refused}>
           Couldn&apos;t download the file.
@@ -79,22 +86,25 @@ function Tile({
 }
 
 /** One file on the stage. Keyed by the file, so each file starts from "opening". */
-function Stage({
+export function Stage({
   file,
-  actions,
+  openFile: open,
+  fitWidth,
+  download,
 }: {
-  file: GalleryFile;
-  actions: ViewerProps["actions"];
+  file: StageFile;
+  openFile: ViewerProps["actions"]["openFile"];
+  fitWidth?: boolean;
+  download?: () => Promise<boolean>;
 }) {
   const shows = previewable(file);
   const [shown, setShown] = useState<Shown>(
     shows ? { phase: "opening" } : { phase: "tile" },
   );
-  const openFile = useRef(actions.openFile);
+  const openFile = useRef(open);
   useEffect(() => {
-    openFile.current = actions.openFile;
+    openFile.current = open;
   });
-  const download = useDownload(actions.downloadFile, file.id);
 
   useEffect(() => {
     if (!shows) return;
@@ -110,7 +120,8 @@ function Stage({
       if (!live) return;
       if (!link) return setShown({ phase: "refused" });
       // The link must be for the kind the file is listed as; anything else is not drawn.
-      if (link.kind !== file.kind) return setShown({ phase: "tile" });
+      if (file.kind !== undefined && link.kind !== file.kind)
+        return setShown({ phase: "tile" });
       if (link.kind === "image")
         return setShown({ phase: "image", url: link.url });
       const max =
@@ -124,6 +135,12 @@ function Stage({
       const got = await fetchChecked(link.url, link.kind, max, abort.signal);
       if (!live) return;
       if (!got.ok) return setShown({ phase: "tile" });
+      if (link.kind === "text")
+        return setShown({
+          phase: "text",
+          blob: got.blob,
+          truncated: got.truncated,
+        });
       setShown({ phase: link.kind, blob: got.blob });
     })();
     return () => {
@@ -141,7 +158,15 @@ function Stage({
       );
     case "refused":
       return (
-        <Tile file={file} text="Couldn't open the file." download={download} />
+        <Tile
+          file={file}
+          text={
+            file.kind === undefined
+              ? "Preview unavailable. Try downloading the file."
+              : "Couldn't open the file."
+          }
+          download={download}
+        />
       );
     case "tile":
       return (
@@ -162,13 +187,13 @@ function Stage({
         />
       );
     case "pdf":
-      return <PdfView blob={shown.blob} name={file.name} />;
+      return <PdfView blob={shown.blob} name={file.name} fitWidth={fitWidth} />;
     case "text":
       return (
         <TextView
           blob={shown.blob}
           name={file.name}
-          truncated={file.size > TEXT_VIEW_MAX}
+          truncated={shown.truncated || (file.size ?? 0) > TEXT_VIEW_MAX}
         />
       );
     case "csv":
@@ -322,7 +347,12 @@ export function Viewer({
       )}
       <div className={p.body} data-aside={aside ? "" : undefined}>
         <div className={s.stage}>
-          <Stage key={file.id} file={file} actions={actions} />
+          <Stage
+            key={file.id}
+            file={file}
+            openFile={actions.openFile}
+            download={download}
+          />
         </div>
         {aside && <aside className={p.aside}>{aside}</aside>}
       </div>

@@ -1,9 +1,9 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { openNote } from "../app/vault/actions";
-const Markdown = dynamic(() =>
-  import("../vault/Markdown").then((m) => m.Markdown),
-);
+import { SAMPLES } from "../app/dev/gallery/samples";
+import { downloadFile, openFile } from "../app/gallery/actions";
+import { useDownload } from "../gallery/useDownload";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { quietTarget } from "../shell/FoldProvider";
 import { agoWords } from "./ago";
@@ -12,6 +12,16 @@ import type { CameraApi } from "./MapCanvas";
 import type { MapModel } from "./types";
 import { stepWheel, wheelGesture } from "./wheel";
 import s from "./map.module.css";
+
+const FileStage = dynamic(
+  () => import("../gallery/Viewer").then((m) => m.Stage),
+  {
+    loading: () => <p role="status">Opening file…</p>,
+  },
+);
+const Markdown = dynamic(() =>
+  import("../vault/Markdown").then((m) => m.Markdown),
+);
 
 export function WheelReader({
   reader,
@@ -43,12 +53,13 @@ export function WheelReader({
   const { items, at } = reader;
   const slot = items[at],
     node = slot && model.nodes[slot.i];
-  const reading =
-    !!node &&
-    !node.locked &&
-    node.kind === "note" &&
-    node.id !== null &&
-    opened === node.id;
+  const file = node?.kind === "file";
+  const openLabel = file ? "Open file" : "Read note";
+  const itemKey =
+    node?.id && !node.locked && (node.kind === "note" || file)
+      ? node.kind + ":" + node.id
+      : null;
+  const reading = itemKey !== null && opened === itemKey;
   if (opened !== null && !reading) setOpened(null);
   const close = () => {
     setOpened(null);
@@ -242,13 +253,26 @@ export function WheelReader({
                 : ""}
             </p>
           </div>
-          {reading && (
-            <NoteBody
-              key={node.id + ":" + node.updatedAt}
-              id={node.id!}
-              demo={demo}
-              folder={node.folder}
-            />
+          {reading && node.id && (
+            <section
+              key={itemKey + ":" + node.updatedAt}
+              aria-label={file ? "File contents" : "Note contents"}
+              data-note-text=""
+              ref={focusContents}
+              tabIndex={0}
+              className={file ? s.fileStage : s.noteText}
+            >
+              {file ? (
+                <FileBody
+                  id={node.id}
+                  name={node.title}
+                  folder={node.folder}
+                  demo={demo}
+                />
+              ) : (
+                <NoteBody id={node.id} demo={demo} folder={node.folder} />
+              )}
+            </section>
           )}
           <div className={s.readActions}>
             {items.length > 1 && (
@@ -267,16 +291,19 @@ export function WheelReader({
                 </button>
               </>
             )}
-            {node.kind === "note" && !node.locked && node.id && (
+            {itemKey && node.id && (
               <>
                 <button
                   ref={readButton}
                   aria-expanded={reading}
-                  onClick={() => (reading ? close() : setOpened(node.id))}
+                  onClick={() => (reading ? close() : setOpened(itemKey))}
                 >
-                  {reading ? "Close note" : "Read note"}
+                  {reading ? "Close " + node.kind : openLabel}
                 </button>
-                {reading && !demo && (
+                {reading && !demo && file && (
+                  <Download key={node.id} id={node.id} />
+                )}
+                {reading && !demo && !file && (
                   <Link
                     className={s.primaryLink}
                     prefetch={false}
@@ -302,6 +329,78 @@ export function WheelReader({
   );
 }
 
+function focusContents(el: HTMLElement | null) {
+  el?.focus({ preventScroll: true });
+}
+
+function Download({ id }: { id: string }) {
+  const download = useDownload(downloadFile, id);
+  const [failed, setFailed] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={async () => setFailed(!(await download()))}
+      >
+        Download
+      </button>
+      {failed && <span role="alert">Couldn’t download the file.</span>}
+    </>
+  );
+}
+
+function FileBody({
+  id,
+  name,
+  folder,
+  demo,
+}: {
+  id: string;
+  name: string;
+  folder?: string;
+  demo: boolean;
+}) {
+  // Only fixture names choose sample content. For real files openFile returns the
+  // stored kind after a fresh database read with the member's session.
+  const sample = demo && (
+    <strong>
+      Sample file · {folder} / {name}
+    </strong>
+  );
+  if (demo && !/\.pdf\b/i.test(name)) {
+    const excerpts: Record<string, string> = {
+      Proposal:
+        "We propose two site visits, followed by a review with the operations team. The handover includes annotated photos and a list of open items.",
+      Deck: "Slide 1 · Project update. The team has completed the first site visit. Next up is a review of the access plan with the site manager.",
+      "Rate card":
+        "Site survey · AED 1,200 per day. Photo review · AED 300 per set. Travel is billed separately.",
+    };
+    return (
+      <>
+        {sample}
+        <p>
+          {excerpts[name.split(".")[0]] ??
+            "The project team is reviewing this document."}
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      {sample}
+      <div className={s.filePreview}>
+        <FileStage
+          fitWidth
+          file={{ id, name }}
+          openFile={
+            demo ? async () => ({ kind: "pdf", url: SAMPLES.pdf }) : openFile
+          }
+        />
+      </div>
+    </>
+  );
+}
+
 // Mounted for a single explicit read. Remounting on note or version change
 // discards the previous body immediately, even if its request is still pending.
 function NoteBody({
@@ -314,9 +413,7 @@ function NoteBody({
   folder?: string;
 }) {
   const [result, setResult] = useState<{ body: string; cut: boolean } | null>();
-  const ref = useRef<HTMLElement>(null);
   useEffect(() => {
-    ref.current?.focus({ preventScroll: true });
     if (demo) return;
     let active = true;
     openNote(id).then(
@@ -338,14 +435,7 @@ function NoteBody({
     };
   }, [id, demo]);
   return (
-    <section
-      role="region"
-      aria-label="Note contents"
-      data-note-text=""
-      ref={ref}
-      tabIndex={0}
-      className={s.noteText}
-    >
+    <>
       {demo ? (
         <>
           <strong>Sample note · {folder}</strong>
@@ -373,6 +463,6 @@ function NoteBody({
           {result.cut && <p>Showing a shortened preview.</p>}
         </>
       )}
-    </section>
+    </>
   );
 }
