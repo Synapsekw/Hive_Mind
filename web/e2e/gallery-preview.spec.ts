@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const card = (page: Page, name: string) =>
   page
-    .getByRole("main", { name: "Gallery" })
+    .getByRole("main", { name: "Library" })
     .getByRole("button", { name: new RegExp(`^${escaped(name)}`) });
 
 async function open(page: Page) {
@@ -13,7 +13,7 @@ async function open(page: Page) {
     throw new Error(`unexpected dialog: ${d.message()}`);
   });
   await page.goto("/dev/gallery?vault=1", { waitUntil: "networkidle" });
-  await expect(page.getByRole("main", { name: "Gallery" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Library" })).toBeVisible();
 }
 async function view(page: Page, name: string) {
   await card(page, name).click();

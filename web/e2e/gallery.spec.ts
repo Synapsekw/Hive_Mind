@@ -67,7 +67,7 @@ async function open(page: Page, query = "") {
     throw new Error(`unexpected dialog: ${d.message()}`);
   });
   await page.goto(`/dev/gallery${query}`, { waitUntil: "networkidle" });
-  await expect(page.getByRole("main", { name: "Gallery" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Library" })).toBeVisible();
 }
 
 type Call = { name: string; args: unknown[] };
@@ -96,7 +96,7 @@ function watch(page: Page) {
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const main = (page: Page) => page.getByRole("main", { name: "Gallery" });
+const main = (page: Page) => page.getByRole("main", { name: "Library" });
 const cards = (page: Page) => main(page).locator("[data-file]");
 const card = (page: Page, f: GalleryFile) =>
   main(page).getByRole("button", { name: new RegExp(`^${escaped(f.name)}`) });
@@ -147,7 +147,7 @@ test("the rail marks Gallery as the current page", async ({ page }) => {
   await expect(
     page
       .getByRole("navigation", { name: "Main" })
-      .getByRole("link", { name: "Gallery" }),
+      .getByRole("link", { name: "Library" }),
   ).toHaveAttribute("aria-current", "page");
 });
 

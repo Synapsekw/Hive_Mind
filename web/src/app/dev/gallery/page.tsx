@@ -1,3 +1,4 @@
+import { Fixture as ApprovedFixture } from "../approved/Fixture";
 import { notFound } from "next/navigation";
 import { fixtureGallery, fixtureVault } from "../../../gallery/fixture";
 import { SAMPLES } from "./samples";
@@ -27,6 +28,7 @@ export default async function DevGalleryPage({
 }) {
   if (process.env.NODE_ENV === "production") notFound();
   const q = await searchParams;
+  if (one(q.approved) === "1") return <ApprovedFixture list stale={false} />;
   let data =
     one(q.empty) === "1"
       ? {

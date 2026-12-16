@@ -329,7 +329,7 @@ export function Viewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const box = dialog.current;
-      if (!box) return;
+      if (!box || box.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();

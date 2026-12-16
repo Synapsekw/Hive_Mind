@@ -75,7 +75,7 @@ const DESTINATIONS = [
   {
     key: "gallery",
     href: "/gallery",
-    name: "Gallery",
+    name: "Library",
     icon: (
       <svg aria-hidden="true" {...ICON}>
         <rect x="2" y="2.5" width="12" height="11" rx="1.5" />

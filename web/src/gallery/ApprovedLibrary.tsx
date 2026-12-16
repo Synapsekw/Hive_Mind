@@ -31,7 +31,7 @@ export function DocumentList({
   actions: ApprovalActions;
   mine?: boolean;
   query?: string;
-  choose: (row: ApprovedDocument) => void;
+  choose: (row: ApprovedDocument, term: string) => void;
 }) {
   const [input, setInput] = useState(query);
   const [term, setTerm] = useState(query);
@@ -94,7 +94,7 @@ export function DocumentList({
           className={s.item}
           type="button"
           key={doc.approval_id}
-          onClick={() => choose(doc)}
+          onClick={() => choose(doc, term)}
         >
           <strong dir="auto">{doc.title}</strong>
           <Summary doc={doc} />
@@ -208,6 +208,43 @@ function Reader({
         >
           Copy citation
         </button>
+
+        <button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(
+                "Use Hive Mind to call hive_read_document with document_id " +
+                  doc.document_id +
+                  " and approval_id " +
+                  doc.approval_id +
+                  ". Read all parts and summarize the key facts for my report. Include a citation with the title, revision, approval date and source link. Flag partial coverage or missing facts. If the version has changed, ask for the latest approved link.",
+              );
+              setMessage("AI prompt copied");
+            } catch {
+              setMessage(
+                "Copy the citation link and paste it into a chat with Hive Mind enabled.",
+              );
+            }
+          }}
+        >
+          Copy AI prompt
+        </button>
+        <button
+          onClick={async () => {
+            const result = await actions
+              .original(doc.document_id, doc.approval_id)
+              .catch(() => null);
+            if (result) window.location.assign(result.url);
+            else
+              setMessage(
+                "Couldn’t download this version. Check the latest approval and your access.",
+              );
+          }}
+        >
+          Download original
+        </button>
+      </div>
+      <div className={s.row}>
         <a href={href}>Citation link</a>
         <a href={approvedLink(doc.document_id)}>Latest version</a>
       </div>
@@ -240,6 +277,7 @@ export function ApprovedLibrary({
   inbox?: number;
 }) {
   const [target, setTarget] = useState(initial);
+  const [search, setSearch] = useState(query);
   function open(t: Target | null) {
     setTarget(t);
     window.scrollTo(0, 0);
@@ -271,20 +309,22 @@ export function ApprovedLibrary({
             <header>
               <h1>Approved documents</h1>
               <p>
-                Only the latest version approved by each file owner appears
-                here. Your connected AI can read this text too.
+                Find the current approved version of each document you can
+                access. Connected Claude and ChatGPT can read the same approved
+                text.
               </p>
             </header>
             <DocumentList
               actions={actions}
-              query={query}
-              choose={(doc) =>
+              query={search}
+              choose={(doc, term) => {
+                setSearch(term);
                 open({
                   id: doc.document_id,
                   approval: doc.approval_id,
                   part: 1,
-                })
-              }
+                });
+              }}
             />
           </>
         )}

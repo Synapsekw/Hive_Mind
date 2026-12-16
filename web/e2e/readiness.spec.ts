@@ -39,6 +39,9 @@ test("Remote setup opens from welcome and verifies by asking Claude, without cre
   expect(await copy("Copy connection check")).toMatch(
     /hive_overview.*workspace/,
   );
+  expect(await copy("Copy approved document prompt")).toMatch(
+    /hive_search_documents.*hive_read_document.*revision/i,
+  );
   expect(await copy("Copy private note prompt")).toMatch(
     /new private note.*read/i,
   );

@@ -16,6 +16,7 @@ import {
 import { Shell } from "../shell/Shell";
 import { AddToFolder } from "./AddToFolder";
 import { DRAG_TYPE, FileCard } from "./FileCard";
+import { ApprovalControl } from "./ApprovalControl";
 import { Facts, FilePanel } from "./FilePanel";
 import { FilterBar } from "./FilterBar";
 import {
@@ -664,7 +665,7 @@ export function Gallery({
       <div data-workspace="" className={s.page} inert={modal || undefined}>
         <Shell current="gallery" inbox={inbox} />
         <main
-          aria-label="Gallery"
+          aria-label="Library"
           className={`${s.panel} rise`}
           data-panel={picked ? "" : undefined}
           style={{ "--rise-delay": "0.08s" } as CSSProperties}
@@ -825,13 +826,23 @@ export function Gallery({
           }}
           onClose={closeViewer}
           aside={
-            <Facts
-              file={viewed}
-              session={sessionOf(viewed)}
-              folders={ordered}
-              holding={holdingOf(viewed.id)}
-              now={now}
-            />
+            <>
+              {viewed.mine && actions.approval && (
+                <ApprovalControl
+                  key={viewed.id}
+                  file={viewed}
+                  actions={actions}
+                  approvals={actions.approval}
+                />
+              )}
+              <Facts
+                file={viewed}
+                session={sessionOf(viewed)}
+                folders={ordered}
+                holding={holdingOf(viewed.id)}
+                now={now}
+              />
+            </>
           }
           toolbar={
             <AddToFolder

@@ -161,7 +161,7 @@ test("folded, every destination and the account and agents buttons keep their na
   await open(page);
   await widthIs(leftRail(page), 44);
   const nav = page.getByRole("navigation", { name: "Main" });
-  for (const name of ["Map", "Vault", "Gallery", "Inbox", "Settings"]) {
+  for (const name of ["Map", "Vault", "Library", "Inbox", "Settings"]) {
     const link = nav.getByRole("link", { name: new RegExp(`^${name}`) });
     await expect(link).toBeVisible();
     await expect(link).toHaveAccessibleName(new RegExp(`^${name}`));

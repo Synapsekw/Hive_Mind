@@ -336,3 +336,23 @@ export async function readDocument(displayed: string, target: Target) {
     return error ? null : data;
   });
 }
+
+// An old citation must never silently download a replacement. Read the
+// pinned revision again under the same person's session before signing.
+export async function approvedOriginal(
+  displayed: string,
+  id: string,
+  approval: string,
+) {
+  if (!isUuid(id) || !isUuid(approval)) return null;
+  return withSession<{ url: string } | null>(displayed, null, async (db) => {
+    const { data, error } = await db.rpc("read_approved_document", {
+      p_hive: displayed,
+      p_document: id,
+      p_approval: approval,
+      p_part: 1,
+    });
+    if (error || !data || !isUuid(data.file_id)) return null;
+    return downloadIn(db, data.file_id);
+  });
+}

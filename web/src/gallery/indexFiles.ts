@@ -21,7 +21,7 @@ async function extract(
   const max = indexLimit(target);
   if (!max || (!copy && file.size > max && !textFormat(file)))
     return unavailable;
-  if (local) return extractFileText(file, local, signal);
+  if (local) return extractFileText(file, local, signal, true);
   // The owner page batch-signs one source per file. Prefer its fresh link.
   const signed = file.thumb ?? file.sampleUrl;
   const link = signed
@@ -36,7 +36,7 @@ async function extract(
   const blob = await fetchSample(link.url, max, prefix, signal);
   signal.throwIfAborted();
   if (blob === null) throw new Error("Could not read file");
-  return extractFileText(target, blob, signal);
+  return extractFileText(target, blob, signal, true);
 }
 
 export async function indexOne(

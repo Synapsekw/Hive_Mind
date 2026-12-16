@@ -43,8 +43,8 @@ export function AgentSetup({
     <div className={g.setup}>
       <h2 className={g.title}>Which AI do you use?</h2>
       <p>
-        Connect an app to read the notes you can see and save new ones privately
-        in a workspace you choose.
+        Connect an app to read your accessible notes and approved documents. It
+        can save new notes privately in a workspace you choose.
       </p>
       <div className={g.choices}>
         {(["Claude", "ChatGPT"] as const).map((app) => (
@@ -288,6 +288,12 @@ export function CheckPrompts({ write = false }: { write?: boolean }) {
       <Copy
         what="connection check"
         value="Use Hive Mind to run hive_overview and tell me just the name of my workspace."
+        prose
+      />
+      <p>Try an approved document after checking your workspace.</p>
+      <Copy
+        what="approved document prompt"
+        value="Use Hive Mind to find my most recently approved document with hive_search_documents. Read it using hive_read_document and its approval ID. Summarize it with the title, revision, date and source link. Flag partial text. If there is no approved document, tell me."
         prose
       />
       {write && (

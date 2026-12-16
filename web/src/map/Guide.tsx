@@ -7,7 +7,7 @@ import s from "./Guide.module.css";
 const destinations = [
   {
     name: "Approved library",
-    hint: "Team files in Gallery",
+    hint: "Latest versions for you and your AI",
     href: "/gallery?approved=1",
     icon: "M2 6V4a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6Zm5 5 2 2 4-4",
   },

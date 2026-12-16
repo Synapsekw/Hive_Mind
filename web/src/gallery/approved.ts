@@ -36,6 +36,7 @@ export type ApprovalActions = {
     after: string | null,
     mine: boolean,
   ): Promise<Listing | null>;
+  original(id: string, approval: string): Promise<{ url: string } | null>;
   read(target: Target): Promise<Passage | null>;
 };
 

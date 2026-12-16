@@ -56,6 +56,7 @@ export function Fixture({ list, stale }: { list: boolean; stale: boolean }) {
       documents: current.title.includes(q) ? [current] : [],
       next: null,
     }),
+    original: async () => null,
     read: async (t) =>
       t.approval && t.approval !== "old"
         ? null

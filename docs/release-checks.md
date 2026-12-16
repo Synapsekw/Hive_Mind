@@ -14,7 +14,7 @@ The development fixtures contain synthetic notes and never need a hosted session
 
 For each step, record the build, schema revision, test platform, UTC time and result. Keep notes, access links, keys and credentials out of evidence.
 
-1. Start with a signed-out note link. Authenticate by password and by email. Try a different active hive, an expired invitation, a revoked invitation and a new account that skips the initial password prompt. Confirm the switch is explicit. Set a password from Account using a fresh code.
+1. Start with a signed-out note link. Authenticate by password and by email. Try a different active hive, an expired invitation, a revoked invitation and a new account that opens the welcome guide. Confirm the switch is explicit. Set a password from Account using a fresh code.
 2. Connect a local client and a hosted connector to different workspaces. Confirm that approval alone leaves the connection waiting. Run `hive_overview` and verify the intended identity. Save a private note and check both Vault and the wheel.
 3. Open the same hive in two browsers. Read a shared note, then write it. Watch for cyan dotted motion toward the reader and amber motion toward the note. Hide and resume a browser, revoke the agent, withdraw sharing and check the third member never receives a private target or title. No action should replay as a second write.
 4. Attempt stale approval in Inbox. Keep the previous published text visible until the exact next revision is approved. Run two appends, retry one and compare history. Withdraw a pending proposal. Restore a manually deleted note. Expect a new private copy without renewed links.
@@ -28,3 +28,12 @@ For each step, record the build, schema revision, test platform, UTC time and re
 3. As the file owner, open **Search in** from the left end of the search field. Choose **Index my files** and **Start indexing** to process existing files. Use an account authorized to read those files and keep the tab open. Each owner controls their own backlog. Stop and restart to resume from the remaining files.
 4. Verify that sharing through a home note makes its file and excerpt searchable for the intended reader. Revoke access, refresh and search again as that reader. Both should disappear. Replace the source and verify its earlier text disappears before indexing the replacement.
 5. Check large files and expired links. Confirm the file details explain partial coverage or metadata-only search. Recordings without transcripts and scans without text have no automatic transcription or OCR. ZIP search covers entry names.
+
+## Department workflow
+
+1. Apply `20261216172552_approved_documents.sql` after the Gallery migration. Configure [the connector](hosted-db-bringup.md#hosting-and-the-connector) and public client IDs. Refresh tools after updating the connector and web build.
+2. Invite a test colleague. Follow Continue and Join, then open Approved library from the welcome guide. Close it, reopen Guide and create a private note without installing anything.
+3. Open Connect AI and test each provider with an ordinary member. Verify the workspace using the supplied prompt. For ChatGPT check the callback with the owner first.
+4. Upload a searchable sample from Library and select a note shared with that colleague. Check the actual preview, Review for AI, readers and text. Approve. In a new chat ask for a summary and open the cited revision. Verify an unrelated user sees neither title nor passage.
+5. Upload a revision with a changed date or price. Confirm the draft has no effect. Choose Replace an approved document and select the previous file. Ask again in a fresh chat. Verify the new facts and revision, the older citation’s warning and the latest link. Withdraw and repeat. Never use real department material for testing.
+6. Open a DOCX, PDF, spreadsheet, presentation and unsupported or oversized example. Confirm readable previews where possible, with a file summary and download otherwise.

@@ -17,7 +17,7 @@ const DRAWING = file("process-diagram.svg");
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const card = (page: Page, f: GalleryFile) =>
   page
-    .getByRole("main", { name: "Gallery" })
+    .getByRole("main", { name: "Library" })
     .getByRole("button", { name: new RegExp(`^${escaped(f.name)}`) });
 /** Enter opens the file from its cover. */
 async function view(page: Page, f: GalleryFile) {
@@ -34,7 +34,7 @@ async function open(page: Page, query = "") {
   await page.goto(`/dev/gallery${query}`, {
     waitUntil: "networkidle",
   });
-  await expect(page.getByRole("main", { name: "Gallery" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Library" })).toBeVisible();
 }
 
 test("a PDF opens with pdf.js: pages, a page strip, PageDown and zoom", async ({

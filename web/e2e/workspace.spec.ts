@@ -10,7 +10,7 @@ test("the same floating destinations stay under the pointer across the live walk
 }) => {
   await page.goto("/dev/map?live=1", { waitUntil: "networkidle" });
   const start = (await nav(page).boundingBox())!;
-  for (const destination of ["Vault", "Gallery", "Inbox", "Settings", "Map"]) {
+  for (const destination of ["Vault", "Library", "Inbox", "Settings", "Map"]) {
     const link = nav(page).getByRole("link", {
       name: new RegExp("^" + destination),
     });
@@ -131,7 +131,7 @@ test("the short rail stays reachable when scrolling a long page on a phone", asy
   await page.goto("/dev/vault", { waitUntil: "networkidle" });
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(rail(page)).toBeInViewport({ ratio: 1 });
-  await expect(nav(page).getByRole("link", { name: "Gallery" })).toBeInViewport(
+  await expect(nav(page).getByRole("link", { name: "Library" })).toBeInViewport(
     { ratio: 1 },
   );
 });

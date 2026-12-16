@@ -104,3 +104,63 @@ it("binds index writes to the displayed library and the original revision", asyn
     p_status: "ready",
   });
 });
+it("approval operations reject stale teams, malformed requests and unpinned continuations before a database call", async () => {
+  const other = guards.member,
+    team = guards.current;
+  expect(await gallery.reviewDocument(other, team)).toBeNull();
+  expect(
+    await gallery.approveDocument(team, other, "invalid", null),
+  ).toBeNull();
+  expect(
+    await gallery.approveDocument(other, other, "a".repeat(64), null),
+  ).toBeNull();
+  expect(await gallery.withdrawDocument(other, team)).toBe(false);
+  expect(await gallery.searchDocuments(other, "", null, true)).toBeNull();
+  expect(
+    await gallery.searchDocuments(team, "q".repeat(201), null, false),
+  ).toBeNull();
+  expect(
+    await gallery.readDocument(team, { id: other, approval: null, part: 2 }),
+  ).toBeNull();
+  expect(
+    await gallery.readDocument(other, { id: other, approval: other, part: 1 }),
+  ).toBeNull();
+  expect(guards.rpc).not.toHaveBeenCalled();
+});
+it("uses the last visible document as cursor and forwards the exact approval stamp", async () => {
+  const team = guards.current;
+  const rows = Array.from({ length: 21 }, (_, i) => ({
+    document_id: String(i),
+  }));
+  guards.rpc.mockResolvedValueOnce({ data: rows, error: null });
+  expect(await gallery.searchDocuments(team, "  River ", null, true)).toEqual({
+    documents: rows.slice(0, 20),
+    next: "19",
+  });
+  expect(guards.rpc).toHaveBeenLastCalledWith("search_approved_documents", {
+    p_hive: team,
+    p_query: "River",
+    p_after: null,
+    p_mine: true,
+  });
+  guards.rpc.mockResolvedValueOnce({ data: null, error: null });
+  await gallery.approveDocument(team, guards.member, "b".repeat(64), team);
+  expect(guards.rpc).toHaveBeenLastCalledWith("approve_document", {
+    p_hive: team,
+    p_file: guards.member,
+    p_stamp: "b".repeat(64),
+    p_replace: team,
+  });
+});
+it("an expired citation cannot create a download link", async () => {
+  guards.rpc.mockResolvedValueOnce({ data: null, error: null });
+  expect(
+    await gallery.approvedOriginal(
+      guards.current,
+      guards.member,
+      guards.current,
+    ),
+  ).toBeNull();
+  expect(guards.from).not.toHaveBeenCalled();
+  expect(guards.storage).not.toHaveBeenCalled();
+});

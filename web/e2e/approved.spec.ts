@@ -54,3 +54,35 @@ test("a stale citation requires an explicit request for the current version", as
   await page.getByRole("button", { name: "Open latest version" }).click();
   await expect(page.getByText(/Current terms/)).toBeVisible();
 });
+
+test("the map guide opens the approved Library and the latest source", async ({
+  page,
+}) => {
+  await page.goto("/dev/map?live=1&welcome=1", { waitUntil: "networkidle" });
+  await page.getByRole("link", { name: /Approved library/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Approved documents" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /River 2025/ }).click();
+  await expect(page.getByText("Current terms")).toBeVisible();
+});
+test("a colleague can use this document with AI and return to their search", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/dev/approved?list=1");
+  const query = page.getByRole("searchbox");
+  await query.fill("River");
+  await query.press("Enter");
+  await page.getByRole("button", { name: /River 2025/ }).click();
+  await page.getByRole("button", { name: "Copy AI prompt" }).click();
+  await expect(page.getByText("AI prompt copied")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(
+    /hive_read_document.*river.*old.*citation/,
+  );
+  await page.getByRole("button", { name: "Download original" }).click();
+  await expect(page.getByText(/Couldn’t download/)).toBeVisible();
+  await page.getByRole("button", { name: /Approved documents/ }).click();
+  await expect(query).toHaveValue("River");
+});

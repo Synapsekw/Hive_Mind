@@ -4,6 +4,7 @@ import {
   reviewDocument,
   approveDocument,
   withdrawDocument,
+  approvedOriginal,
   readDocument,
   searchDocuments,
 } from "./actions";
@@ -40,6 +41,7 @@ function approvalActions(hive: string) {
     approve: approveDocument.bind(null, hive),
     withdraw: withdrawDocument.bind(null, hive),
     search: searchDocuments.bind(null, hive),
+    original: approvedOriginal.bind(null, hive),
     read: readDocument.bind(null, hive),
   };
 }

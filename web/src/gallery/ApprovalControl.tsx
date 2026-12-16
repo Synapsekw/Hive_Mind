@@ -232,8 +232,9 @@ export function ApprovalControl({ file, actions, approvals }: Props) {
                 <div>
                   <strong>{readers}</strong>
                   <p>
-                    Approval lets current and future readers’ connected AI use
-                    the text below. It keeps file access unchanged.
+                    Anyone who can read this file can use the approved text with
+                    Claude or ChatGPT. This includes people you share it with
+                    later.
                   </p>
                   {readers === "Only you" && (
                     <p>

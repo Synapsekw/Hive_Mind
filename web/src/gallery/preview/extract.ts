@@ -46,6 +46,7 @@ function result(text: string, partial = false): Extraction {
 async function pdfText(
   source: Blob,
   signal?: AbortSignal,
+  labeled = false,
 ): Promise<Extraction> {
   if ((await source.slice(0, 5).text()) !== "%PDF-") return UNAVAILABLE;
   const doc = await openPdf(await source.arrayBuffer(), signal);
@@ -55,13 +56,20 @@ async function pdfText(
       signal?.throwIfAborted();
       const page = await doc.getPage(n);
       const stream = page.streamTextContent().getReader();
+      let needsLabel = labeled;
       try {
         while (text.length <= MAX_CHARS) {
           signal?.throwIfAborted();
           const { done, value } = await stream.read();
           if (done) break;
           for (const item of value.items) {
-            if ("str" in item) text += item.str + (item.hasEOL ? "\n" : " ");
+            if ("str" in item) {
+              if (needsLabel && item.str.trim()) {
+                text += "[Page " + n + "]\n";
+                needsLabel = false;
+              }
+              text += item.str + (item.hasEOL ? "\n" : " ");
+            }
             if (text.length > MAX_CHARS) break;
           }
         }
@@ -82,6 +90,7 @@ export async function extractFileText(
   file: GalleryFile,
   source: Blob,
   signal?: AbortSignal,
+  labeled = false,
 ): Promise<Extraction> {
   signal?.throwIfAborted();
   const limit = indexLimit(file);
@@ -105,7 +114,7 @@ export async function extractFileText(
     } else if (source.size > limit) {
       return UNAVAILABLE;
     } else if (file.kind === "pdf") {
-      extracted = await pdfText(source, signal);
+      extracted = await pdfText(source, signal, labeled);
     } else {
       const { archiveText } = await import("./archive");
       const { text, partial } = await archiveText(
@@ -113,6 +122,7 @@ export async function extractFileText(
         source,
         MAX_CHARS,
         signal,
+        labeled,
       );
       extracted = result(text, partial);
     }
