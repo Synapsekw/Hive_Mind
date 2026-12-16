@@ -41,7 +41,7 @@ const likePrefix = (folder: string) => `${folder.replace(/[\\%_]/g, "\\$&")}/%`;
 /** The file index. `storage_path`, `preview_path`, `source_path`, `workspace_id` and `member_id`
  * are used here and not returned as they are. */
 export const FILE_COLUMNS =
-  "id,member_id,workspace_id,note_id,storage_path,name,mime,size_bytes,created_at,kind,session_id,vault_path,source_path,dated_at,preview_path";
+  "id,member_id,workspace_id,note_id,storage_path,name,mime,size_bytes,created_at,kind,session_id,vault_path,source_path,dated_at,preview_path,index_version,gallery_text(status)";
 export const NOTE_COLUMNS = "id,title,member_id,access:gallery_access";
 /** Never `client_key`: it is the agent's own handle on the session. */
 const SESSION_COLUMNS =
@@ -51,6 +51,7 @@ export const BUCKET = "files";
 /** Signed links live ten minutes. */
 export const LINK_SECONDS = 600;
 const PAGE = 200;
+const INDEX_PAGE = 20;
 const IDS_PER_REQUEST = 50;
 /** The most folder memberships the first page reads; a person with more sees the newest files'. */
 const MEMBERSHIPS = 5000;
@@ -166,6 +167,42 @@ export function thumbPath(r: Row): string | null {
 /** True when the row has a card thumbnail. */
 export const hasThumb = (r: Row): boolean => thumbPath(r) !== null;
 
+const MB = 1024 * 1024;
+const SOURCE_TEXT =
+  /\.(?:txt|md|markdown|html?|jsonl?|tsv|xml|log|ya?ml|jsx?|tsx?|css|sql|py|sh|ini|toml|rtf)$/i;
+
+/** One signed source per file. Media players/readers request only the ranges they need. */
+function samplePath(r: Row): string | null {
+  if (thumbPath(r)) return null;
+  const kind = kindOf(r);
+  const path = text(r.storage_path) || null;
+  const size = r.size_bytes;
+  if (typeof size !== "number" || !Number.isFinite(size) || size < 0)
+    return null;
+  if (kind === "audio" || kind === "video") return path;
+  if (kind === "image" && size <= 10 * MB) return path;
+  if (kind === "pdf" && size <= 12 * MB) return path;
+  if ((OFFICE.has(kind) || /\.zip$/i.test(text(r.name))) && size <= 8 * MB)
+    return path;
+  if (
+    size <= 2 * MB &&
+    (kind === "text" ||
+      kind === "csv" ||
+      kind === "web" ||
+      (kind === "other" && SOURCE_TEXT.test(text(r.name))))
+  )
+    return path;
+  return null;
+}
+
+/** The default files query embeds one status. The search RPC projects it directly. */
+function textStatus(r: Row): GalleryFile["textStatus"] {
+  const status = r.text_status ?? (r.gallery_text as Row | null)?.status;
+  return status === "ready" || status === "partial" || status === "unavailable"
+    ? status
+    : null;
+}
+
 /** A file row as the gallery shows it. */
 export function toFile(r: Row, ctx: Context): GalleryFile {
   const id = text(r.id);
@@ -181,8 +218,14 @@ export function toFile(r: Row, ctx: Context): GalleryFile {
       }
     : null;
   const size = r.size_bytes;
+  const sample = samplePath(r);
+  const sampleUrl = sample && ctx.thumbs.get(sample);
   return {
     id,
+    ...(sampleUrl && { sampleUrl }),
+    ...(mine && { indexVersion: text(r.index_version) || id }),
+    ...(typeof r.excerpt === "string" && { excerpt: r.excerpt }),
+    textStatus: textStatus(r),
     name: text(r.name),
     kind: kindOf(r),
     size:
@@ -315,14 +358,18 @@ function toSession(
   };
 }
 
-/** One storage call signing every thumbnail. A failure costs the thumbnails, not the page. */
+/** One storage call signing every thumbnail or sample. A failure leaves the page usable. */
 export async function thumbsFor(
   db: Db,
   files: Row[],
 ): Promise<Map<string, string>> {
   const thumbs = new Map<string, string>();
   const paths = [
-    ...new Set(files.map(thumbPath).filter((p): p is string => !!p)),
+    ...new Set(
+      files
+        .map((r) => thumbPath(r) ?? samplePath(r))
+        .filter((p): p is string => !!p),
+    ),
   ];
   if (paths.length === 0) return thumbs;
   try {
@@ -345,26 +392,26 @@ export async function thumbsFor(
   return thumbs;
 }
 
-/**
- * A page of the caller's own hive, newest first, in at most four bounded waves:
- * 1. the hive (the person's own membership);
- * 2. in parallel: its members, the caller's user, up to 201 files (the 201st only says that more
- *    exist), the caller's folder memberships and, for the first page, the caller's folders and
- *    the vault's folder counts (gallery_vault_folders, bounded by the hive, at most 1,000);
- * 3. in parallel over the 200 shown files: their home notes, references, sessions and one
- *    thumbnail signing call;
- * 4. the titles of the sessions' notes not already read, when there are any.
- */
-async function page(
+/** Keep the simple date-ordered read for browsing. Combined queries are a
+ * single typed RPC so text, metadata, scope and sorting apply before LIMIT. */
+function queryFiles(
   db: PageDb,
+  hiveId: string,
   filter: ServerFilter,
   cursor: Cursor | null,
-  first: boolean,
-): Promise<GalleryLoad> {
-  const hive = await ownHive(db);
-  if (hive === "error") return { state: "error" };
-  if (hive === null) return { state: "no-hive" };
-  const hiveId = hive.id;
+): Promise<Res> {
+  if (
+    filter.q ||
+    filter.extensions?.length ||
+    (filter.scope && filter.scope !== "all") ||
+    (filter.sort && filter.sort !== "latest")
+  ) {
+    return db.rpc("gallery_search", {
+      p_hive: hiveId,
+      p_filter: filter,
+      p_after: cursor,
+    }) as unknown as Promise<Res>;
+  }
 
   // The agent and folder filters are embedded inner joins on the same one read: a file whose
   // session the caller may read with that agent name, or that the caller's own folder holds
@@ -389,14 +436,84 @@ async function page(
     index = index.or(
       `dated_at.lt.${cursor.at},and(dated_at.eq.${cursor.at},id.lt.${cursor.id})`,
     );
-  const filesRead = index
+  return index
     .order("dated_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(PAGE + 1) as unknown as Promise<Res>;
+}
 
+/** Owner-requested indexing walks only missing entries, regardless of the displayed filters.
+ * Use a UUID keyset, so saving text between requests cannot skip the next file. */
+export async function loadIndexPage(
+  db: Db,
+  hiveId: string,
+  memberId: string,
+  after: string | null,
+) {
+  let query = db
+    .from("files")
+    .select(FILE_COLUMNS)
+    .eq("hive_id", hiveId)
+    .eq("member_id", memberId)
+    .is("gallery_text", null);
+  if (after) query = query.gt("id", after);
+  const result = await query
+    .order("id", { ascending: true })
+    .limit(INDEX_PAGE + 1);
+  if (result.error || !result.data) return null;
+  const all = rows(result);
+  const shown = all.slice(0, INDEX_PAGE);
+  const thumbs = await thumbsFor(db, shown);
+  const context: Context = {
+    mine: new Set([memberId]),
+    names: new Map(),
+    notes: new Map(),
+    thumbs,
+  };
+  return {
+    files: shown.map((row) => toFile(row, context)),
+    next: all.length > INDEX_PAGE ? text(shown[INDEX_PAGE - 1]!.id) : null,
+  };
+}
+
+/** Both lists are optional context; a failed lookup still leaves the files usable. */
+function facetsFor(result: Res): Pick<GalleryData, "extensions" | "agents"> {
+  if (result.error || !result.data || typeof result.data !== "object")
+    return {};
+  const { extensions, agents } = result.data as Row;
+  const strings = (values: unknown): values is string[] =>
+    Array.isArray(values) && values.every((v) => typeof v === "string");
+  return {
+    ...(strings(extensions) && { extensions }),
+    ...(strings(agents) && { agents }),
+  };
+}
+
+/**
+ * A page of the caller's own hive, newest first, in at most four bounded waves:
+ * 1. the hive (the person's own membership);
+ * 2. in parallel: its members, the caller's user, up to 201 files (the 201st only says that more
+ *    exist), the caller's folder memberships and, for the first page, the caller's folders and
+ *    the vault's folder counts (at most 1,000) and extension/agent filters (200 each);
+ * 3. in parallel over the 200 shown files: their home notes, references, sessions and one
+ *    thumbnail and sample signing call;
+ * 4. the titles of the sessions' notes not already read, when there are any.
+ */
+async function page(
+  db: PageDb,
+  filter: ServerFilter,
+  cursor: Cursor | null,
+  first: boolean,
+): Promise<GalleryLoad> {
+  const hive = await ownHive(db);
+  if (hive === "error") return { state: "error" };
+  if (hive === null) return { state: "no-hive" };
+  const hiveId = hive.id;
+
+  const filesRead = queryFiles(db, hiveId, filter, cursor);
   const none: Promise<Res> = Promise.resolve({ data: [], error: null });
-  const [members, user, files, folders, memberships, vault] = await Promise.all(
-    [
+  const [members, user, files, folders, memberships, vault, facets] =
+    await Promise.all([
       db
         .from("members")
         .select("id, display_name, user_id")
@@ -421,8 +538,12 @@ async function page(
       first
         ? (db.rpc(VAULT_FOLDERS, { p_hive: hiveId }) as unknown as Promise<Res>)
         : none,
-    ],
-  );
+      first
+        ? (db.rpc("gallery_facets", {
+            p_hive: hiveId,
+          }) as unknown as Promise<Res>)
+        : none,
+    ]);
   if (failed("members query", members)) return { state: "error" };
   if (failed("files query", files)) return { state: "error" };
   if (failed("folders query", folders)) return { state: "error" };
@@ -470,10 +591,12 @@ async function page(
   // MEMBERSHIPS read.
   for (const f of shown) {
     const embedded = f.gallery_folder_files;
-    if (!Array.isArray(embedded)) continue;
+    if (!Array.isArray(embedded) && !filter.folder) continue;
     const fileId = text(f.id);
     const list = inFolders.get(fileId) ?? [];
-    for (const m of embedded as Row[]) {
+    if (filter.folder && !list.includes(filter.folder))
+      list.push(filter.folder);
+    for (const m of Array.isArray(embedded) ? (embedded as Row[]) : []) {
       const folderId = text(m.folder_id);
       if (folderId && !list.includes(folderId)) list.push(folderId);
     }
@@ -526,11 +649,13 @@ async function page(
       memberships: first ? pairs : [],
       vaultFolders,
       vaultCapped,
+      ...facetsFor(facets),
       next:
         all.length > PAGE && last
           ? {
               at: text(last.dated_at) || text(last.created_at),
               id: text(last.id),
+              ...(typeof last.sort_key === "string" && { key: last.sort_key }),
             }
           : null,
     },

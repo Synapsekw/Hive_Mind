@@ -243,3 +243,63 @@ describe("cleanUploadRequest", () => {
       expect(cleanUploadRequest(bad)).toBeNull();
   });
 });
+
+describe("gallery library search", () => {
+  const base = {
+    kinds: [],
+    session: null,
+    owner: null,
+    agent: null,
+    folder: null,
+    vault: null,
+    from: null,
+    to: null,
+  };
+  it("accepts combined filters and normalizes dates and extension alternatives", () => {
+    expect(
+      cleanServerFilter({
+        ...base,
+        q: "  FY 2026  ",
+        extensions: ["PDF", "docx", "pdf"],
+        sort: "name",
+        searchIn: "all",
+        scope: "mine",
+        from: "2026-12-15T00:00:00+04:00",
+        to: "2026-12-16T00:00:00+04:00",
+      }),
+    ).toEqual({
+      ...base,
+      q: "FY 2026",
+      extensions: ["pdf", "docx"],
+      sort: "name",
+      searchIn: "all",
+      scope: "mine",
+      from: "2026-12-14T20:00:00.000Z",
+      to: "2026-12-15T20:00:00.000Z",
+    });
+  });
+  it("rejects malformed criteria instead of broadening the result", () => {
+    for (const patch of [
+      { q: 5 },
+      { q: "x".repeat(201) },
+      { q: "a\u0000b" },
+      { searchIn: "body" },
+      { scope: ["mine"] },
+      { sort: "id" },
+      { extensions: ["*.pdf"] },
+      { extensions: [7] },
+      { extensions: ["a".repeat(17)] },
+      { extensions: Array(65).fill("doc") },
+    ])
+      expect(cleanServerFilter({ ...base, ...patch })).toBeNull();
+  });
+  it("keeps the exact text cursor only for name or folder order", () => {
+    const date = { at: "2026-12-15T14:08:09.000300Z", id: ID };
+    for (const key of ["", "deck (new),.pdf"]) {
+      expect(cleanCursor({ ...date, key }, "folder")).toEqual({ ...date, key });
+      expect(cleanCursor({ ...date, key }, "latest")).toBeNull();
+    }
+    expect(cleanCursor(date, "name")).toBeNull();
+    expect(cleanCursor({ ...date, key: "a".repeat(4097) }, "name")).toBeNull();
+  });
+});

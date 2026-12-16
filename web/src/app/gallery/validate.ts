@@ -3,7 +3,12 @@
 // input; which files a person may read or delete is the database's answer.
 import { KINDS } from "../../gallery/kind";
 import { cleanVaultFolder } from "../../gallery/filters";
-import type { Cursor, Kind, ServerFilter } from "../../gallery/types";
+import type {
+  Cursor,
+  IndexedText,
+  Kind,
+  ServerFilter,
+} from "../../gallery/types";
 import { isUuid } from "../vault/validate";
 
 export { isUuid };
@@ -12,18 +17,27 @@ export { isUuid };
 const BREAKS = /[,()"]/;
 
 /**
- * Where the next page starts, rebuilt from its two known keys. `at` is kept exactly as the
+ * Where the next page starts, rebuilt from the keys for this sort. `at` is kept exactly as the
  * database wrote it (its microseconds decide the order), so it is only checked: a date, at most
  * 40 characters, and nothing that could close or extend the filter.
  */
-export function cleanCursor(v: unknown): Cursor | null {
+export function cleanCursor(
+  v: unknown,
+  sort?: ServerFilter["sort"],
+): Cursor | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
-  const { at, id } = v as Record<string, unknown>;
+  const { at, id, key } = v as Record<string, unknown>;
   if (!isUuid(id)) return null;
   if (typeof at !== "string") return null;
   if (at.length < 1 || at.length > 40) return null;
   if (BREAKS.test(at) || Number.isNaN(Date.parse(at))) return null;
-  return { at, id };
+  if (sort === "name" || sort === "folder") {
+    // Bound as RPC data. Literal punctuation and the empty root folder are valid.
+    if (typeof key !== "string" || key.length > 4096 || key.includes("\0"))
+      return null;
+    return { at, id, key };
+  }
+  return key === undefined ? { at, id } : null;
 }
 
 /** The most ids a filter, a folder add or a page names in one request. */
@@ -91,7 +105,57 @@ function agentOrNull(v: unknown): string | null | undefined {
 /** The filters the server applies, rebuilt from their known keys. Null when any is malformed. */
 export function cleanServerFilter(v: unknown): ServerFilter | null {
   if (!isObject(v)) return null;
-  const { kinds, session, owner, agent, folder, vault, from, to } = v;
+  const {
+    kinds,
+    session,
+    owner,
+    agent,
+    folder,
+    vault,
+    from,
+    to,
+    q,
+    sort,
+    scope,
+    extensions,
+    searchIn,
+  } = v;
+  if (
+    q !== undefined &&
+    (typeof q !== "string" || q.length > 200 || q.includes("\0"))
+  )
+    return null;
+  if (
+    sort !== undefined &&
+    sort !== "latest" &&
+    sort !== "oldest" &&
+    sort !== "name" &&
+    sort !== "folder"
+  )
+    return null;
+  if (
+    scope !== undefined &&
+    scope !== "all" &&
+    scope !== "mine" &&
+    scope !== "shared"
+  )
+    return null;
+  if (
+    searchIn !== undefined &&
+    searchIn !== "all" &&
+    searchIn !== "name" &&
+    searchIn !== "content"
+  )
+    return null;
+  if (
+    extensions !== undefined &&
+    (!Array.isArray(extensions) ||
+      extensions.length > 64 ||
+      !extensions.every(
+        (ext) => typeof ext === "string" && /^[a-z0-9]{1,16}$/i.test(ext),
+      ))
+  )
+    return null;
   // A vault folder goes to the database as a LIKE prefix with its wildcards escaped
   // (load-gallery.ts); `*`, PostgREST's own wildcard, "..", a leading "/" and more than 1,024
   // characters are refused here. Anything that is not a clean folder refuses the whole filter.
@@ -113,6 +177,13 @@ export function cleanServerFilter(v: unknown): ServerFilter | null {
   if (f && t && f >= t) return null;
   if (vf !== null && d !== null) return null; // one folder at a time
   return {
+    ...(q !== undefined && { q: q.trim() }),
+    ...(searchIn !== undefined && { searchIn }),
+    ...(scope !== undefined && { scope }),
+    ...(sort !== undefined && { sort }),
+    ...(extensions !== undefined && {
+      extensions: [...new Set(extensions.map((ext) => ext.toLowerCase()))],
+    }),
     kinds: [...new Set(kinds as Kind[])],
     session: s,
     owner: o,
@@ -167,4 +238,23 @@ export function cleanUploadRequest(v: unknown): UploadRequest | null {
   const d = idOrNull(folderId);
   if (n === undefined || d === undefined) return null;
   return { files: out, noteId: n, folderId: d };
+}
+
+/** Keep extracted content bounded and reject client data from a different source revision. */
+export function cleanIndex(
+  v: unknown,
+): (IndexedText & { version: string }) | null {
+  if (!isObject(v)) return null;
+  const { status, text, version } = v;
+  if (
+    !isUuid(version) ||
+    typeof text !== "string" ||
+    text.length > 65536 ||
+    text.includes("\0")
+  )
+    return null;
+  if (status !== "ready" && status !== "partial" && status !== "unavailable")
+    return null;
+  if (status === "unavailable" ? text !== "" : !text.trim()) return null;
+  return { status, text, version };
 }

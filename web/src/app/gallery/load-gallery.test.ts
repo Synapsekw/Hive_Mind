@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PDF_THUMB_MAX, THUMB_MAX } from "../../gallery/kind";
-import { FILE_COLUMNS, loadGallery, loadPage, NO_FILTER } from "./load-gallery";
+import {
+  FILE_COLUMNS,
+  loadGallery,
+  loadPage,
+  loadIndexPage,
+  NO_FILTER,
+} from "./load-gallery";
 
 const HIVE = "00000000-0000-4000-8000-000000000a01";
 const ME = "00000000-0000-4000-8000-000000000001";
@@ -117,6 +123,8 @@ function stub(
       "limit",
       "in",
       "or",
+      "gt",
+      "is",
       "gte",
       "lt",
       "like",
@@ -326,7 +334,7 @@ describe("loadGallery: the files query", () => {
     const [q] = table(t, "files");
     expect(table(t, "files")).toHaveLength(1);
     expect(args(q!, "select")).toEqual([
-      "id,member_id,workspace_id,note_id,storage_path,name,mime,size_bytes,created_at,kind,session_id,vault_path,source_path,dated_at,preview_path",
+      "id,member_id,workspace_id,note_id,storage_path,name,mime,size_bytes,created_at,kind,session_id,vault_path,source_path,dated_at,preview_path,index_version,gallery_text(status)",
     ]);
     expect(op(q!, "eq").map(([, a]) => a)).toEqual([["hive_id", HIVE]]);
     expect(op(q!, "order").map(([, a]) => a)).toEqual([
@@ -419,6 +427,8 @@ describe("loadGallery: a file", () => {
       mine: true,
       note: null,
       sharing: "private",
+      textStatus: null,
+      indexVersion: fid(1),
       // A PDF up to 5 MB is its own thumbnail.
       thumb: `https://signed/${file(1).storage_path}`,
       session_id: null,
@@ -479,13 +489,13 @@ describe("loadGallery: a file", () => {
     const json = JSON.stringify(data);
     for (const key of ["storage_path", "workspace_id", "member_id", "note_id"])
       expect(json).not.toContain(key);
-    // A signed link names the object it opens, so a thumbnail is the one place a path shows.
+    // Only a signed link names the object it opens.
     const besidesLinks = JSON.stringify(
-      data.files.map((f) => ({ ...f, thumb: null })),
+      data.files.map((f) => ({ ...f, thumb: null, sampleUrl: null })),
     );
     expect(besidesLinks).not.toContain(W1);
     expect(besidesLinks).not.toContain("outputs/");
-    expect(json).not.toContain("outputs/deck");
+    expect(besidesLinks).not.toContain("outputs/deck");
     for (const f of data.files)
       expect(Object.keys(f).sort()).toEqual(
         [
@@ -506,6 +516,8 @@ describe("loadGallery: a file", () => {
           "sharing",
           "size",
           "thumb",
+          "textStatus",
+          ...(f.mine ? ["indexVersion"] : ["sampleUrl"]),
           "vaultDir",
         ].sort(),
       );
@@ -617,7 +629,12 @@ describe("loadGallery: thumbnails", () => {
     const data = await loaded(t);
     expect(t.createSignedUrls).toHaveBeenCalledTimes(1);
     expect(t.createSignedUrls).toHaveBeenCalledWith(
-      [image(1).storage_path, edge.storage_path],
+      [
+        image(1).storage_path,
+        deck(2).storage_path,
+        big.storage_path,
+        edge.storage_path,
+      ],
       600,
     );
     expect(t.buckets).toEqual(["files"]);
@@ -631,9 +648,14 @@ describe("loadGallery: thumbnails", () => {
     ]);
   });
 
-  it("makes no storage call when nothing has a thumbnail", async () => {
+  it("makes no storage call when originals exceed the preview limits", async () => {
     const t = stub(
-      world({ files: [deck(1), file(2, { size_bytes: PDF_THUMB_MAX + 1 })] }),
+      world({
+        files: [
+          deck(1, { size_bytes: 9 * 1024 * 1024 }),
+          file(2, { size_bytes: 13 * 1024 * 1024 }),
+        ],
+      }),
     );
     await loaded(t);
     expect(t.createSignedUrls).not.toHaveBeenCalled();
@@ -762,6 +784,7 @@ describe("loadGallery: sessions, references and folders", () => {
         "gallery_folder_files",
         "gallery_folders",
         "members",
+        "rpc:gallery_facets",
         "rpc:gallery_vault_folders",
       ],
       ["file_references", "sessions", "storage"],
@@ -928,7 +951,7 @@ describe("loadGallery: sessions, references and folders", () => {
     ]);
   });
 
-  it("signs PDFs up to 5 MB and images up to 2 MB, nothing else", async () => {
+  it("keeps the old PDF and image thumbnail caps while signing samples in one call", async () => {
     const MB = 1024 * 1024;
     const smallPdf = file(1, { size_bytes: MB });
     const bigPdf = file(2, { size_bytes: 6 * MB });
@@ -949,7 +972,10 @@ describe("loadGallery: sessions, references and folders", () => {
     expect(t.createSignedUrls).toHaveBeenCalledTimes(1);
     expect(t.createSignedUrls.mock.calls[0]![0]).toEqual([
       smallPdf.storage_path,
+      bigPdf.storage_path,
       smallPng.storage_path,
+      bigPng.storage_path,
+      csv.storage_path,
       edgePdf.storage_path,
     ]);
     expect(data.files.map((f) => f.thumb !== null)).toEqual([
@@ -1261,7 +1287,11 @@ describe("loadGallery: vault files and preview copies", () => {
     expect(data.files[0]!.thumb).toBe(`https://signed/${copy}`);
     expect(data.files[1]!.thumb).toBeNull();
     expect(data.files[2]!.thumb).toBeNull();
-    expect(t.createSignedUrls.mock.calls[0]![0]).toEqual([copy]);
+    expect(t.createSignedUrls.mock.calls[0]![0]).toEqual([
+      copy,
+      file(2).storage_path,
+      deck(3).storage_path,
+    ]);
     // Only the signed link carries the copy's key, as a thumbnail link carries a file's today.
     for (const f of data.files)
       expect(Object.keys(f)).not.toContain("preview_path");
@@ -1279,7 +1309,7 @@ describe("loadGallery: the Vault tree and the vault folder filter", () => {
         ]),
     });
     const data = await loaded(t);
-    expect(t.rpc).toHaveBeenCalledTimes(1);
+    expect(t.rpc).toHaveBeenCalledTimes(2);
     expect(t.rpc).toHaveBeenCalledWith("gallery_vault_folders", {
       p_hive: HIVE,
     });
@@ -1351,5 +1381,136 @@ describe("loadGallery: the Vault tree and the vault folder filter", () => {
     const json = JSON.stringify(data);
     expect(json).not.toContain("secret-name");
     expect(json).not.toContain("x/y.html");
+  });
+});
+
+describe("Gallery library query", () => {
+  it("reads text coverage and library values on first paint, with no extracted body", async () => {
+    const t = stub(
+      world({
+        files: [
+          file(1, { gallery_text: { status: "ready" }, index_version: N1 }),
+          file(2, { member_id: AHMED, gallery_text: null, index_version: N2 }),
+        ],
+      }),
+      {
+        rpc: (name) =>
+          ok(
+            name === "gallery_facets"
+              ? { extensions: ["docx", "pdf"], agents: ["Browser upload"] }
+              : [],
+          ),
+      },
+    );
+    const data = await loaded(t);
+    expect(data.extensions).toEqual(["docx", "pdf"]);
+    expect(data.agents).toEqual(["Browser upload"]);
+    expect(data.files[0]).toMatchObject({
+      indexVersion: N1,
+      textStatus: "ready",
+    });
+    expect(data.files[1]!.textStatus).toBeNull();
+    expect(data.files[1]!.indexVersion).toBeUndefined();
+    expect(data.files[0]!.excerpt).toBeUndefined();
+  });
+  it("binds all search and keyset inputs to one server read across the whole library", async () => {
+    const all = Array.from({ length: 201 }, (_, i) =>
+      file(i + 1, {
+        sort_key: "(same),.pdf",
+        excerpt: "A match",
+        text_status: "partial",
+        body: "must not be sent",
+      }),
+    );
+    const t = stub(world(), { rpc: () => ok(all) });
+    const filter = {
+      ...NO_FILTER,
+      scope: "mine" as const,
+      sort: "name" as const,
+      q: "match",
+      searchIn: "content" as const,
+      extensions: ["pdf", "docx"],
+      folder: F1,
+    };
+    const page = await loadPage(t.db, filter, null);
+    expect(page!.files).toHaveLength(200);
+    expect(page!.files[0]).toMatchObject({
+      excerpt: "A match",
+      textStatus: "partial",
+      folders: [F1],
+    });
+    expect(JSON.stringify(page)).not.toContain("must not be sent");
+    expect(page!.next).toEqual({
+      at: all[199]!.dated_at,
+      id: fid(200),
+      key: "(same),.pdf",
+    });
+    await loadPage(t.db, filter, page!.next);
+    expect(table(t, "files")).toHaveLength(0);
+    expect(t.rpcCalls).toEqual(
+      [null, page!.next].map((p_after) => ({
+        name: "gallery_search",
+        params: { p_hive: HIVE, p_filter: filter, p_after },
+      })),
+    );
+  });
+  it("signs bounded lazy previews and range-capable media together", async () => {
+    const mb = 1024 * 1024;
+    const sources: [string, string, number, boolean][] = [
+      ["image", "photo.png", 10, true],
+      ["image", "huge.png", 10.1, false],
+      ["pdf", "sheet.pdf", 12, true],
+      ["pdf", "huge.pdf", 12.1, false],
+      ["web", "page.html", 2, true],
+      ["other", "upload.htm", 1, true],
+      ["text", "readme.md", 2.1, false],
+      ["csv", "data.csv", 2, true],
+      ["other", "data.json", 1, true],
+      ["other", "archive.zip", 8, true],
+      ["other", "huge.zip", 8.1, false],
+      ["doc", "file.docx", 8, true],
+      ["slides", "deck.pptx", 8.1, false],
+      ["audio", "talk.mp3", 100, true],
+      ["video", "video.mp4", 100, true],
+      ["other", "run.exe", 1, false],
+    ];
+    const files = sources.map(([kind, name, size], i) =>
+      file(i, { kind, name, size_bytes: Math.floor(size * mb) }),
+    );
+    const t = stub(world({ files }));
+    const data = await loaded(t);
+    expect(data.files.map((f) => !!f.sampleUrl)).toEqual(
+      sources.map((x) => x[3]),
+    );
+    expect(t.createSignedUrls).toHaveBeenCalledTimes(1);
+    expect(t.createSignedUrls).toHaveBeenCalledWith(
+      files.filter((_, i) => sources[i]![3]).map((r) => r.storage_path),
+      600,
+    );
+  });
+  it("pages only the owner's missing entries, using the id cursor and a 20-file batch", async () => {
+    const files = Array.from({ length: 21 }, (_, i) => file(i + 1));
+    const t = stub(world({ files }));
+    const page = await loadIndexPage(t.db, HIVE, ME, fid(0));
+    expect(page!.files).toHaveLength(20);
+    expect(page!.files[0]).toMatchObject({ mine: true, indexVersion: fid(1) });
+    expect(page!.next).toEqual(fid(20));
+    const [q] = table(t, "files");
+    expect(op(q!, "eq").map((x) => x[1])).toEqual([
+      ["hive_id", HIVE],
+      ["member_id", ME],
+    ]);
+    expect(args(q!, "is")).toEqual(["gallery_text", null]);
+    expect(args(q!, "gt")).toEqual(["id", fid(0)]);
+    expect(args(q!, "order")).toEqual(["id", { ascending: true }]);
+    expect(args(q!, "limit")).toEqual([21]);
+    expect(t.createSignedUrls.mock.calls[0]![0]).toHaveLength(20);
+
+    // After indexing, the first twenty files no longer match the missing-text query.
+    files.splice(0, 20);
+    const rest = await loadIndexPage(t.db, HIVE, ME, page!.next);
+    expect(args(table(t, "files")[1]!, "gt")).toEqual(["id", fid(20)]);
+    expect(rest!.files.map((f) => f.id)).toEqual([fid(21)]);
+    expect(rest!.next).toBeNull();
   });
 });

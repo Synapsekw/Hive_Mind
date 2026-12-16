@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   Cursor,
+  IndexedText,
   UploadFinish,
   UploadRequest,
   MoveResult,
@@ -26,10 +27,10 @@ import {
   removeFromFolderIn,
   renameFolderIn,
 } from "./folders";
-import { loadPage as loadPageIn } from "./load-gallery";
+import { loadIndexPage, loadPage as loadPageIn } from "./load-gallery";
 import { endUploadIn, finishUploadIn, startUploadIn } from "./upload";
 import { ownHive } from "../own-hive";
-import { cleanCursor, isUuid, cleanServerFilter } from "./validate";
+import { cleanCursor, cleanIndex, isUuid, cleanServerFilter } from "./validate";
 import { deleteIn, downloadIn, findNotesIn, openIn, setHomeIn } from "./write";
 
 const NO: Result = { ok: false };
@@ -94,12 +95,38 @@ export async function loadPage(
   if (!clean) return null;
   let after: Cursor | null = null;
   if (cursor !== null) {
-    after = cleanCursor(cursor);
+    after = cleanCursor(cursor, clean.sort);
     if (!after) return null;
   }
   return withSession<GalleryPage | null>(displayed, null, (db) =>
     loadPageIn(db, clean, after),
   );
+}
+
+export async function indexPage(displayed: string, after: string | null) {
+  if (after !== null && !isUuid(after)) return null;
+  return withSession(displayed, null, (db, member) =>
+    loadIndexPage(db, displayed, member, after),
+  );
+}
+
+export async function saveIndex(
+  displayed: string,
+  id: string,
+  value: IndexedText & { version?: string },
+): Promise<Result> {
+  const clean = cleanIndex(value);
+  if (!isUuid(id) || !clean) return NO;
+  return withSession<Result>(displayed, NO, async (db) => {
+    const { error, data } = await db.rpc("gallery_save_index", {
+      p_hive: displayed,
+      p_file: id,
+      p_version: clean.version,
+      p_text: clean.text,
+      p_status: clean.status,
+    });
+    return { ok: !error && data === true };
+  });
 }
 
 export async function setHome(
