@@ -1,7 +1,7 @@
 ---
 type: north-star
 status: active
-last-updated: 2026-12-16-1505
+last-updated: 2026-12-16-1513
 tags: [project/hive-mind, north-star]
 related:
   - "[[README]]"
@@ -42,7 +42,7 @@ From the master spec §10 — **status + one-line outcome only**. Per-slice deta
 
 ## 3. Now
 
-- **Phase:** Phase 3 is in progress. Members can use the hosted map, Vault, Gallery, Inbox and Settings. The wheel shows agent reads and writes, and the Gallery supports vault folders and previews. Signed desktop distribution and multi-person hosted checks remain open. The [[2026-12-16-1505-colleague-memory-onboarding|colleague onboarding pilot]] tests agent writes and fresh-chat recall beyond the current overview check.
+- **Phase:** Phase 3 is in progress. Members can use the hosted map, Vault, Gallery, Inbox and Settings. The wheel shows agent reads and writes, and the Gallery supports vault folders and previews. Signed desktop distribution and multi-person hosted checks remain open. The [[2026-12-16-1505-colleague-memory-onboarding|onboarding pilot]] covers recall. [[2026-12-16-1513-personal-plan-session-capture|Automatic capture on personal plans]] is a separate proposal.
 - **Branch:** Production `main` is at `c912df5` after PR #13 from `develop`. See [[2026-12-16-1440-live-memory-and-gallery-release]], [[2026-12-16-1435-gallery-tidy-merged]] and [[2026-12-16-1359-memory-activity-and-readiness]]. The release worktree and task branch were removed.
 - **What runs today:** [Hive Mind](https://hive-mind-synapse.netlify.app) serves the app and its `/mcp` connector. The linked Supabase database has all 33 migrations through `20261216093306_member_lifecycle`. Agent sign-in v8 and MCP v6 are live. The local app uses `pnpm dev:web` with `web/.env.local`. See `docs/hosted-db-bringup.md`.
 - **How it is checked:** `pnpm test` (about 600 database and tooling tests plus about 2,450 web unit tests, no Docker) proves the SQL against stand-ins for Supabase auth and storage ([[2026-11-20-gotcha-01-tests-stub-supabase-auth]]). `pnpm test:live` (23 checks; on the Mac 8 run and 8 skip without a person's credentials, and the two-member suite needs Windows) proves the real thing, and the roughly 540 browser tests in `web/e2e` cover the screens on sample data (including 5,000-item map frame checks, which run alone on one worker, only through `--project=perf --no-deps`, and fail when another session runs browser tests at the same time, as any browser run can, since they reuse whatever listens on port 3100; the hub-hover and zoomed-in console checks run on the GPU at retina density, since headless software drawing hides blur cost, [[2026-11-24-gotcha-10-headless-chrome-hides-gpu-shadow-blur-cost]]); CI runs focused Chromium journeys per change. The full suite and serial frame checks run on schedule or manual dispatch.
