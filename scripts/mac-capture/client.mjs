@@ -19,8 +19,7 @@ export function coworkPrompt(p) {
     ". For every turn in this conversation, starting with this one, save my entire message exactly as sent as 001.prompt.txt and your exact final reply as 001.reply.txt before responding. Increment both numbers on each new turn (002, 003, etc.). Never overwrite a turn. No web or external connectors. Create plum.csv there containing name,qty and plum,81 on separate lines. Reply only PLUM-81 ready."
   );
 }
-export function prepare(p) {
-  const hook = new URL("./hook.py", import.meta.url);
+export function prepare(p, hook = new URL("./hook.py", import.meta.url)) {
   if (p.client === "exec") return;
   const codex = p.client === "codex";
   const root = codex ? join(p.folder, ".codex") : join(p.state, "plugin");
@@ -62,12 +61,19 @@ export async function runExec(
   prompt,
   exe = existsSync(bundled) ? bundled : "codex",
   args,
+  signal,
 ) {
   if (p.client !== "exec") throw Error("Not a Codex exec pilot");
   const threadFile = join(p.state, "codex-thread");
   const previous = existsSync(threadFile)
     ? readFileSync(threadFile, "utf8")
     : undefined;
+  if (
+    previous !== undefined &&
+    !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(previous)
+  )
+    throw Error("Invalid Codex thread");
+  signal?.throwIfAborted();
   const number = p.events.filter((e) => e.kind === "prompt").length + 1;
   if (number > 1 && !previous) throw Error("No Codex thread to resume");
   args ??= [
@@ -93,14 +99,17 @@ export async function runExec(
       .filter((k) => process.env[k])
       .map((k) => [k, process.env[k]]),
   );
+  if (signal) env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
   const child = spawn(exe, args, {
     cwd: p.folder,
+    signal,
     env,
     stdio: ["pipe", "pipe", "ignore"],
   });
-  const close = once(child, "close");
+  const close = once(child, "close").catch(() => [null]);
   child.stdin.on("error", () => {});
   child.stdin.end(prompt);
+  let sawThread = false;
   let reply,
     complete = false;
   for await (const line of createInterface({ input: child.stdout })) {
@@ -114,8 +123,12 @@ export async function runExec(
       event.type === "thread.started" &&
       /^[a-f0-9-]{36}$/.test(event.thread_id)
     ) {
-      if (previous && previous !== event.thread_id)
+      if (sawThread || (previous && previous !== event.thread_id)) {
+        child.kill();
+        record("interrupt", "Unexpected Codex thread");
         throw Error("Unexpected Codex thread");
+      }
+      sawThread = true;
       if (!previous)
         writeFileSync(threadFile, event.thread_id, { mode: 0o600, flag: "wx" });
     }
@@ -124,7 +137,13 @@ export async function runExec(
     if (event.type === "turn.completed") complete = true;
   }
   const [code] = await close;
-  if (code !== 0 || !complete || !reply) {
+  if (
+    code !== 0 ||
+    !complete ||
+    !reply ||
+    (signal && !sawThread) ||
+    signal?.aborted
+  ) {
     record("interrupt", "Codex did not return a confirmed final message.");
     throw Error("Codex ended without a confirmed reply");
   }

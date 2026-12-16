@@ -47,10 +47,19 @@ export async function connect({
   SUPABASE_URL: url,
   SUPABASE_ANON_KEY: anonKey,
   HIVE_AGENT_TOKEN: token,
+  signal,
 }) {
   if (!url || !anonKey || !token || !url.startsWith("https://"))
     throw Error("Missing Hive pilot configuration");
-  const { me, accessToken } = await signIn({ url, anonKey, token });
+  const send = (input, init) => {
+    if (!signal) return fetch(input, init);
+    signal.throwIfAborted();
+    return fetch(input, {
+      ...init,
+      signal: AbortSignal.any([signal, init.signal]),
+    });
+  };
+  const { me, accessToken } = await signIn({ url, anonKey, token }, send);
   if (me.trust_tier !== "vendor")
     throw Error("Pilot needs a file-capable agent");
   const owner = {
@@ -65,7 +74,7 @@ export async function connect({
       "x-hive-session": p.id,
     };
     async function request(path, label, body, mime) {
-      const res = await fetch(url + path, {
+      const res = await send(url + path, {
         headers: {
           ...headers,
           ...(body ? { "Content-Type": mime || "application/json" } : {}),
