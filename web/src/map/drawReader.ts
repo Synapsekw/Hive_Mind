@@ -219,6 +219,23 @@ export function drawReader(
         const color = (read ? pal.readSignal : pal.writeSignal) ?? pal.accent;
         ctx.save();
         ctx.globalAlpha = opacity;
+        if (!still && event.started !== undefined) {
+          const t = (time - event.started) / 1800;
+          if (t >= 0 && t < 1) {
+            anim = "motion";
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = opacity * (1 - t);
+            ctx.beginPath();
+            ctx.arc(radius + 7, 0, 4 + (read ? 1 - t : t) * 24, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = opacity;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(radius + 4 + 20 * (read ? 1 - t : t), 0, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
         ctx.lineWidth = 2;

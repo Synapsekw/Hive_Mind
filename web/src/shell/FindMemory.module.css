@@ -12,6 +12,12 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+@container (max-width:440px) {
+  .go {
+    order: 4;
+    flex-basis: 100%;
+  }
+}
 .panel {
   padding: 0 24px 22px;
   width: min(92vw, 690px);

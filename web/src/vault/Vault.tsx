@@ -696,7 +696,8 @@ export function Vault({
             <input
               ref={filterRef}
               type="search"
-              placeholder="Filter by title or path"
+              placeholder="Filter notes"
+              title="Filter by title or path"
               value={local.q}
               onChange={(e) => {
                 const q = e.currentTarget.value;

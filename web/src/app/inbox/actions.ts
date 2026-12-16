@@ -1,4 +1,5 @@
 "use server";
+import { inCurrentHive } from "../current-target";
 
 // The inbox's server actions. These are public HTTP endpoints: each one signs in as the person
 // behind the session cookie (never a service key), checks its arguments before any query, and
@@ -25,12 +26,15 @@ export async function respondToLink(
   id: string,
   accept: boolean,
 ): Promise<Result> {
-  return withSession((db) => respondIn(db, id, accept));
+  return withSession((db) =>
+    inCurrentHive(db, "links", id, () => respondIn(db, id, accept)),
+  );
 }
 
 export async function noteOpening(id: string): Promise<Opening> {
   try {
-    return await openingIn(await createServerSupabase(), id);
+    const db = await createServerSupabase();
+    return await inCurrentHive(db, "notes", id, () => openingIn(db, id));
   } catch (e) {
     console.error("inbox action failed", e instanceof Error ? e.name : "");
     return { ok: false };

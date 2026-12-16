@@ -107,6 +107,10 @@ create function public.verify_memory_client() returns void language plpgsql secu
 begin
   if public.jwt_oauth_client() is not null then raise exception 'an app pass cannot do this'; end if;
   if public.jwt_agent_id() is null or public.jwt_has_sync_claim() then raise exception 'agent required'; end if;
+  perform public.touch_memory(m.hive_id)
+    from public.members m join public.agents a on a.member_id=m.id
+    where m.user_id=auth.uid() and a.id=public.jwt_agent_id()
+     and a.workspace_id=(auth.jwt()->>'workspace_id')::uuid and a.revoked_at is null;
   update public.agents a set verified_at=now()
    from public.members m where m.id=a.member_id and m.user_id=auth.uid()
      and a.id=public.jwt_agent_id() and a.workspace_id=(auth.jwt()->>'workspace_id')::uuid

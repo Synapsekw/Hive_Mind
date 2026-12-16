@@ -19,6 +19,7 @@ export function useMemoryActivity(
       next: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     const done = new Set<string>();
+    const arrivals = new Map<string, number>();
     const awake = () => {
       last = Date.now();
     };
@@ -54,7 +55,15 @@ export function useMemoryActivity(
                 done.add(v.note + v.event);
             while (done.size > 128) done.delete(done.values().next().value!);
           }
-          setFeed({ member, data: rows });
+          const data = rows.map((row) => {
+            if (!row?.event || !row.note) return row;
+            const id = [row.agent || row.member, row.note, row.event].join("/");
+            if (!arrivals.has(id)) arrivals.set(id, performance.now());
+            return { ...row, started: arrivals.get(id) };
+          });
+          while (arrivals.size > 128)
+            arrivals.delete(arrivals.keys().next().value!);
+          setFeed({ member, data });
         }
       } catch {
         if (active) setFeed(undefined);

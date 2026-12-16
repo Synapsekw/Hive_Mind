@@ -105,7 +105,7 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('id',m.id,'name',m.display_name)
                     order by m.id),'[]'::jsonb) into v_readers
     from public.members m
-   where m.hive_id=n.hive_id and m.id<>n.member_id and (
+   where m.hive_id=n.hive_id and m.user_id is not null and m.id<>n.member_id and (
      v_visibility='group' or (v_visibility='members' and m.id=any(v_shared))
      or exists (
        select 1 from public.links l join public.notes other

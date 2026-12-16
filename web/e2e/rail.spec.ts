@@ -321,6 +321,10 @@ test("the keyboard walks the button, each hive, New hive and the form in order",
   await page.keyboard.press("Enter");
   const popover = rail.getByRole("group", { name: "Hives" });
   await expect(popover).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(
+    popover.getByRole("link", { name: "Invitations" }),
+  ).toBeFocused();
   for (const name of [/Keystone Studio/, /Atlas Research/, /Night Shift/]) {
     await page.keyboard.press("Tab");
     await expect(popover.getByRole("button", { name })).toBeFocused();

@@ -85,6 +85,7 @@ export function FixtureMap({
           agent: writing?.agent_id,
           note: writing?.note_id,
           kind: "write",
+          started: typeof performance === "undefined" ? 0 : performance.now(),
           age: 1,
         },
         {

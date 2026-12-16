@@ -102,7 +102,10 @@ const connectForm = (page: Page) =>
 const connectDialog = (page: Page) =>
   page.getByRole("dialog", { name: CONNECT_TITLE });
 /** The agents that no longer work, folded under the active ones. */
-const fold = (page: Page) => section(page, "Agents").locator("details");
+const fold = (page: Page) =>
+  section(page, "Agents")
+    .locator("details")
+    .filter({ hasText: /revoked or expired agent/ });
 const foldSummary = (page: Page) => fold(page).locator("summary");
 const offRow = (page: Page, name: string) =>
   rows(page, "Revoked or expired agents").filter({ hasText: name });

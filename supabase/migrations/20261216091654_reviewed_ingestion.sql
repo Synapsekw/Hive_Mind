@@ -37,7 +37,7 @@ begin
     'id',m.id,'name',m.display_name,'linked',l.id is not null
   ) order by m.id), '[]'::jsonb) into readers
   from public.members m left join linked l on l.id=m.id
-  where m.hive_id=n.hive_id and m.id<>n.member_id and not coalesce(n.quarantined,false)
+  where m.hive_id=n.hive_id and m.user_id is not null and m.id<>n.member_id and not coalesce(n.quarantined,false)
     and (vis='group' or (vis='members' and m.id=any(chosen)) or l.id is not null);
   result := jsonb_build_object('scope',vis,'readers',readers,
     'rule',case when n.visibility is null then rule.path end,'held',coalesce(n.quarantined,false));

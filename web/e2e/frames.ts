@@ -52,6 +52,22 @@ export async function framesOf(page: Page, act: () => Promise<void>) {
   console.log(
     `${test.info().title}: ${f.length} frames, p95 ${p95.toFixed(1)} ms, longest ${longest.toFixed(1)} ms`,
   );
+  await test.info().attach("frame-times.json", {
+    contentType: "application/json",
+    body: Buffer.from(
+      JSON.stringify({
+        p95,
+        longest,
+        over100ms: f.filter((t) => t > 100),
+        frames: f.length,
+      }),
+    ),
+  });
+  if (longest > 100)
+    test.info().annotations.push({
+      type: "slow frame",
+      description: longest.toFixed(1) + " ms",
+    });
   return { f, p95, longest };
 }
 
@@ -77,6 +93,11 @@ export async function framesFor(
       if (w.__run) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    // Finish the two warm-up frames before the click so a first-frame
+    // stall cannot fall in the discarded part of the sample.
+    return new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
   });
   const t0 = Date.now();
   await act();
@@ -95,5 +116,21 @@ export async function framesFor(
   console.log(
     `${test.info().title}: ${f.length} frames, p95 ${p95.toFixed(1)} ms, longest ${longest.toFixed(1)} ms`,
   );
+  await test.info().attach("frame-times.json", {
+    contentType: "application/json",
+    body: Buffer.from(
+      JSON.stringify({
+        p95,
+        longest,
+        over100ms: f.filter((t) => t > 100),
+        frames: f.length,
+      }),
+    ),
+  });
+  if (longest > 100)
+    test.info().annotations.push({
+      type: "slow frame",
+      description: longest.toFixed(1) + " ms",
+    });
   return { f, p95, longest };
 }

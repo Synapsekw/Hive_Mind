@@ -343,7 +343,9 @@ export function HiveMap({
             ? "live"
             : short === "never"
               ? "never used"
-              : `${short} ago`,
+              : short === "now"
+                ? "last used just now"
+                : `last used ${short} ago`,
           live: a.connected,
         };
       }),
@@ -1062,7 +1064,10 @@ export function HiveMap({
                 >
                   {items.length > 0 ? (
                     <>
-                      <strong>{items.length} matches</strong>
+                      <strong>
+                        {items.length}{" "}
+                        {items.length === 1 ? "match" : "matches"} on map
+                      </strong>
                       {items
                         .slice(
                           Math.max(0, activeResult - 2),

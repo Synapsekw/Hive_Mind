@@ -9,6 +9,7 @@ export type MemoryActor = {
   note: string | null;
   title: string;
   age: number;
+  started?: number;
   slot: number;
 };
 export function direction(kind: MemoryActor["kind"]) {
@@ -49,6 +50,7 @@ export function activityRows(payload: MapPayload, raw: unknown): MemoryActor[] {
       note: n?.id ?? null,
       title: n?.title || "",
       age: n ? r.age : 0,
+      ...(n && Number.isFinite(r.started) ? { started: r.started } : {}),
       slot: 0,
     });
   }
