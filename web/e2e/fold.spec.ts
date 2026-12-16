@@ -30,7 +30,6 @@ async function open(page: Page, path = "/dev/map") {
   );
   const expand = page.getByRole("button", { name: "Unfold navigation" });
   if (!cookie && (await expand.isVisible())) await expand.click();
-  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(
     page.getByRole("complementary", { name: "Navigation" }),
   ).toBeVisible();
@@ -87,7 +86,7 @@ for (const path of ["/dev/map", "/dev/vault"]) {
 
     await button.click();
     await expect(html(page)).toHaveAttribute("data-rail", "shut");
-    await widthIs(leftRail(page), 60);
+    await widthIs(leftRail(page), 44);
     const folded = page.getByRole("button", { name: "Unfold navigation" });
     await expect(folded).toHaveAttribute("aria-expanded", "false");
 
@@ -105,7 +104,7 @@ for (const path of ["/dev/map", "/dev/vault"]) {
     await open(page, path);
     await page.keyboard.press("[");
     await expect(html(page)).toHaveAttribute("data-rail", "shut");
-    await widthIs(leftRail(page), 60);
+    await widthIs(leftRail(page), 44);
     await page.keyboard.press("[");
     await expect(html(page)).toHaveAttribute("data-rail", "open");
 
@@ -136,17 +135,22 @@ test("a reload keeps the fold: the server already draws it", async ({
   expect(tag2).toContain('data-rail="shut"');
   expect(tag2).toContain('data-panel="shut"');
 
-  // And after a real fold and reload, the browser sends the cookie it wrote.
+  // Temporary labels never write a preference. Only the inspector persists.
   await context.clearCookies();
   await open(page);
   await page.getByRole("button", { name: "Fold navigation" }).click();
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
+  expect(
+    (await context.cookies(ORIGIN)).find((c) => c.name === "hive-fold"),
+  ).toBeUndefined();
+  await page.keyboard.press("]");
   await page.reload({ waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Search and filter" }).click();
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
-  await widthIs(leftRail(page), 60);
+  await widthIs(leftRail(page), 44);
+  await expect(html(page)).toHaveAttribute("data-panel", "open");
   const cookies = await context.cookies(ORIGIN);
-  expect(cookies.find((c) => c.name === "hive-fold")?.value).toBe("shut.shut");
+  expect(cookies.find((c) => c.name === "hive-fold")?.value).toBe("shut.open");
 });
 
 test("folded, every destination and the account and agents buttons keep their names", async ({
@@ -155,7 +159,7 @@ test("folded, every destination and the account and agents buttons keep their na
 }) => {
   await setFold(context, "shut.open");
   await open(page);
-  await widthIs(leftRail(page), 60);
+  await widthIs(leftRail(page), 44);
   const nav = page.getByRole("navigation", { name: "Main" });
   for (const name of ["Map", "Vault", "Gallery", "Inbox", "Settings"]) {
     const link = nav.getByRole("link", { name: new RegExp(`^${name}`) });
@@ -178,9 +182,10 @@ test("typing [ in the search field does not fold and lands in the field", async 
     exact: true,
   });
   await search.click();
+  await expect(html(page)).toHaveAttribute("data-rail", "shut");
   await page.keyboard.type("a[b]c");
   await expect(search).toHaveValue("a[b]c");
-  await expect(html(page)).toHaveAttribute("data-rail", "open");
+  await expect(html(page)).toHaveAttribute("data-rail", "shut");
   await expect(html(page)).toHaveAttribute("data-panel", "shut");
 });
 
@@ -363,10 +368,13 @@ test("folding the rail or opening the panel keeps a zoomed-in view zoomed in", a
   await expect.poll(() => zoomPct(page)).toBeGreaterThan(100);
   const zoomed = await zoomPct(page);
 
-  // Fold the rail and back, then open the panel and shut it again.
+  // Zoom has dismissed the labels. Open and close them without moving the map.
+  await expect(html(page)).toHaveAttribute("data-rail", "shut");
+  await railButton(page).click();
+  await expect(html(page)).toHaveAttribute("data-rail", "open");
   await railButton(page).click();
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
-  await widthIs(leftRail(page), 60);
+  await widthIs(leftRail(page), 44);
   await settle(page);
   expect(await zoomPct(page), "folded rail").toBeGreaterThan(100);
   await railButton(page).click();

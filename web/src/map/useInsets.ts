@@ -6,13 +6,8 @@
 // fit-the-screen layout; elsewhere the inset is zero. The same figures are set on the root as
 // `--inset-top`, `--inset-right` and `--inset-bottom`, so the zoom control and its legend stay
 // in the free area.
-//
-// While the rail folds (the map holds it shut when it zooms in, in a layout effect that runs
-// before this one) nothing is measured: one measure lands when the fold ends, with the rail and
-// the panels both in place, so the camera glides once.
 import { useLayoutEffect, type RefObject } from "react";
 import { NO_INSET, type Inset } from "./camera";
-import { foldAware } from "./foldResize";
 import type { CameraApi } from "./useCamera";
 
 const GAP = 8;
@@ -65,15 +60,10 @@ export function useInsets(
       el.style.setProperty("--inset-bottom", `${inset.bottom}px`);
       camera.current?.setInset(inset);
     };
-    // A rail fold animates the rail's width: measure once, when it ends (as the stage does).
-    const fold = foldAware(measure, document.documentElement);
-    fold.onResize();
-    const ro = new ResizeObserver(fold.onResize);
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     el.querySelectorAll("[data-inset]").forEach((n) => ro.observe(n));
-    return () => {
-      ro.disconnect();
-      fold.dispose();
-    };
+    return () => ro.disconnect();
   }, [root, camera, key]);
 }

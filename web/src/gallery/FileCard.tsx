@@ -1,7 +1,7 @@
 // One file in a grid: a single button with the thumbnail or a type tile, the name, and a quiet
 // line of size and who can read it. Pressing it selects the file (the panel shows it); Enter on
 // the selected card, or a double-click, opens the viewer when the file has one. The card can be
-// dragged onto a folder in the sidebar.
+// dragged onto a folder in the file picker.
 import { useState } from "react";
 import { SharingMark } from "./icons";
 import { kindLabel } from "./kind";

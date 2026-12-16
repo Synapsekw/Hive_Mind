@@ -1,4 +1,4 @@
-// The zoomed-in map: from 180% in Rings the rail folds (held, not remembered), the seven panels
+// The zoomed-in map: from 180% in Rings navigation labels close, the seven panels
 // come up under glass, and Fit or zooming out gives everything back. Also the side panel's new,
 // smaller job, and the full-bleed canvas the camera fits into what the glass leaves free.
 import { expect, test, type Page } from "@playwright/test";
@@ -8,7 +8,6 @@ const open = async (page: Page, query = "") => {
   await page.goto(`/dev/map${query}`, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Search and filter" }).click();
   await page.locator("#hv-search").blur();
-  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(page.getByRole("main", { name: "Hive map" })).toBeVisible();
   await settled(page);
 };
@@ -32,7 +31,6 @@ async function atRestZoomedIn(page: Page) {
     timeout: 10_000,
   });
   await expect(panels(page)).toBeVisible();
-  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await settled(page);
   // Confirm the dial stays settled after its panels have appeared.
   await expect
@@ -386,12 +384,9 @@ test.describe("with reduced motion", () => {
   test("the Today button lands zoomed in, measured and at rest, without waiting for a fold", async ({
     page,
   }) => {
-    // Wide enough that the bar's own layout does not change as the rail folds (below about
-    // 1,700 px its filter group's flex-basis transition would end the fold mark by chance).
     await page.setViewportSize({ width: 1920, height: 1000 });
     await open(page);
-    // The rail has no transition under reduced motion, so no fold mark may hold the measures
-    // back: the panels are up, the insets measured and the canvas still well within 600 ms.
+    // The panels are up, the insets measured and the canvas still within 600 ms.
     await page.evaluate(() => {
       (window as unknown as { __t0: number }).__t0 = performance.now();
     });
@@ -403,8 +398,6 @@ test.describe("with reduced motion", () => {
           const c = document.querySelector("[data-map-canvas]");
           const r = p?.closest("[data-zoomed]") as HTMLElement | null;
           if (!p || !c || !r || p.hasAttribute("inert")) return false;
-          if (document.documentElement.hasAttribute("data-folding"))
-            return false;
           if (c.hasAttribute("data-animating")) return false;
           if (parseFloat(r.style.getPropertyValue("--inset-bottom")) <= 0)
             return false;
@@ -522,13 +515,12 @@ test("the zoom shown never runs past the Today button's zoom while the panels co
   expect(ks[ks.length - 1]).toBeGreaterThanOrEqual(1.8);
 });
 
-test("the Agents card in the held-shut rail opens the rail and its list, and leaves the cookie alone", async ({
+test("the zoomed map opens live agents without expanding the rail or saving a preference", async ({
   page,
   context,
 }) => {
   await open(page);
   await page.getByRole("button", { name: "Unfold navigation" }).click();
-  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   const html = page.locator("html");
   const cookie = async () =>
     (await context.cookies()).find((c) => c.name === "hive-fold")?.value;
@@ -538,7 +530,7 @@ test("the Agents card in the held-shut rail opens the rail and its list, and lea
   const rail = page.getByRole("complementary", { name: "Navigation" });
   const card = rail.getByRole("button", { name: /^Agents, \d+ of \d+ live/ });
   await card.click();
-  await expect(html).toHaveAttribute("data-rail", "open");
+  await expect(html).toHaveAttribute("data-rail", "shut");
   await expect(card).toHaveAttribute("aria-expanded", "true");
   await expect(rail.getByText("Laptop", { exact: true })).toBeVisible();
   expect((await cookie())?.split(".")[0]).toBe(before?.split(".")[0]);

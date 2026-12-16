@@ -1,0 +1,5 @@
+# Slim navigation across Hive Mind
+
+Keep one quiet, floating strip of destinations at a consistent position. Reserve 44px on desktop. Labels, hive selection and agent status open temporarily without shifting the map or workspace. Remember the inspector preference independently. Page-specific navigation belongs beside the content it controls. Vault opens the current folder or topic from the notes heading. Gallery opens the current scope from the files toolbar. Both close after choosing and support keyboard dismissal. Preserve the list and reading area where they support a real selection.
+
+The shell, Vault picker and Gallery picker are independent. First paint uses the existing session, bounded route queries and indexed reads. No queries, changes to data limits or writes are added. Displaying navigation, switching local controls and dismissing popovers cost zero server trips. Existing route navigation, server-backed filters and intentional file or note mutations retain their existing reads, writes and targeted refreshes.

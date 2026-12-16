@@ -340,7 +340,7 @@ test("the keyboard walks the button, each hive, New hive and the form in order",
   await expect(form.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Tab"); // out of the switcher, to the fold button beside it
   await expect(
-    rail.getByRole("button", { name: "Fold navigation" }),
+    rail.getByRole("button", { name: "Unfold navigation", exact: true }),
   ).toBeFocused();
   await expect(popover).toBeHidden();
   await page.keyboard.press("Tab"); // then the first destination

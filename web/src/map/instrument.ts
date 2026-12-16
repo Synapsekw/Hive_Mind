@@ -755,12 +755,13 @@ function paint(
   }
 
   if (f.labelsOn !== false) {
+    const compact = cssW < 680 || cssH < 510;
     scene.groupLabels.forEach((g, t) => {
       const sec = rim.sectors[t];
       if (!sec) return;
       ctx.font =
         (focus === t ? "600 " : "500 ") +
-        (cssW < 680 ? 10.5 : 12.5) +
+        (compact ? 10.5 : 12.5) +
         "px " +
         font;
       const [x, gy] = screen(...polar(RIM.R * 1.61, sec.mid));
@@ -772,8 +773,8 @@ function paint(
       ctx.textAlign = "center";
       ctx.globalAlpha = paths.groupOn[t] ? 0.92 : 0.4;
       ctx.fillStyle = c.hotBand[t] || t === focus ? pal.accent : pal.fg;
-      if (cssW < 680) {
-        // Keep names tangent to the rim on phones, away from the floating rail.
+      if (compact) {
+        // Follow the rim on small screens so adjacent labels stay apart.
         const room = Math.max(0, radius * 1.61 * (sec.a1 - sec.a0) - 5);
         if (room < 18) return;
         ctx.save();

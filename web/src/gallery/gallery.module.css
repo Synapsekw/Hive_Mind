@@ -1,4 +1,4 @@
-/* File browser with a folder list and an optional preview. Upload and the full
+/* File browser with a folder picker and an optional preview. Upload and the full
    viewer are siblings of the workspace, so they can cover the whole window. */
 .srOnly {
   position: absolute;
@@ -13,16 +13,17 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-content: start;
 }
 
 .panel[data-panel] {
-  grid-template-columns: 200px minmax(0, 1fr) 260px;
+  grid-template-columns: minmax(0, 1fr) 260px;
 }
 
 .center {
+  container-type: inline-size;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -30,7 +31,6 @@
   gap: 12px;
 }
 
-.side,
 .filePanel {
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -39,8 +39,6 @@
   backdrop-filter: blur(var(--blur)) saturate(150%);
 }
 
-.count,
-.sideHead,
 .groupMeta,
 .label,
 .badge,
@@ -81,27 +79,152 @@
   color: var(--muted);
 }
 
-/* ---- The sidebar ---- */
+/* ---- Toolbar and folder picker ---- */
 
-.side {
-  min-height: 0;
+.folderPicker {
+  position: relative;
+  min-width: 0;
+  max-width: min(28%, 300px);
+}
+
+.browse,
+.filterToggle {
   display: flex;
-  flex-direction: column;
-  gap: 14px;
-  align-self: start;
-  max-height: 100%;
-  padding: 10px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--fill-on) transparent;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+  background: none;
+  cursor: pointer;
 }
 
 .browse {
-  display: none;
+  max-width: 100%;
 }
 
-.side > * {
+.browse svg {
   flex: none;
+  color: var(--muted);
+}
+
+.browse[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.filterToggle {
+  flex: none;
+  font-size: 13px;
+  border-color: var(--line);
+  color: var(--fg2);
+}
+
+.browse:hover,
+.browse[aria-expanded="true"],
+.filterToggle:hover,
+.filterToggle[aria-expanded="true"] {
+  background: var(--fill);
+  color: var(--fg);
+}
+
+.filterToggle span {
+  color: var(--acc);
+}
+
+.choices {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(292px, 100cqi);
+  max-height: min(540px, 72dvh);
+  padding: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-on) transparent;
+  border: 1px solid var(--line-hi);
+  border-radius: 16px;
+  background: var(--pop);
+  box-shadow: var(--lift);
+}
+
+.choices > * {
+  flex: none;
+}
+
+/* Keep drop targets in reach even when the page is scrolled on a phone. */
+.center > [data-dragging] {
+  position: sticky;
+  top: 8px;
+}
+
+@container (width < 745px) {
+  .center .toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "picker views views"
+      "search filters upload";
+  }
+
+  .folderPicker {
+    grid-area: picker;
+    max-width: none;
+  }
+
+  .views {
+    grid-area: views;
+    justify-self: end;
+  }
+
+  .center .fileSearch {
+    grid-area: search;
+    margin-left: 0;
+    max-width: none;
+  }
+
+  .filterToggle {
+    grid-area: filters;
+    justify-self: end;
+  }
+
+  .center .primary {
+    grid-area: upload;
+    justify-self: end;
+  }
+}
+
+@container (width <= 440px) {
+  .center .toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "picker upload"
+      "views filters"
+      "search search";
+  }
+
+  .views {
+    justify-self: start;
+  }
+
+  .browse {
+    gap: 6px;
+    padding-inline: 4px;
+  }
+}
+
+@container (width < 270px) {
+  .filterToggle svg {
+    display: none;
+  }
 }
 
 .rows,
@@ -111,9 +234,9 @@
   gap: 2px;
 }
 
-.sideHead {
+.folderHeading {
   margin: 0 8px 6px;
-  padding-top: 16px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
   font-size: 11px;
   font-weight: 400;
@@ -311,6 +434,8 @@
 
 .menu {
   right: 0;
+  top: auto;
+  bottom: calc(100% + 4px);
   min-width: 150px;
 }
 
@@ -1402,8 +1527,8 @@
 }
 
 /* ---- One window from 1100 x 560 ----
-   The page is exactly one window tall; the sidebar, the files and the panel each scroll inside
-   the card. Narrower or very short windows let the page scroll instead. */
+   The files and details scroll independently in one window. Narrow or short
+   windows let the page scroll instead. */
 
 @media (min-width: 1100px) and (min-height: 560px) {
   .page {
@@ -1424,52 +1549,10 @@
   }
 }
 
-/* On small screens collapse the file scope and folders into one control,
-   and stack the selected file above the grid. */
+/* On small screens stack the selected file above the grid. */
 @media (width < 1100px) {
-  .panel,
   .panel[data-panel] {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .side {
-    padding: 4px;
-    gap: 6px;
-    max-height: 65dvh;
-    border-radius: 12px;
-  }
-
-  .browse {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-    min-height: 34px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 9px;
-    color: var(--fg);
-    background: none;
-    font-size: 14px;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .browse .count {
-    margin-left: auto;
-  }
-
-  .browse svg {
-    flex: none;
-    transition: transform var(--dur-fast) var(--ease);
-  }
-
-  .browse[aria-expanded="true"] svg {
-    transform: rotate(180deg);
-  }
-
-  .browse[aria-expanded="false"] ~ * {
-    display: none;
   }
 
   .filePanel {

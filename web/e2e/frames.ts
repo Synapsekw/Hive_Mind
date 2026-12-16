@@ -8,7 +8,6 @@ export async function openBig(page: Page) {
   await page.goto("/dev/map?items=5000", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Search and filter" }).click();
   await page.locator("#hv-search").blur();
-  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(
     page.locator(
       '[data-map-dot][data-kind="note"], [data-map-dot][data-kind="file"]',

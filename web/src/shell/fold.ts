@@ -1,7 +1,5 @@
-// Which sides of the page are folded: the left rail and the right panel, each open or shut.
-// Kept per browser in one cookie, `<rail>.<panel>`, and read on the server so the first paint
-// already has the right widths. Anything but the exact words reads as the default: both sides shut.
-
+// Navigation labels are temporary. Keep the original cookie shape so a saved
+// details preference still works after switching from a resizable sidebar.
 export const FOLD_COOKIE = "hive-fold";
 
 type Side = "open" | "shut";
@@ -12,16 +10,16 @@ export const DEFAULT_FOLD: Fold = { rail: "shut", panel: "shut" };
 const side = (value: string | undefined): Side =>
   value === "open" ? "open" : "shut";
 
-/** Reads `<rail>.<panel>`; each side defaults to shut and extra parts are ignored. */
+/** Ignore a legacy open rail and restore only the details preference. */
 export function parseFold(value: string | undefined): Fold {
   // A real value is nine characters; anything long is junk.
   const parts =
     typeof value === "string" && value.length <= 40 ? value.split(".") : [];
-  return { rail: side(parts[0]), panel: side(parts[1]) };
+  return { rail: "shut", panel: side(parts[1]) };
 }
 
 export function formatFold(f: Fold): string {
-  return `${f.rail}.${f.panel}`;
+  return `shut.${f.panel}`;
 }
 
 /**

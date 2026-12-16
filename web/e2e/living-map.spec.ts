@@ -130,7 +130,7 @@ test("the floating sidebar expands and the map is usable on a phone", async ({
   await rail.getByRole("button", { name: "Unfold navigation" }).click();
   await expect
     .poll(async () => (await rail.boundingBox())!.width)
-    .toBeGreaterThan(170);
+    .toBeGreaterThan(140);
   await rail.getByRole("button", { name: "Fold navigation" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Zoom in", exact: true }).click();
@@ -174,7 +174,6 @@ test("zoom leaves the collapsed rail in place through a resize", async ({
   page,
 }) => {
   await page.goto("/dev/map", { waitUntil: "networkidle" });
-  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await page.getByRole("button", { name: "Zoom in", exact: true }).click();
   await expect(page.getByRole("region", { name: "Browse ring" })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -266,3 +265,32 @@ test("a visible agent write briefly wakes the reader without moving the selectio
   await expect(canvas).not.toHaveAttribute("data-ambient");
   await expect(current).toHaveText(title);
 });
+
+for (const [width, height] of [
+  [812, 355],
+  [666, 325],
+]) {
+  test(`the entire rail and the reader fit in landscape at ${width} × ${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/dev/map?live=1", { waitUntil: "networkidle" });
+    const rail = page.getByRole("complementary", { name: "Navigation" });
+    const box = (await rail.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    const zoom = page.getByRole("button", { name: "Zoom in", exact: true });
+    await expect(zoom).toBeInViewport({ ratio: 1 });
+    await zoom.click();
+    await page.getByRole("button", { name: "Read note" }).click();
+    const text = page.getByRole("region", { name: "Note contents" });
+    await expect(text).toBeInViewport({ ratio: 1 });
+    expect((await text.boundingBox())!.height).toBeGreaterThanOrEqual(72);
+    await expect(rail).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Close note" }).click();
+    await expect(
+      page.getByRole("region", { name: "Activity" }),
+    ).toBeInViewport();
+    await page.getByRole("button", { name: "Fit", exact: true }).click();
+    await expect(zoom).toBeInViewport({ ratio: 1 });
+  });
+}

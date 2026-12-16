@@ -1,5 +1,5 @@
 // One floating navigation rail on every workspace screen. The dock reserves the
-// same space as the rail and keeps it centered as the document scrolls.
+// same space with or without labels and keeps it centered as the document scrolls.
 "use client";
 
 import Link from "next/link";
@@ -16,7 +16,12 @@ import { Mark } from "../brand/Mark";
 import { badge } from "../inbox/text";
 import { AccountMenu } from "./AccountMenu";
 import { AgentsCard } from "./AgentsCard";
-import { useFold, useFoldSide, useRailMarker } from "./FoldProvider";
+import {
+  FOLD_MEDIA,
+  useFold,
+  useFoldSide,
+  useRailMarker,
+} from "./FoldProvider";
 import { useHiveActions, type HiveActions } from "./HiveActions";
 import { HiveSwitcher } from "./HiveSwitcher";
 import s from "./shell.module.css";
@@ -135,10 +140,40 @@ export const Shell = memo(function Shell({
     );
   }, [path]);
   const provided = useHiveActions();
-  const { fold, toggleRail } = useFold();
+  const { fold, toggleRail, closeRail } = useFold();
   // Tells the provider a rail is on the page, so the `[` key has something to fold.
   useFoldSide("rail");
   const folded = fold.rail === "shut";
+  const rail = useRef<HTMLElement>(null);
+  // The layout outlives the page. A label overlay belongs only to this visit.
+  useLayoutEffect(() => () => closeRail(), [path, closeRail]);
+  useEffect(() => {
+    if (folded) return;
+    const outside = (e: Event) => {
+      if (!rail.current?.contains(e.target as Node)) closeRail();
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (
+        e.key !== "Escape" ||
+        e.defaultPrevented ||
+        rail.current?.querySelector("[data-popover]")
+      )
+        return;
+      e.preventDefault();
+      closeRail();
+    };
+    const wide = window.matchMedia(FOLD_MEDIA);
+    wide.addEventListener("change", closeRail);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      wide.removeEventListener("change", closeRail);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [folded, closeRail]);
   const railId = useId();
   const waiting = inbox ?? 0;
   const count = badge(waiting);
@@ -181,13 +216,8 @@ export const Shell = memo(function Shell({
   return (
     // No entry animation: every page and loading screen draws its own rail, so one would replay
     // on each move between pages and the rail would jump.
-    <div className={s.dock}>
-      <aside
-        id={railId}
-        aria-label="Navigation"
-        className={s.rail}
-        data-inset="left"
-      >
+    <div className={s.dock} data-inset="left">
+      <aside id={railId} aria-label="Navigation" className={s.rail} ref={rail}>
         <div className={s.brand}>
           <Mark className={s.mark} />
           <HiveSwitcher actions={hiveActions ?? provided} />
@@ -208,6 +238,9 @@ export const Shell = memo(function Shell({
                 d={folded ? "m9 6.5 1.5 1.5L9 9.5" : "M10.5 6.5 9 8l1.5 1.5"}
               />
             </svg>
+            <span aria-hidden="true" className={s.foldLabel}>
+              Hide labels
+            </span>
           </button>
         </div>
         <nav ref={nav} aria-label="Main" className={s.links}>
@@ -215,6 +248,7 @@ export const Shell = memo(function Shell({
           {DESTINATIONS.map((d) => (
             <Link
               key={d.key}
+              onNavigate={closeRail}
               href={walkthrough ? "/dev/" + d.key + "?live=1" : d.href}
               aria-current={d.key === current ? "page" : undefined}
               aria-label={
