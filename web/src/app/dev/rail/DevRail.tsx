@@ -140,7 +140,7 @@ export function DevRail({
     <AccountProvider account={account}>
       <HiveActionsProvider actions={plain ? null : actions}>
         <ClosingBanner />
-        <div className={notice.root}>
+        <div data-workspace="">
           <Shell current="map" />
           <main aria-label="Hive map" className={notice.card} />
         </div>

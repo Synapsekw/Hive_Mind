@@ -1,31 +1,14 @@
-/* The loading screen's card: the notice card (notice.module.css) with a quiet pulse in it, so a
-   navigation shows at once that something is on its way. Tokens only, read with var(). */
-
+/* A quiet echo of the ring while moving between destinations. */
 .status {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 8px 4px;
-}
-
-/* Three low-contrast bars where the screen's content will be. */
-.bar {
-  height: 14px;
-  border-radius: 7px;
-  background: var(--fill);
-}
-
-.bar:nth-child(1) {
-  width: 40%;
-}
-
-.bar:nth-child(2) {
-  width: 72%;
-}
-
-.bar:nth-child(3) {
-  width: 56%;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  outline: 1px dashed var(--line-hi);
+  outline-offset: 5px;
+  background: var(--glass);
 }
 
 .pulse {

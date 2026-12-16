@@ -41,6 +41,24 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Shared by the document routes, including their loading and recovery states.
+   The map reserves the same navigation space over its full-bleed canvas. */
+[data-workspace] {
+  --workspace-pad: clamp(16px, 2.1vw, 34px);
+  display: flex;
+  gap: clamp(14px, 2vw, 32px);
+  padding: var(--workspace-pad) var(--workspace-pad) var(--workspace-pad) 14px;
+  min-height: calc(100dvh - var(--closing-banner));
+}
+
+@media (max-width: 699px) {
+  [data-workspace] {
+    --workspace-pad: 12px;
+    padding-inline: 5px 9px;
+    gap: 9px;
+  }
+}
+
 button,
 input,
 select,

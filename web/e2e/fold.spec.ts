@@ -23,18 +23,14 @@ async function open(page: Page, path = "/dev/map") {
   if (path.startsWith("/dev/map")) {
     await page.getByRole("button", { name: "Search and filter" }).click();
     await page.locator("#hv-search").blur();
-    // Exercise explicit navigation expansion only when this test starts with the open preference.
-    const cookie = (await page.context().cookies()).find(
-      (c) => c.name === "hive-fold",
-    );
-    const expand = page.getByRole("button", { name: "Unfold navigation" });
-    if (!cookie?.value.startsWith("shut") && (await expand.isVisible()))
-      await expand.click();
-    await expect(page.locator("html")).not.toHaveAttribute(
-      "data-folding",
-      /.*/,
-    );
   }
+  // These checks start expanded unless testing a saved compact preference.
+  const cookie = (await page.context().cookies()).find(
+    (c) => c.name === "hive-fold",
+  );
+  const expand = page.getByRole("button", { name: "Unfold navigation" });
+  if (!cookie && (await expand.isVisible())) await expand.click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(
     page.getByRole("complementary", { name: "Navigation" }),
   ).toBeVisible();
@@ -137,7 +133,7 @@ test("a reload keeps the fold: the server already draws it", async ({
   await context.clearCookies();
   const plain = await page.request.get("/dev/map");
   const tag2 = /<html\b[^>]*>/.exec(await plain.text())?.[0] ?? "";
-  expect(tag2).toContain('data-rail="open"');
+  expect(tag2).toContain('data-rail="shut"');
   expect(tag2).toContain('data-panel="shut"');
 
   // And after a real fold and reload, the browser sends the cookie it wrote.

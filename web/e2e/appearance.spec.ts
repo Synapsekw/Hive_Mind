@@ -318,7 +318,7 @@ test("printing in dark mode gives dark text on a light page", async ({
   expect(brightness(html)).toBeGreaterThan(0.8);
 });
 
-test("the page is a gradient and the rail and card are glass over it", async ({
+test("the gradient shows through separate glass surfaces for navigation and reading", async ({
   page,
 }) => {
   await page.goto("/dev/vault", { waitUntil: "networkidle" });
@@ -328,10 +328,12 @@ test("the page is a gradient and the rail and card are glass over it", async ({
     return {
       page: getComputedStyle(document.body).backgroundImage,
       rail: blur(document.querySelector('[aria-label="Navigation"]')),
-      card: blur(document.querySelector("main")),
+      workspace: blur(document.querySelector("main")),
+      reading: blur(document.querySelector('main [aria-label="Note"]')),
     };
   });
   expect(look.page).toContain("gradient");
   expect(look.rail).toContain("blur(");
-  expect(look.card).toContain("blur(");
+  expect(look.workspace).toBe("none");
+  expect(look.reading).toContain("blur(");
 });

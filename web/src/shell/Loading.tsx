@@ -2,6 +2,7 @@
 // on its way (each route's `loading.tsx`). The same outer grid as a notice, so the layout does
 // not jump when the screen arrives. Nothing here waits for data: the rail reads the account the
 // root layout already holds.
+import { Mark } from "../brand/Mark";
 import { Shell } from "./Shell";
 import { LOADING } from "./hiveText";
 import n from "./notice.module.css";
@@ -11,7 +12,7 @@ export type Destination = "map" | "vault" | "gallery" | "inbox" | "settings";
 
 export function Loading({ current }: { current: Destination }) {
   return (
-    <div className={n.root}>
+    <div data-workspace="">
       <Shell current={current} />
       <div className={n.card}>
         <div
@@ -19,9 +20,7 @@ export function Loading({ current }: { current: Destination }) {
           aria-label={LOADING}
           className={`${s.status} ${s.pulse}`}
         >
-          <span className={s.bar} />
-          <span className={s.bar} />
-          <span className={s.bar} />
+          <Mark size={28} />
         </div>
       </div>
     </div>

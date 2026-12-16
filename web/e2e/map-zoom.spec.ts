@@ -144,7 +144,7 @@ test("the floating rail stays collapsed during zoom without changing the cookie"
   await expect(html).toHaveAttribute("data-rail", "shut");
   const during = (await context.cookies()).find((c) => c.name === "hive-fold");
   expect(during?.value).toBe(before?.value);
-  expect(during?.value ?? "open.shut").toMatch(/^open\./);
+  expect(during).toBeUndefined();
   await page.getByRole("button", { name: "Fit" }).click();
   await expect(html).toHaveAttribute("data-rail", "shut");
   const after = (await context.cookies()).find((c) => c.name === "hive-fold");
@@ -527,6 +527,8 @@ test("the Agents card in the held-shut rail opens the rail and its list, and lea
   context,
 }) => {
   await open(page);
+  await page.getByRole("button", { name: "Unfold navigation" }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   const html = page.locator("html");
   const cookie = async () =>
     (await context.cookies()).find((c) => c.name === "hive-fold")?.value;

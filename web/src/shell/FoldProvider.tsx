@@ -71,7 +71,7 @@ function startFold() {
   }, FOLD_FALLBACK_MS);
 }
 
-/** Below this width the page stacks and nothing folds; the CSS uses the same figure. */
+/** Below this width the rail is always compact; the CSS uses the same figure. */
 export const FOLD_MEDIA = "(min-width: 700px)";
 
 /** True when the window is wide enough to fold. Read in handlers only, never during render. */
@@ -182,7 +182,10 @@ export function FoldProvider({
     }),
     [fold, held, toggleRail, togglePanel, openPanel, openRail, holdRail],
   );
-  const presence = useMemo(() => ({ mount, present }), [mount]);
+  // The root layout survives page changes. Keep only a pixel offset here,
+  // so replacing a page (or its loading state) cannot reset the indicator.
+  const marker = useRef<number | null>(null);
+  const presence = useMemo(() => ({ mount, present, marker }), [mount]);
   return (
     <PresenceContext.Provider value={presence}>
       <FoldContext.Provider value={api}>{children}</FoldContext.Provider>
@@ -191,6 +194,7 @@ export function FoldProvider({
 }
 
 type Presence = {
+  marker: { current: number | null };
   mount(side: keyof Fold): () => void;
   present: { readonly current: Record<keyof Fold, number> };
 };
@@ -215,6 +219,10 @@ export function useFoldSidePresent(): (side: keyof Fold) => boolean {
   );
 }
 
+export function useRailMarker() {
+  return useContext(PresenceContext)?.marker;
+}
+
 const NOOP = () => {};
 const STILL: FoldApi = {
   fold: DEFAULT_FOLD,
@@ -225,7 +233,7 @@ const STILL: FoldApi = {
   holdRail: NOOP,
 };
 
-/** The fold and its switches. Outside a FoldProvider everything is open and stays so. */
+/** The fold and its switches. Outside a FoldProvider both sides stay shut. */
 export function useFold(): FoldApi {
   return useContext(FoldContext) ?? STILL;
 }
