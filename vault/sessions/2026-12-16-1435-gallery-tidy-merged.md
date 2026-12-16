@@ -5,7 +5,11 @@ branch: develop
 trigger: wrapup
 status: complete
 tags: [session]
-related: ["[[2026-12-15-1405-vault-files-in-the-gallery]]"]
+related:
+  [
+    "[[2026-12-16-1440-live-memory-and-gallery-release]]",
+    "[[2026-12-15-1405-vault-files-in-the-gallery]]",
+  ]
 ---
 
 # Gallery tidy merged: vault folders, deliverables, previews for every document

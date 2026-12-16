@@ -6,6 +6,7 @@ trigger: wrapup
 status: complete
 tags: [session]
 related:
+  - "[[2026-12-16-1440-live-memory-and-gallery-release]]"
   - "[[2026-12-16-1118-app-readiness-review]]"
   - "[[2026-12-16-decision-20-memory-activity-follows-note-access]]"
   - "[[2026-12-16-decision-19-shared-floating-navigation]]"
