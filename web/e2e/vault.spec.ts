@@ -63,6 +63,12 @@ const writes = async (page: Page) =>
 const noteLinks = (page: Page) =>
   page.getByRole("navigation", { name: "Notes" }).getByRole("link");
 
+const scopeButton = (page: Page) =>
+  page.getByRole("button", { name: /^Choose folder or topic/ });
+
+const scopePop = (page: Page) =>
+  page.getByRole("group", { name: "Folders and topics" });
+
 const folders = (page: Page) =>
   page.getByRole("navigation", { name: "Folders" });
 
@@ -113,38 +119,54 @@ for (const look of LOOKS)
     });
   }
 
-test("in a narrow card the folders fold into the list title", async ({
+test("the folder picker keeps the list and preview in place across desktop and phone", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await expect(folders(page)).toHaveCount(0);
-  const picker = page.getByRole("button", { name: /^Choose folder or topic/ });
-  await picker.click();
-  await page
-    .getByRole("group", { name: "Folders and topics" })
+  const button = scopeButton(page);
+  await expect(button).toHaveAccessibleName(/: All notes$/);
+  const list = page.getByRole("navigation", { name: "Notes" });
+  // Layout coordinates ignore the entrance animation on the whole workspace.
+  const panes = () =>
+    Promise.all(
+      [list, preview(page)].map((pane) =>
+        pane.evaluate((el: HTMLElement) => [
+          el.offsetLeft,
+          el.offsetTop,
+          el.offsetWidth,
+          el.offsetHeight,
+        ]),
+      ),
+    );
+  const before = await panes();
+  await button.click();
+  await expect(scopePop(page)).toBeInViewport({ ratio: 1 });
+  expect(await panes()).toEqual(before);
+  await folders(page)
     .getByRole("button", { name: /^decisions\b/ })
     .click();
-  await expect(
-    page.getByRole("group", { name: "Folders and topics" }),
-  ).toHaveCount(0);
-  await expect(picker).toBeFocused();
-  await expect(picker).toHaveAccessibleName(/decisions/);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(scopePop(page)).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAccessibleName(/: decisions$/);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.click();
   await expect(
     folders(page).getByRole("button", { name: /^decisions\b/ }),
   ).toHaveAttribute("aria-pressed", "true");
 });
 
-test("in a narrow card a folder chosen by keyboard leaves the focus on the picker", async ({
+test("a folder chosen by keyboard leaves the focus on the picker", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   await open(page);
-  const picker = page.getByRole("button", { name: /^Choose folder or topic/ });
+  const picker = scopeButton(page);
   await picker.focus();
   await page.keyboard.press("Enter");
-  const pop = page.getByRole("group", { name: "Folders and topics" });
+  const pop = scopePop(page);
   await pop.getByRole("button", { name: /^decisions\b/ }).focus();
   await page.keyboard.press("Enter");
   await expect(pop).toHaveCount(0);
@@ -198,12 +220,14 @@ test("choosing a folder and filtering narrow the list without a request", async 
   await expect(noteLinks(page)).toHaveCount(all);
   const requests = watch(page);
 
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^decisions\b/ })
     .click();
   await expect(noteLinks(page)).toHaveCount(
     DATA.notes.filter((n) => n.path.startsWith("decisions/")).length,
   );
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^decisions\b/ }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -220,6 +244,7 @@ test("choosing a folder and filtering narrow the list without a request", async 
 
 test("the folder and the filter survive choosing a note", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^research\b/ })
     .click();
@@ -235,6 +260,7 @@ test("the folder and the filter survive choosing a note", async ({ page }) => {
   await expect(
     page.getByRole("searchbox", { name: "Filter notes" }),
   ).toHaveValue("guide");
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^research\b/ }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -355,6 +381,7 @@ test("the folder control shows the database's exact counts", async ({
   page,
 }) => {
   await open(page);
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: new RegExp(`^${GROUP_FOLDER}\\b`) })
     .click();
@@ -404,6 +431,7 @@ test("a row with many topics shows two and a count", async ({ page }) => {
 
 test("an empty folder without a rule is not listed", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^archive\b/ }),
   ).toHaveCount(0);
@@ -414,6 +442,7 @@ test("an empty folder without a rule is not listed", async ({ page }) => {
 
 test("a folder's sharing reads Folder sharing", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^decisions\b/ })
     .click();
@@ -424,6 +453,7 @@ test("a folder's sharing reads Folder sharing", async ({ page }) => {
 
 test("the held row says it waits for you", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^Held, waiting for you/ }),
   ).toBeVisible();
@@ -453,6 +483,7 @@ test("a refused change keeps the control open", async ({ page }) => {
 
 test("a folder that cannot be counted cannot be saved", async ({ page }) => {
   await open(page, "?fail=1");
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: new RegExp(`^${GROUP_FOLDER}\\b`) })
     .click();
@@ -469,6 +500,7 @@ test("a folder that cannot be counted cannot be saved", async ({ page }) => {
 
 test("held notes are listed and can be released", async ({ page }) => {
   await open(page, `?note=${HELD}`);
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^Held\b/ })
     .click();
@@ -518,15 +550,8 @@ for (const look of LOOKS)
       if (look) await setLook(context, look);
       await page.setViewportSize(size);
       await open(page);
-      // With the rail open the card here is narrow: the folders are in the list title's picker.
-      const picker = page.getByRole("button", {
-        name: /^Choose folder or topic/,
-      });
-      const scopes = (await picker.count())
-        ? (await picker.click(),
-          page.getByRole("group", { name: "Folders and topics" }))
-        : folders(page);
-      await scopes
+      await scopeButton(page).click();
+      await folders(page)
         .getByRole("button", { name: new RegExp(`^${GROUP_FOLDER}\\b`) })
         .click();
       await page.getByRole("button", { name: /^Folder sharing: / }).click();
@@ -811,6 +836,7 @@ test("the line that says a note was deleted stays until it is dismissed", async 
   await expect(status(page)).toHaveText(DELETED);
   await page.waitForLoadState("networkidle");
   // Choosing a folder and filtering leave it.
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^clients\b/ })
     .click();
@@ -975,6 +1001,7 @@ test("deleting the last held note goes back to all notes", async ({ page }) => {
   const held = DATA.notes.filter((n) => n.quarantined);
   expect(held).toHaveLength(2);
   await open(page, `?note=${HELD}`);
+  await scopeButton(page).click();
   const heldButton = folders(page).getByRole("button", { name: /^Held\b/ });
   await heldButton.click();
   await expect(noteLinks(page)).toHaveCount(2);
@@ -990,8 +1017,7 @@ test("deleting the last held note goes back to all notes", async ({ page }) => {
 
   await confirmDelete(page);
   await expect(status(page)).toHaveText(DELETED);
-  // Nothing is held any more: "Held" is gone and the list is all notes again.
-  await expect(heldButton).toHaveCount(0);
+  // The list returns to all notes and keeps keyboard focus.
   await expect(
     page.getByRole("heading", { name: "All notes", level: 2 }),
   ).toBeVisible();
@@ -1004,6 +1030,9 @@ test("deleting the last held note goes back to all notes", async ({ page }) => {
   await page.waitForTimeout(300);
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length - 2);
   await expect(noteLinks(page).first()).toBeFocused();
+  await scopeButton(page).click();
+  await expect(folders(page)).toBeVisible();
+  await expect(heldButton).toHaveCount(0);
 });
 
 test("by keyboard: the topics and ⋯ follow the sharing control; Delete note asks; Escape answers Keep", async ({
@@ -2810,6 +2839,7 @@ test("the switch browses notes by topic, with no request", async ({ page }) => {
   const all = DATA.notes.length;
   const withTopics = DATA.notes.filter((n) => n.topics.length > 0).length;
 
+  await scopeButton(page).click();
   await expect(
     switchGroup(page).getByRole("button", { name: P.BY_FOLDERS }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -2853,6 +2883,9 @@ test("the switch browses notes by topic, with no request", async ({ page }) => {
   ).toHaveText("Northfield Foods2");
 
   await nav.getByRole("button", { name: /^Harbor Logistics/ }).click();
+  await expect(nav).toHaveCount(0);
+  await expect(scopeButton(page)).toBeFocused();
+  await scopeButton(page).click();
   await expect(
     nav.getByRole("button", { name: /^Harbor Logistics/ }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -2866,6 +2899,7 @@ test("the switch browses notes by topic, with no request", async ({ page }) => {
   await expect(listHeading(page, P.NO_TOPIC)).toBeVisible();
   await expect(noteLinks(page)).toHaveCount(all - withTopics);
 
+  await scopeButton(page).click();
   await switchGroup(page).getByRole("button", { name: P.BY_FOLDERS }).click();
   await expect(
     folders(page).getByRole("button", { name: /^All notes/ }),
@@ -2879,12 +2913,14 @@ test("the switch browses notes by topic, with no request", async ({ page }) => {
 
 test("the topic and the switch survive choosing a note", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await switchGroup(page).getByRole("button", { name: P.BY_TOPICS }).click();
   const nav = topicNav(page);
   await nav.getByRole("button", { name: /^Customers/ }).click();
   await nav.getByRole("button", { name: /^Harbor Logistics/ }).click();
   await noteLinks(page).filter({ hasText: "Kickoff notes" }).click();
   await expect(page).toHaveURL(/note=/);
+  await scopeButton(page).click();
   await expect(
     switchGroup(page).getByRole("button", { name: P.BY_TOPICS }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -2901,6 +2937,7 @@ test("the kinds open and close without a request, and the text filter narrows a 
 }) => {
   await open(page);
   const requests = watch(page);
+  await scopeButton(page).click();
   await switchGroup(page).getByRole("button", { name: P.BY_TOPICS }).click();
   const nav = topicNav(page);
   await nav.getByRole("button", { name: /^Subjects/ }).click();
@@ -2908,6 +2945,7 @@ test("the kinds open and close without a request, and the text filter narrows a 
   await expect(noteLinks(page)).toHaveCount(3);
   await page.getByRole("searchbox", { name: "Filter notes" }).fill("workshop");
   await expect(noteLinks(page)).toHaveCount(1);
+  await scopeButton(page).click();
   await nav.getByRole("button", { name: /^Subjects/ }).click();
   await expect(nav.getByRole("button", { name: /^Pricing/ })).toHaveCount(0);
   await page.waitForTimeout(400);
@@ -3111,8 +3149,7 @@ test("a colleague's note shows its chips and nothing to change", async ({
   // Chips without ×, and no + Topic.
   await expect(topicsSection(page).getByRole("button")).toHaveCount(0);
   await expect(addTopicButton(page)).toHaveCount(0);
-  // And no switch, as there is no folder column.
-  await expect(switchGroup(page)).toHaveCount(0);
+  await expect(scopeButton(page)).toHaveCount(0);
   // Without topics there is no section at all.
   await open(page, `?tab=shared&note=${SHARED_REPORTING}`);
   await expect(topicsSection(page)).toHaveCount(0);
@@ -3164,7 +3201,11 @@ test("by keyboard: the switch, a kind, a topic and the chips are reached by Tab 
 }) => {
   await open(page);
   const nav = topicNav(page);
-  await switchGroup(page).getByRole("button", { name: P.BY_FOLDERS }).focus();
+  await scopeButton(page).press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(
+    switchGroup(page).getByRole("button", { name: P.BY_FOLDERS }),
+  ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(
     switchGroup(page).getByRole("button", { name: P.BY_TOPICS }),
@@ -3187,6 +3228,7 @@ test("by keyboard: the switch, a kind, a topic and the chips are reached by Tab 
     nav.getByRole("button", { name: /^Harbor Logistics/ }),
   ).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(scopeButton(page)).toBeFocused();
   await expect(listHeading(page, "Harbor Logistics")).toBeVisible();
   await expect(noteLinks(page)).toHaveCount(3);
 
@@ -3219,9 +3261,7 @@ test("at 390 px the column and the chips stay inside the window", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await open(page, `?note=${SCOPE}`);
-  // Narrow: the switch and the topic list are in the list title's picker.
-  const pick = page.getByRole("button", { name: /^Choose folder or topic/ });
-  await pick.click();
+  await scopeButton(page).click();
   await switchGroup(page).getByRole("button", { name: P.BY_TOPICS }).click();
   const nav = topicNav(page);
   await nav.getByRole("button", { name: /^Customers/ }).click();
@@ -3269,6 +3309,7 @@ test("with no note open the vault shows its summary", async ({ page }) => {
 test("Review shows the held notes", async ({ page }) => {
   await open(page);
   await preview(page).getByRole("button", { name: "Review" }).click();
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^Held, waiting for you/ }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -3279,13 +3320,13 @@ test("Review shows the held notes", async ({ page }) => {
   );
 });
 
-test("in a narrow card Review shows the held notes and the picker stays shut", async ({
+test("Review at 1100 px shows the held notes and the picker stays shut", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   await open(page);
   await preview(page).getByRole("button", { name: "Review" }).click();
-  const picker = page.getByRole("button", { name: /^Choose folder or topic/ });
+  const picker = scopeButton(page);
   await expect(picker).toHaveAccessibleName(/: Held$/);
   await expect(picker).toHaveAttribute("aria-expanded", "false");
   await expect(
@@ -3298,13 +3339,13 @@ test("in a narrow card Review shows the held notes and the picker stays shut", a
   );
 });
 
-test("the narrow picker closes on an outside press and on Escape", async ({
+test("the folder picker closes on an outside press and on Escape", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 800 });
   await open(page);
-  const picker = page.getByRole("button", { name: /^Choose folder or topic/ });
-  const pop = page.getByRole("group", { name: "Folders and topics" });
+  const picker = scopeButton(page);
+  const pop = scopePop(page);
   await picker.click();
   await expect(pop).toBeVisible();
   // An outside press on a spot that takes no focus.
@@ -3312,8 +3353,10 @@ test("the narrow picker closes on an outside press and on Escape", async ({
     .getByRole("main", { name: "Vault" })
     .click({ position: { x: 600, y: 4 } });
   await expect(pop).toHaveCount(0);
+  await expect(picker).toBeFocused();
   await picker.click();
   await expect(pop).toBeVisible();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Escape");
   await expect(pop).toHaveCount(0);
   await expect(picker).toBeFocused();

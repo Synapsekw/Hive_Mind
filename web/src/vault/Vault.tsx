@@ -33,7 +33,6 @@ import { Summary } from "./Summary";
 import { overview, sharedOverview } from "./overview";
 import { Preview } from "./Preview";
 import { ScopePicker } from "./ScopePicker";
-import { useNarrow } from "./useNarrow";
 import {
   DELETE_FAILED,
   DELETED,
@@ -90,7 +89,6 @@ type Local = {
   scope: Scope;
   opened: Set<string>;
   q: string;
-  /** The left column: the folder tree or the topic list. */
   by: "folders" | "topics";
   /** The kinds open in the topic list. */
   kinds: Set<string>;
@@ -182,12 +180,7 @@ export function Vault({
     (addRef.current ?? filterRef.current)?.focus();
   }
   const main = useRef<HTMLElement>(null);
-  const narrow = useNarrow(main);
   const [picking, setPicking] = useState(false);
-  // The popover belongs to the narrow card: wide again, it is closed for good.
-  useEffect(() => {
-    if (!narrow) setPicking(false);
-  }, [narrow]);
   // Where the focus goes once a deleted note has left the page.
   const target = useRef<{ row: HTMLElement | null } | null>(null);
 
@@ -446,6 +439,7 @@ export function Vault({
   // A new tab starts from "All notes" with nothing filtered.
   if (local.tab !== tabKey) {
     setLocal(fresh(data, tabKey));
+    setPicking(false);
     // The connect and attach panels belong to the workspace they were opened on. A run goes on
     // to its counts.
     if ((panel === "connect" || panel === "attach") && !panelBusy)
@@ -615,20 +609,14 @@ export function Vault({
   const header = (
     <div className={s.listHead}>
       <div className={s.listTitleRow}>
-        {narrow && !shared ? (
-          <h2 className={s.listTitlePick}>
-            <ScopePicker
-              title={title}
-              open={picking && narrow}
-              onOpenChange={setPicking}
-            >
-              {scopeList}
-            </ScopePicker>
-          </h2>
-        ) : (
+        {shared ? (
           <h2 className={s.listTitle} title={title}>
             {title}
           </h2>
+        ) : (
+          <ScopePicker title={title} open={picking} onOpenChange={setPicking}>
+            {scopeList}
+          </ScopePicker>
         )}
         <span className={s.listCount}>{count(listed.length)}</span>
       </div>
@@ -755,12 +743,7 @@ export function Vault({
             />
           </PanelDialog>
         )}
-        <div
-          className={s.cols}
-          data-shared={shared || undefined}
-          data-narrow={(narrow && !shared) || undefined}
-        >
-          {!shared && !narrow && <div className={s.folders}>{scopeList}</div>}
+        <div className={s.cols}>
           <NoteList
             header={header}
             notes={listed}
