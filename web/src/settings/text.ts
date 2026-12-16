@@ -1,6 +1,7 @@
 // The sentences and labels of the settings screen, and the order of its agents. Plain functions,
 // so the screen and the tests read the same words.
 import { shortDate } from "../vault/format";
+import type { DesktopStatus, SaveResult } from "./desktop";
 import type {
   Agent,
   AgentStatus,
@@ -197,10 +198,16 @@ const WORKSPACE_FAILURES: Record<
   failed: "That didn't work. Try again.",
 };
 
-/** Why the workspace was not deleted. */
+/** A workspace with a live sync key cannot go: its sync agent is hidden from the Agents tab. */
+export const WORKSPACE_SYNC_KEY: string =
+  "Revoke this workspace's sync key first (Settings → Sync).";
+
+/** Why the workspace was not deleted; `syncKey`: it has a live sync key, which is what blocks. */
 export function workspaceFailure(
   r: (WorkspaceDeleted & { ok: false })["reason"],
+  syncKey = false,
 ): string {
+  if (r === "agents" && syncKey) return WORKSPACE_SYNC_KEY;
   return WORKSPACE_FAILURES[r] ?? WORKSPACE_FAILURES.failed;
 }
 
@@ -249,4 +256,196 @@ export function deleteFailure(
   r: (Requested & { ok: false })["reason"],
 ): string {
   return DELETE_FAILURES[r] ?? DELETE_FAILURES.failed;
+}
+
+// ---- Sync ----
+
+export const SYNC_TITLE: string = "Sync";
+export const SYNC_INTRO: string =
+  "Sync a Mac folder to one workspace. Edit synced notes on your Mac. Cloud copies stay available if a file goes missing.";
+export const SYNC_MAKE: string = "Make a sync key";
+export const SYNC_REVOKE: string = "Revoke sync key";
+export const SYNC_NONE: string = "No sync key";
+export const SYNC_LAST_USED: string = "Last used";
+export const SYNC_NEVER: string = "Not used yet";
+export const SYNC_RUNS: string = "Recent runs";
+export const SYNC_TOO_BIG: string =
+  "Too big to sync (over 50 MB, or a note over 1 MB)";
+export const SYNC_NEW_KEY_REVOKES: string =
+  "Replace this workspace’s connection? The current device stays connected until setup succeeds.";
+export const SYNC_KEY_TITLE: string = "Your sync key";
+export const SYNC_KEY_STEP: string =
+  "Run this in the Hive Mind folder on your Mac, then paste the key when asked:";
+export const SYNC_KEY_WARNING: string =
+  "Copy this key now. It appears once and expires in one hour if setup is unfinished.";
+export const SYNC_NO_RUNS: string = "No runs yet.";
+export const SYNC_MADE_SAID: string = "Sync key made.";
+export const SYNC_REVOKED_SAID: string = "Sync key revoked.";
+export const SYNC_KEY_LABEL: string = "Key";
+export const SYNC_KEY_COPIED: string = "Key copied.";
+export const SYNC_KEYS_LIST: string = "Sync keys";
+
+/** A sync row's ⋯ button. */
+export function syncActionsLabel(workspace: string): string {
+  return `Actions for ${workspace}`;
+}
+
+/** The name of a sync row's question group, e.g. "Make a sync key for Main". */
+export function syncAskLabel(kind: "make" | "revoke", workspace: string) {
+  return `${kind === "make" ? SYNC_MAKE : SYNC_REVOKE} for ${workspace}`;
+}
+
+/** The question before a live key is revoked. */
+export function syncRevokeQuestion(workspace: string): string {
+  return `${SYNC_REVOKE} for ${workspace}?`;
+}
+export const SYNC_KEY_BY_HAND: string = "Select the key and copy it by hand.";
+export const SYNC_URL_PLACEHOLDER: string = "<project address>";
+export const SYNC_PUBLISHABLE_PLACEHOLDER: string = "<publishable key>";
+export const SYNC_MAKE_CONFIRM: string = "Make key";
+export const SYNC_KEEP: string = "Keep";
+export const SYNC_REVOKE_CONFIRM: string = "Revoke";
+export const SYNC_REVOKE_ASIDE: string = "The Mac then needs a new key.";
+
+/** The command that sets the Mac up. The key itself is typed at its prompt, never here. */
+export function setupCommand(url: string, publishableKey: string): string {
+  return `node sync/src/cli.ts setup --url ${url} --publishable-key ${publishableKey} --folder "<your vault folder>"`;
+}
+
+/** What one run did, in counts only. */
+export function runSummary(r: {
+  added: number;
+  changed: number;
+  moved: number;
+  deleted: number;
+  tooBig: number;
+  heldBack: number;
+  failed?: number;
+  deferred?: number;
+  error: string | null;
+}): string {
+  const parts = [
+    r.added && `${r.added} added`,
+    r.changed && `${r.changed} changed`,
+    r.moved && `${r.moved} moved`,
+    r.deleted && `${r.deleted} deleted`,
+    r.tooBig && `${r.tooBig} too big`,
+    r.failed && `${r.failed} need attention`,
+    r.deferred && `${r.deferred} waiting for the next run`,
+  ].filter(Boolean) as string[];
+  const head = parts.length ? parts.join(" · ") : "No changes";
+  const held = r.heldBack ? ` · ${r.heldBack} deletions held back` : "";
+  const err = r.error ? ` · stopped: ${r.error}` : "";
+  return `${head}${held}${err}`;
+}
+
+/** "23 Nov, 11:00" in UTC, as every date on this screen. */
+export function runWhen(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getUTCHours()).padStart(2, "0");
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${shortDate(iso, Date.UTC(d.getUTCFullYear(), 0, 1))}, ${hh}:${mm}`;
+}
+
+/** How long a run took: "5 s", "2 min 5 s"; null while unfinished or unreadable. */
+export function runLength(start: string, end: string | null): string | null {
+  if (end === null) return null;
+  const ms = Date.parse(end) - Date.parse(start);
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  const sec = Math.round(ms / 1000);
+  return sec < 60
+    ? `${sec} s`
+    : `${Math.floor(sec / 60)} min ${String(sec % 60)} s`;
+}
+
+// ---- The Sync tab inside the Mac app, and the download line in a browser ----
+
+export const DESKTOP_TITLE = "Sync a folder on this Mac";
+export const DESKTOP_WORKSPACE = "Workspace";
+export const DESKTOP_FOLDER = "Folder";
+export const DESKTOP_CHOOSE = "Choose folder…";
+export const DESKTOP_CHANGE = "Change folder";
+export const DESKTOP_START = "Start syncing";
+export const DESKTOP_REPLACES =
+  "This replaces the workspace's current sync key.";
+export const DESKTOP_SYNC_NOW = "Sync now";
+export const DESKTOP_STOP = "Stop syncing on this Mac";
+export const DESKTOP_STOP_ASIDE = "Notes already in the hive stay.";
+export const DESKTOP_REMOVE = "Keep cloud copies";
+export const DESKTOP_KEEP_FOR_NOW = "Keep for now";
+export function desktopHeld(n: number): string {
+  return `${n} ${n === 1 ? "item is" : "items are"} missing from this folder. Keep the cloud copies in Vault or Gallery. Restore each original path on your Mac to resume sync.`;
+}
+
+export function desktopState(s: DesktopStatus): string {
+  switch (s.state) {
+    case "idle":
+      return "Not syncing yet.";
+    case "synced":
+      return s.lastAt ? `Synced ${runWhen(s.lastAt)}.` : "Synced.";
+    case "syncing":
+      return s.progress
+        ? `Syncing… uploading files ${s.progress.done.toLocaleString("en-US")} / ${s.progress.total.toLocaleString("en-US")}`
+        : "Syncing…";
+    case "needs-you": {
+      const n = (s.failed ?? 0) + (s.tooBig ?? 0) + s.held;
+      return (
+        [
+          n && `${n} ${n === 1 ? "file needs" : "files need"} attention`,
+          s.deferred && `${s.deferred} waiting for the next run`,
+        ]
+          .filter(Boolean)
+          .join(" · ") || "Review the last run."
+      );
+    }
+    case "offline":
+      return "Can't reach the hive. Will try again in 15 minutes.";
+    case "folder-missing":
+      return "The folder is missing or has changed. Reconnect the drive or review the folder again.";
+    case "signed-out":
+      return "This Mac was disconnected. Set up sync again.";
+    case "error":
+      return "The last sync stopped. It will try again in 15 minutes.";
+  }
+}
+
+export const DESKTOP_KEY_NOT_MADE = "The key could not be made. Try again.";
+export const DESKTOP_SAVE_DISCONNECTED =
+  "Setup did not finish. Your previous connection was left in place. Review the folder and try again.";
+export const DESKTOP_SAVE_THREW =
+  "Something went wrong on this Mac. Choose the folder and start again.";
+
+export function startMessage(
+  r: SaveResult | "no-key" | "threw",
+): string | null {
+  switch (r) {
+    case "ok":
+      return null;
+    case "pending":
+      return "Waiting for the hive to confirm setup. Sync will retry automatically.";
+    case "no-key":
+      return DESKTOP_KEY_NOT_MADE;
+    case "threw":
+      return DESKTOP_SAVE_THREW;
+    default:
+      return DESKTOP_SAVE_DISCONNECTED;
+  }
+}
+
+export const DESKTOP_STOP_KEY_LEFT =
+  "Stopped on this Mac. The sync key is still active; revoke it below.";
+export const DESKTOP_STOP_SIGNED_OUT =
+  "Stopped on this Mac. No matching active key was found. Other connections are unchanged.";
+
+/**
+ * What to say after Stop: `revoked` is null when there was no live key to revoke, "skipped" when
+ * the Mac was signed out (the live key is someone else's newer one and is left alone), else
+ * whether the revoke was accepted. The app stops either way.
+ */
+export function stopMessage(
+  revoked: boolean | null | "skipped",
+): string | null {
+  if (revoked === "skipped") return DESKTOP_STOP_SIGNED_OUT;
+  return revoked === false ? DESKTOP_STOP_KEY_LEFT : null;
 }

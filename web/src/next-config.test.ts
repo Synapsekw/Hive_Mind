@@ -57,3 +57,16 @@ describe("next.config: a batch of a folder import fits in a server action", () =
     expect(4 * 1024 * 1024 - BATCH_BYTES).toBeGreaterThan(1_000_000);
   });
 });
+
+describe("next.config: a web page from the hive can be shown in a frame made from text", () => {
+  it("sets no frame-src, child-src, default-src or script-src that would block a srcdoc frame", async () => {
+    const rules = await nextConfig.headers!();
+    const policy = rules
+      .flatMap((r) => r.headers)
+      .filter((h) => h.key.toLowerCase() === "content-security-policy")
+      .map((h) => h.value)
+      .join("; ");
+    expect(policy).toBe("frame-ancestors 'none'");
+    expect(policy).not.toMatch(/frame-src|child-src|default-src|script-src/);
+  });
+});

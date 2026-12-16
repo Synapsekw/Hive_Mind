@@ -1,3 +1,4 @@
+import type { Approval } from "../../settings/syncReview";
 // What the settings server actions do, given a client signed in as the person. Each checks its
 // arguments before any call and lets the database decide: `create_agent`, `revoke_agent`,
 // `invite_member` and `revoke_invitation` refuse an agent, someone else's workspace or agent,
@@ -90,6 +91,69 @@ export async function createIn(db: Db, raw: unknown): Promise<Created> {
     return NOT_CREATED;
   }
   return { ok: true, token };
+}
+
+/** The key of the first row of `create_sync_key`'s answer, or null when it is not there. */
+function syncKeyOf(data: unknown): string | null {
+  const first: unknown = Array.isArray(data) ? data[0] : undefined;
+  if (typeof first !== "object" || first === null) return null;
+  const { key } = first as Record<string, unknown>;
+  return typeof key === "string" && key.length > 0 ? key : null;
+}
+
+/**
+ * Makes a sync key for one of the person's workspaces; the database refuses another's. The key
+ * leaves here only in the returned value, like an agent's token, and is never logged.
+ */
+export async function createSyncKeyIn(
+  db: Db,
+  workspaceId: unknown,
+  expected: string | null = null,
+  adopt: Approval[] = [],
+): Promise<Created> {
+  if (
+    !isUuid(workspaceId) ||
+    (expected !== null && !isUuid(expected)) ||
+    !Array.isArray(adopt) ||
+    adopt.length > 2000 ||
+    adopt.some(
+      (a) =>
+        !a ||
+        !isUuid(a.id) ||
+        typeof a.path !== "string" ||
+        a.path.length > 8000 ||
+        !Number.isSafeInteger(a.version) ||
+        typeof a.sha256 !== "string" ||
+        !/^[a-f0-9]{64}$/.test(a.sha256),
+    )
+  )
+    return NOT_CREATED;
+  if (!(await signedIn(db))) return NOT_CREATED;
+  const res = (await db.rpc("create_sync_key", {
+    p_workspace: workspaceId,
+    p_expected: expected,
+    p_adopt: adopt.map(({ path, id, version, sha256 }) => ({
+      path,
+      id,
+      version,
+      sha256,
+    })),
+  })) as Res;
+  if (failed("create_sync_key", res)) return NOT_CREATED;
+  const token = syncKeyOf(res.data);
+  if (token === null) {
+    // Said without the answer: a malformed answer may still hold the key somewhere.
+    console.error("create_sync_key answer has an unexpected shape");
+    return NOT_CREATED;
+  }
+  return { ok: true, token };
+}
+
+export async function revokeSyncKeyIn(db: Db, id: unknown): Promise<Result> {
+  if (!isUuid(id)) return NO;
+  if (!(await signedIn(db))) return NO;
+  const res = (await db.rpc("revoke_sync_key", { p_key: id })) as Res;
+  return failed("revoke_sync_key", res) ? NO : YES;
 }
 
 export async function revokeIn(db: Db, id: unknown): Promise<Result> {

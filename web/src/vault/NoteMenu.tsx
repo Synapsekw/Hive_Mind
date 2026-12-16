@@ -13,6 +13,8 @@ export function NoteMenu({
   href,
   onCopied,
   onDelete,
+  onHistory,
+  canDelete,
   buttonRef,
 }: {
   own: boolean;
@@ -21,6 +23,8 @@ export function NoteMenu({
   onCopied: (ok: boolean) => void;
   /** Asks: the parent shows the delete question. */
   onDelete: () => void;
+  canDelete: boolean;
+  onHistory: () => void;
   /** The ⋯ button, for the parent to put the focus back on. */
   buttonRef?: RefObject<HTMLButtonElement | null>;
 }) {
@@ -89,7 +93,7 @@ export function NoteMenu({
           >
             {COPY_LINK}
           </button>
-          {own && (
+          {own && canDelete && (
             <button
               type="button"
               className={s.menuItem}
@@ -97,6 +101,18 @@ export function NoteMenu({
               onClick={ask}
             >
               {DELETE_ITEM}
+            </button>
+          )}
+          {own && (
+            <button
+              type="button"
+              className={s.menuItem}
+              onClick={() => {
+                setOpen(false);
+                onHistory();
+              }}
+            >
+              Revision history
             </button>
           )}
         </div>

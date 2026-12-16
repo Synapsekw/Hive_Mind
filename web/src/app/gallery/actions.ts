@@ -7,11 +7,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   Cursor,
-  GalleryFile,
+  UploadFinish,
+  UploadRequest,
+  MoveResult,
   GalleryFolder,
   GalleryPage,
-  Kind,
   NoteChoice,
+  OpenLink,
   Result,
   ServerFilter,
   UploadStart,
@@ -26,43 +28,65 @@ import {
 } from "./folders";
 import { loadPage as loadPageIn } from "./load-gallery";
 import { endUploadIn, finishUploadIn, startUploadIn } from "./upload";
-import { cleanCursor, cleanServerFilter } from "./validate";
+import { ownHive } from "../own-hive";
+import { cleanCursor, isUuid, cleanServerFilter } from "./validate";
 import { deleteIn, downloadIn, findNotesIn, openIn, setHomeIn } from "./write";
 
 const NO: Result = { ok: false };
 
 async function withSession<T>(
+  displayed: string,
   fallback: T,
-  run: (db: SupabaseClient) => Promise<T>,
+  run: (db: SupabaseClient, member: string) => Promise<T>,
+  folder?: string,
 ): Promise<T> {
   try {
-    return await run(await createServerSupabase());
+    if (!isUuid(displayed)) return fallback;
+    const db = await createServerSupabase();
+    const hive = await ownHive(db);
+    if (!hive || hive === "error" || hive.id !== displayed) return fallback;
+    if (folder !== undefined) {
+      if (!isUuid(folder)) return fallback;
+      const found = await db
+        .from("gallery_folders")
+        .select("id")
+        .eq("id", folder)
+        .eq("member_id", hive.memberId)
+        .limit(1);
+      if (found.error || !found.data?.length) return fallback;
+    }
+    return await run(db, hive.memberId);
   } catch (e) {
     console.error("gallery action failed", e instanceof Error ? e.name : "");
     return fallback;
   }
 }
 
-export async function openFile(
-  id: string,
-): Promise<{ url: string; kind: Kind } | null> {
-  return withSession<{ url: string; kind: Kind } | null>(null, (db) =>
-    openIn(db, id),
-  );
+export async function openFile(id: string) {
+  try {
+    return await openIn(await createServerSupabase(), id);
+  } catch {
+    return null;
+  }
+}
+export async function downloadFile(id: string) {
+  try {
+    return await downloadIn(await createServerSupabase(), id);
+  } catch {
+    return null;
+  }
 }
 
-export async function downloadFile(
+export async function deleteFile(
+  displayed: string,
   id: string,
-): Promise<{ url: string } | null> {
-  return withSession<{ url: string } | null>(null, (db) => downloadIn(db, id));
-}
-
-export async function deleteFile(id: string): Promise<Result> {
-  return withSession<Result>(NO, (db) => deleteIn(db, id));
+): Promise<Result> {
+  return withSession<Result>(displayed, NO, (db) => deleteIn(db, id));
 }
 
 /** Up to 200 files matching the server filter, after `cursor` when given. */
 export async function loadPage(
+  displayed: string,
   filter: ServerFilter,
   cursor: Cursor | null,
 ): Promise<GalleryPage | null> {
@@ -73,79 +97,116 @@ export async function loadPage(
     after = cleanCursor(cursor);
     if (!after) return null;
   }
-  return withSession<GalleryPage | null>(null, (db) =>
+  return withSession<GalleryPage | null>(displayed, null, (db) =>
     loadPageIn(db, clean, after),
   );
 }
 
 export async function setHome(
+  displayed: string,
   fileId: string,
   noteId: string | null,
-): Promise<Result> {
-  return withSession<Result>(NO, (db) => setHomeIn(db, fileId, noteId));
+  before: string | null,
+  after: string | null,
+): Promise<MoveResult> {
+  return withSession<MoveResult>(displayed, { ok: false }, (db) =>
+    setHomeIn(db, displayed, fileId, noteId, before, after),
+  );
 }
 
-export async function findMyNotes(query: string): Promise<NoteChoice[]> {
-  return withSession<NoteChoice[]>([], (db) => findNotesIn(db, query));
+export async function findMyNotes(
+  displayed: string,
+  query: string,
+): Promise<NoteChoice[]> {
+  return withSession<NoteChoice[]>(displayed, [], (db) =>
+    findNotesIn(db, query),
+  );
 }
 
 export async function createFolder(
+  displayed: string,
   name: string,
   parentId: string | null,
 ): Promise<GalleryFolder | null> {
-  return withSession<GalleryFolder | null>(null, (db) =>
+  return withSession<GalleryFolder | null>(displayed, null, (db) =>
     createFolderIn(db, name, parentId),
   );
 }
 
-export async function renameFolder(id: string, name: string): Promise<Result> {
-  return withSession<Result>(NO, (db) => renameFolderIn(db, id, name));
+export async function renameFolder(
+  displayed: string,
+  id: string,
+  name: string,
+): Promise<Result> {
+  return withSession<Result>(
+    displayed,
+    NO,
+    (db) => renameFolderIn(db, id, name),
+    id,
+  );
 }
 
-export async function deleteFolder(id: string): Promise<Result> {
-  return withSession<Result>(NO, (db) => deleteFolderIn(db, id));
+export async function deleteFolder(
+  displayed: string,
+  id: string,
+): Promise<Result> {
+  return withSession<Result>(displayed, NO, (db) => deleteFolderIn(db, id), id);
 }
 
 export async function addToFolder(
+  displayed: string,
   folderId: string,
   fileIds: string[],
 ): Promise<Result> {
-  return withSession<Result>(NO, (db) => addToFolderIn(db, folderId, fileIds));
+  return withSession<Result>(
+    displayed,
+    NO,
+    (db) => addToFolderIn(db, folderId, fileIds),
+    folderId,
+  );
 }
 
 export async function removeFromFolder(
+  displayed: string,
   folderId: string,
   fileId: string,
 ): Promise<Result> {
-  return withSession<Result>(NO, (db) =>
-    removeFromFolderIn(db, folderId, fileId),
+  return withSession<Result>(
+    displayed,
+    NO,
+    (db) => removeFromFolderIn(db, folderId, fileId),
+    folderId,
   );
 }
 
-export async function startUpload(req: {
-  files: { name: string; size: number }[];
-  noteId: string | null;
-  folderId: string | null;
-}): Promise<(UploadStart & { noteId: string }) | null> {
-  return withSession<(UploadStart & { noteId: string }) | null>(null, (db) =>
-    startUploadIn(db, req),
+export async function startUpload(
+  displayed: string,
+  req: UploadRequest,
+): Promise<UploadStart | null> {
+  return withSession<UploadStart | null>(
+    displayed,
+    null,
+    (db) => startUploadIn(db, req, displayed),
+    req?.folderId ?? undefined,
   );
 }
-
 export async function finishUpload(
+  displayed: string,
   batch: string,
+  slotId: string,
   name: string,
-  noteId: string,
   folderId: string | null,
-): Promise<GalleryFile | null> {
-  return withSession<GalleryFile | null>(null, (db) =>
-    finishUploadIn(db, batch, name, noteId, folderId),
+): Promise<UploadFinish> {
+  return withSession<UploadFinish>(displayed, { state: "retry" }, (db) =>
+    finishUploadIn(db, batch, slotId, name, folderId, displayed),
   );
 }
-
 export async function endUpload(
+  displayed: string,
   batch: string,
-  noteId: string,
+  noteId: string | null,
 ): Promise<Result> {
-  return withSession<Result>(NO, (db) => endUploadIn(db, batch, noteId));
+  return withSession<Result>(displayed, NO, (db, member) =>
+    endUploadIn(db, batch, noteId, member),
+  );
 }

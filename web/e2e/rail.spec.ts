@@ -55,7 +55,12 @@ test("the agents card opens to one line per agent", async ({ page }) => {
   await expect(card).toHaveAttribute("aria-expanded", "false");
   await card.click();
   await expect(card).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByText("Laptop", { exact: true })).toBeVisible();
+  // In the rail's card (the map's Agents panel names the agents too, out of sight until zoomed in).
+  await expect(
+    page
+      .getByRole("complementary", { name: "Navigation" })
+      .getByText("Laptop", { exact: true }),
+  ).toBeVisible();
 });
 
 test("one bar marks the current destination", async ({ page }) => {
@@ -316,6 +321,10 @@ test("the keyboard walks the button, each hive, New hive and the form in order",
   await page.keyboard.press("Enter");
   const popover = rail.getByRole("group", { name: "Hives" });
   await expect(popover).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(
+    popover.getByRole("link", { name: "Invitations" }),
+  ).toBeFocused();
   for (const name of [/Keystone Studio/, /Atlas Research/, /Night Shift/]) {
     await page.keyboard.press("Tab");
     await expect(popover.getByRole("button", { name })).toBeFocused();
@@ -335,7 +344,7 @@ test("the keyboard walks the button, each hive, New hive and the form in order",
   await expect(form.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Tab"); // out of the switcher, to the fold button beside it
   await expect(
-    rail.getByRole("button", { name: "Fold navigation" }),
+    rail.getByRole("button", { name: "Unfold navigation", exact: true }),
   ).toBeFocused();
   await expect(popover).toBeHidden();
   await page.keyboard.press("Tab"); // then the first destination

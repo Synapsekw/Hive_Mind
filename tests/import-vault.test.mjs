@@ -424,7 +424,42 @@ test("ownMembership does not choose between two hives", async () => {
   ]);
   await assert.rejects(
     ownMembership({ ...site, jwt: "session-jwt", userId: "user-1" }, fetchFn),
-    { message: "You are in more than one hive; the importer cannot choose" },
+    {
+      message:
+        'You are in more than one hive; the importer cannot choose — pass --hive "<name>"; yours: Synapse, Other',
+    },
+  );
+});
+
+test("ownMembership picks the hive named by hive, ignoring case and spaces", async () => {
+  const rows = [
+    { id: "member-1", hive_id: "hive-1", hive: { name: "Synapse" } },
+    { id: "member-2", hive_id: "hive-2", hive: { name: "Test Hive" } },
+  ];
+  const { calls, fetchFn } = recording(200, rows);
+  const mine = await ownMembership(
+    { ...site, jwt: "session-jwt", userId: "user-1", hive: "  test hive " },
+    fetchFn,
+  );
+  assert.deepEqual(mine, {
+    memberId: "member-2",
+    hiveId: "hive-2",
+    hiveName: "Test Hive",
+  });
+  assert.match(calls[0].url, /&limit=50&/);
+  const args = { ...site, jwt: "session-jwt", userId: "user-1" };
+  await assert.rejects(
+    ownMembership({ ...args, hive: "Nope" }, recording(200, rows).fetchFn),
+    {
+      message: 'You are not in a hive named "Nope"; yours: Synapse, Test Hive',
+    },
+  );
+  await assert.rejects(
+    ownMembership(
+      { ...args, hive: "synapse" },
+      recording(200, [rows[0], { ...rows[0], id: "member-3" }]).fetchFn,
+    ),
+    { message: 'More than one of your hives is named "synapse"' },
   );
 });
 
@@ -518,4 +553,20 @@ test("with no terminal and no credentials in the environment it refuses", async 
       return true;
     },
   );
+});
+
+test("personSession also returns the refresh token and lifetime when given", async () => {
+  const { fetchFn } = recording(200, {
+    access_token: "session-jwt",
+    refresh_token: "refresh-1",
+    expires_in: 3600,
+    user: { id: "user-1" },
+  });
+  const session = await personSession({ ...site, ...who }, fetchFn);
+  assert.deepEqual(session, {
+    jwt: "session-jwt",
+    userId: "user-1",
+    refreshToken: "refresh-1",
+    expiresIn: 3600,
+  });
 });

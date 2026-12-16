@@ -34,7 +34,9 @@ const CHEVRON = (
   </svg>
 );
 
-export function AccountMenu() {
+export function AccountMenu({
+  walkthrough = false,
+}: { walkthrough?: boolean } = {}) {
   const account = useAccount();
   const theme = useCurrentTheme();
   const [open, setOpen] = useState(false);
@@ -102,12 +104,21 @@ export function AccountMenu() {
           </button>
           {look && <AppearancePanel id={id} />}
           <Link
-            href="/settings"
+            href={walkthrough ? "/dev/settings?live=1" : "/settings"}
             className={s.menuItem}
             onClick={() => close(false)}
           >
             <span className={s.menuLabel}>Settings</span>
           </Link>
+          {account && !walkthrough && (
+            <Link
+              href="/account/password"
+              className={s.menuItem}
+              onClick={() => close(false)}
+            >
+              Set or change password
+            </Link>
+          )}
           <form method="post" action="/auth/signout" className={s.signOutForm}>
             <button type="submit" className={s.menuItem}>
               <span className={s.menuLabel}>Sign out</span>

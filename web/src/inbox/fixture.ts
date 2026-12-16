@@ -13,6 +13,7 @@ const LINKS: LinkItem[] = [
     tier: 1,
     createdAt: "2026-11-22T09:40:00.000Z",
     proposedBy: "mine",
+    files: [{ name: "Scope.pdf", size: 75000 }],
     theyAccepted: false,
     mine: {
       id: "00000000-0000-4000-8000-00000000b001",

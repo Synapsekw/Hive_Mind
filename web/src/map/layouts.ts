@@ -1,12 +1,12 @@
-// One pure function per view, from the model to positions in the 1000 x 760 box (orbit: 3D).
+// One pure function per view, from the model to positions in the 1000 x 760 box.
 // Ported from the prototype's geometry in docs/ui/map.dc.html (`build()`).
 import { BOX } from "./graph";
+import { rimLayout } from "./rim";
 import { COLUMNS, columnOf, pickScale, type Scale } from "./timescale";
 import type { MapModel } from "./types";
 
 type P2 = [number, number];
-type P3 = [number, number, number];
-type Sector = { a0: number; w: number; mid: number };
+export type Sector = { a0: number; w: number; mid: number };
 
 const CX = 500;
 const CY = 380;
@@ -25,14 +25,14 @@ const polar = (r: number, a: number): P2 => [
   CY + r * Math.sin(a),
 ];
 
-type Parts = {
+export type Parts = {
   hubs: number[]; // node index of each topic's hub
   items: number[][]; // node indices of each topic's items, in model order
   agents: number[];
   sec: Sector[];
 };
 
-function parts(model: MapModel): Parts {
+export function parts(model: MapModel): Parts {
   const T = model.topics.length;
   const hubs = new Array<number>(T).fill(0);
   const items: number[][] = model.topics.map(() => []);
@@ -111,7 +111,7 @@ const LABEL_PAST = 20;
 const NAME_MAX = 44;
 
 /** Newest first, ties by id, so the order never depends on the payload's. */
-function byFreshness(model: MapModel, list: number[]): number[] {
+export function byFreshness(model: MapModel, list: number[]): number[] {
   return list.sort((a, b) => {
     const x = model.nodes[a]!;
     const y = model.nodes[b]!;
@@ -127,6 +127,10 @@ const cut = (name: string) =>
   name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1).trimEnd()}…` : name;
 
 /**
+ * The pre-instrument Rings layout. The map draws Rings from `rimLayout` (rim.ts) now; this one is
+ * kept for its tests and as the reference for `RingsLayout`'s label type, which the rim's labels
+ * follow.
+ *
  * Rings: the index at the centre, one hub per group, each group's items on arcs outward in its
  * sector (freshest notes first, files after one empty arc), the agents on a ring past the
  * outermost arc. Everything shrinks by one factor when the agent ring would pass 350.
@@ -296,38 +300,10 @@ export function layout(
 ): [number, number][] {
   switch (view) {
     case "rings":
-      return ringsLayout(model).pos;
+      return rimLayout(model).pos;
     case "timeline":
       return inBox(
         timeline(model, parts(model), scale ?? timelineScale(model, now)),
       );
   }
-}
-
-/** 3D positions around the origin, one per model node. */
-export function orbit(model: MapModel): [number, number, number][] {
-  const p = parts(model);
-  const out = new Array<P3>(model.nodes.length);
-  out[0] = [0, 0, 0];
-  const A = p.agents.length;
-  p.agents.forEach((id, t) => {
-    const an = (t * TAU) / A;
-    out[id] = [340 * Math.cos(an), 0, 340 * Math.sin(an)];
-  });
-  p.items.forEach((list, i) => {
-    const s = p.sec[i]!;
-    out[p.hubs[i]!] = [140 * Math.cos(s.mid), 0, 140 * Math.sin(s.mid)];
-    list.forEach((id, j) => {
-      const lon = s.a0 + s.w * ((j * 0.618034) % 1);
-      const u = Math.max(-1, Math.min(1, (2 * (j + 0.5)) / list.length - 1));
-      const lat = Math.asin(u) * 0.82;
-      const R = model.nodes[id]!.kind === "file" ? 285 : 250;
-      out[id] = [
-        R * Math.cos(lat) * Math.cos(lon),
-        R * Math.sin(lat),
-        R * Math.cos(lat) * Math.sin(lon),
-      ];
-    });
-  });
-  return Array.from(out, (q): P3 => q ?? [0, 0, 0]);
 }

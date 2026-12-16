@@ -1,19 +1,27 @@
-// The left rail, shared by the map, the vault, the gallery, the inbox and the settings: the mark,
-// the hive's name (the switcher between the person's hives, with New hive), the fold button,
-// the destinations (Map, Vault, Gallery, Inbox with the number waiting, Settings), the agents
-// when given (folded into one card) and the account menu (Appearance, Settings, sign out). It
-// sits straight on the wash, so it is the "chrome" scope (white text in light mode). Folded
-// (html[data-rail="shut"], see FoldProvider) it is a 60 px strip of icons; every control keeps
-// its name, and the labels are only hidden from sight.
+// One floating navigation rail on every workspace screen. The dock reserves the
+// same space with or without labels and keeps it centered as the document scrolls.
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import {
+  memo,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Mark } from "../brand/Mark";
 import { badge } from "../inbox/text";
 import { AccountMenu } from "./AccountMenu";
 import { AgentsCard } from "./AgentsCard";
-import { useFold, useFoldSide } from "./FoldProvider";
+import {
+  FOLD_MEDIA,
+  useFold,
+  useFoldSide,
+  useRailMarker,
+} from "./FoldProvider";
 import { useHiveActions, type HiveActions } from "./HiveActions";
 import { HiveSwitcher } from "./HiveSwitcher";
 import s from "./shell.module.css";
@@ -101,7 +109,7 @@ const DESTINATIONS = [
   },
 ] as const;
 
-export function Shell({
+export const Shell = memo(function Shell({
   current,
   agents = [],
   inbox,
@@ -120,102 +128,153 @@ export function Shell({
    */
   hiveActions?: HiveActions;
 }) {
+  // The live development walkthrough stays on the fixture pages, even
+  // when the local server has no configured Supabase session.
+  const path = usePathname();
+  const [walkthrough, setWalkthrough] = useState(false);
+  useEffect(() => {
+    setWalkthrough(
+      process.env.NODE_ENV === "development" &&
+        !!path?.startsWith("/dev/") &&
+        new URLSearchParams(window.location.search).get("live") === "1",
+    );
+  }, [path]);
   const provided = useHiveActions();
-  const { fold, toggleRail } = useFold();
+  const { fold, toggleRail, closeRail } = useFold();
   // Tells the provider a rail is on the page, so the `[` key has something to fold.
   useFoldSide("rail");
   const folded = fold.rail === "shut";
+  const rail = useRef<HTMLElement>(null);
+  // The layout outlives the page. A label overlay belongs only to this visit.
+  useLayoutEffect(() => () => closeRail(), [path, closeRail]);
+  useEffect(() => {
+    if (folded) return;
+    const outside = (e: Event) => {
+      if (!rail.current?.contains(e.target as Node)) closeRail();
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (
+        e.key !== "Escape" ||
+        e.defaultPrevented ||
+        rail.current?.querySelector("[data-popover]")
+      )
+        return;
+      e.preventDefault();
+      closeRail();
+    };
+    const wide = window.matchMedia(FOLD_MEDIA);
+    wide.addEventListener("change", closeRail);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      wide.removeEventListener("change", closeRail);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [folded, closeRail]);
   const railId = useId();
   const waiting = inbox ?? 0;
   const count = badge(waiting);
   const nav = useRef<HTMLElement>(null);
-  const [barY, setBarY] = useState<number | null>(null);
+  const bar = useRef<HTMLSpanElement>(null);
+  const marker = useRailMarker();
   // Never read during render (server and client would differ): the page's clock, else one read
   // after mount.
   const [mounted, setMounted] = useState<number | null>(null);
-  useEffect(() => setMounted(Date.now()), []);
+  useEffect(() => {
+    if (nowProp === undefined && agents.length > 0) setMounted(Date.now());
+  }, [nowProp, agents.length]);
   const now = nowProp ?? mounted;
 
-  // One bar slides to the current row: its offset is measured, never guessed.
-  // Measured again whenever the list changes size (folding and unfolding change the rows'
-  // width, and a row that wrapped mid-fold would move the ones under it).
+  // Measure the real destination once on entry and again if a row resizes.
+  // Animate only the indicator. The links themselves never move on navigation.
   useLayoutEffect(() => {
     const list = nav.current;
-    if (!list) return;
+    const line = bar.current;
+    if (!list || !line) return;
     const measure = () => {
       const row = list.querySelector<HTMLElement>('[aria-current="page"]');
-      setBarY(row ? row.offsetTop + (row.offsetHeight - 20) / 2 : null);
+      if (!row?.offsetHeight) return;
+      const next = row.offsetTop + (row.offsetHeight - line.offsetHeight) / 2;
+      const from = marker?.current;
+      if (marker) marker.current = next;
+      line.style.transform = `translateY(${next}px)`;
+      if (from != null && from !== next) {
+        line.style.setProperty("--previous-row", `${from}px`);
+        line.dataset.moved = "";
+      }
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(measure);
     watch.observe(list);
     return () => watch.disconnect();
-  }, [current, folded]);
+  }, [current, marker]);
 
   return (
     // No entry animation: every page and loading screen draws its own rail, so one would replay
     // on each move between pages and the rail would jump.
-    <aside id={railId} aria-label="Navigation" className={s.rail}>
-      <div className={s.brand}>
-        <Mark className={s.mark} />
-        <HiveSwitcher actions={hiveActions ?? provided} />
-        <button
-          type="button"
-          className={`${s.fold} ${s.control}`}
-          aria-expanded={!folded}
-          aria-controls={railId}
-          aria-keyshortcuts="["
-          aria-label={folded ? "Unfold navigation" : "Fold navigation"}
-          title={folded ? "Unfold navigation ( [ )" : "Fold navigation ( [ )"}
-          onClick={toggleRail}
-        >
-          <svg aria-hidden="true" {...ICON}>
-            <rect x="2" y="2.5" width="12" height="11" rx="2" />
-            <path d="M6 2.5v11" />
-            <path
-              d={folded ? "m9 6.5 1.5 1.5L9 9.5" : "M10.5 6.5 9 8l1.5 1.5"}
-            />
-          </svg>
-        </button>
-      </div>
-      <nav ref={nav} aria-label="Main" className={s.links}>
-        {barY !== null && (
-          <span
-            aria-hidden="true"
-            className={s.bar}
-            style={{ transform: `translateY(${barY}px)` }}
-          />
-        )}
-        {DESTINATIONS.map((d) => (
-          <Link
-            key={d.key}
-            href={d.href}
-            aria-current={d.key === current ? "page" : undefined}
-            title={folded ? d.name : undefined}
-            aria-label={
-              d.key === "inbox" && count !== null
-                ? `Inbox, ${waiting} waiting`
-                : undefined
-            }
-            className={`${s.row} ${s.link} ${s.control}`}
+    <div className={s.dock} data-inset="left">
+      <aside id={railId} aria-label="Navigation" className={s.rail} ref={rail}>
+        <div className={s.brand}>
+          <Mark className={s.mark} />
+          <HiveSwitcher actions={hiveActions ?? provided} />
+          <button
+            type="button"
+            className={`${s.fold} ${s.control}`}
+            aria-expanded={!folded}
+            aria-controls={railId}
+            aria-keyshortcuts="["
+            aria-label={folded ? "Unfold navigation" : "Fold navigation"}
+            title={folded ? "Unfold navigation ( [ )" : "Fold navigation ( [ )"}
+            onClick={toggleRail}
           >
-            <span className={s.slot}>{d.icon}</span>
-            <span className={s.rowLabel}>{d.name}</span>
-            {d.key === "inbox" && count !== null && (
-              <span aria-hidden="true" className={s.count}>
-                {count}
-              </span>
-            )}
-          </Link>
-        ))}
-      </nav>
-      <section className={s.foot}>
-        {agents.length > 0 && now !== null && (
-          <AgentsCard agents={agents} now={now} />
-        )}
-        <AccountMenu />
-      </section>
-    </aside>
+            <svg aria-hidden="true" {...ICON}>
+              <rect x="2" y="2.5" width="12" height="11" rx="2" />
+              <path d="M6 2.5v11" />
+              <path
+                d={folded ? "m9 6.5 1.5 1.5L9 9.5" : "M10.5 6.5 9 8l1.5 1.5"}
+              />
+            </svg>
+            <span aria-hidden="true" className={s.foldLabel}>
+              Hide labels
+            </span>
+          </button>
+        </div>
+        <nav ref={nav} aria-label="Main" className={s.links}>
+          <span aria-hidden="true" ref={bar} className={s.bar} />
+          {DESTINATIONS.map((d) => (
+            <Link
+              key={d.key}
+              onNavigate={closeRail}
+              href={walkthrough ? "/dev/" + d.key + "?live=1" : d.href}
+              aria-current={d.key === current ? "page" : undefined}
+              aria-label={
+                d.key === "inbox" && count !== null
+                  ? `Inbox, ${waiting} waiting`
+                  : undefined
+              }
+              className={`${s.row} ${s.link} ${s.control}`}
+            >
+              <span className={s.slot}>{d.icon}</span>
+              <span className={s.rowLabel}>{d.name}</span>
+              {d.key === "inbox" && count !== null && (
+                <span aria-hidden="true" className={s.count}>
+                  {count}
+                </span>
+              )}
+            </Link>
+          ))}
+        </nav>
+        <section className={s.foot}>
+          {agents.length > 0 && now !== null && (
+            <AgentsCard agents={agents} now={now} />
+          )}
+          <AccountMenu walkthrough={walkthrough} />
+        </section>
+      </aside>
+    </div>
   );
-}
+});

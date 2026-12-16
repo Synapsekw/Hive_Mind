@@ -1,3 +1,4 @@
+import { memberLabels } from "../lib/member-labels";
 // The small label shown next to a note or folder: who can read it, and whether a folder rule
 // says so. Uses only what the database returned; it never works out access itself.
 import { people } from "./sentences";
@@ -16,11 +17,8 @@ function label(
 ): string {
   if (kind === "private") return "Private";
   if (kind === "group") return "Everyone";
-  return people(
-    ids.map(
-      (id) => members.find((m) => m.id === id)?.display_name ?? "someone",
-    ),
-  );
+  const labels = memberLabels(members);
+  return people(ids.map((id) => labels.get(id) ?? "someone"));
 }
 
 export function noteMark(n: VaultNote, members: VaultData["members"]): Mark {

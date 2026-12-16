@@ -1,4 +1,5 @@
 "use client";
+import { FindMemory } from "../shell/FindMemory";
 
 // The gallery screen and its only state holder: the loaded files, sessions, folders and which
 // files each folder holds, the filters (backed by the address), the selected file, the open
@@ -8,10 +9,17 @@
 // files: no request. Only when more files exist than are loaded and a server-side filter is on
 // (`needsServer`) is the server asked, once per change after a 250 ms pause; an answer to an
 // earlier change, or one arriving after the server filter is gone, is dropped. A server answer
-// pages like the unfiltered list: "Load more" asks for the same filter after its last file. Every write goes through `actions`; the database decides what it
-// may do, and the screen changes only when the server agrees.
+// pages like the unfiltered list: "Load more" asks for the same filter after its last file.
+// A vault folder whose whole answer is in (asked without kinds or dates, no next page) answers
+// its type chips, date chips, name search and sort here, with no further request.
+//
+// The first view is the grid by vault folder (outputs first) when the hive has vault files, the
+// session view otherwise; files are shown and sorted by their own date, newest first. Every write
+// goes through `actions`; the database decides what it may do, and the screen changes only when
+// the server agrees.
 import {
   useEffect,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -22,22 +30,32 @@ import { Shell } from "../shell/Shell";
 import { useSlidingPill } from "../shell/useSlidingPill";
 import pillCss from "../shell/SlidingPill.module.css";
 import { AddToFolder } from "./AddToFolder";
-import { FileCard } from "./FileCard";
+import { DRAG_TYPE, FileCard } from "./FileCard";
 import { Facts, FilePanel } from "./FilePanel";
-import { FilterBar } from "./FilterBar";
+import { countChips, FilterBar } from "./FilterBar";
 import {
   applyFilters,
+  byVaultFolder,
+  dateOf,
   DEFAULT_FILTERS,
   folderTree,
   groupBySession,
   needsServer,
   scopeCounts,
   toServerFilter,
+  VAULT_PREFIX,
+  vaultOf,
   viewable as canView,
 } from "./filters";
 import { SessionStream } from "./SessionStream";
-import { Sidebar } from "./Sidebar";
-import { uploadTitle } from "./text";
+import { BrowseFiles } from "./BrowseFiles";
+import {
+  filesLabel,
+  filesText,
+  homeSharing,
+  sectionTitle,
+  uploadTitle,
+} from "./text";
 import type {
   Cursor,
   Filters,
@@ -52,8 +70,10 @@ import type {
 } from "./types";
 import { UploadDialog } from "./UploadDialog";
 import { useGalleryUrl } from "./useGalleryUrl";
+import { vaultTree } from "./vault-tree";
 import { Viewer } from "./Viewer";
 import s from "./gallery.module.css";
+import library from "../vault/library.module.css";
 
 const PAUSE = 250;
 const VIEWS: { key: View; label: string }[] = [
@@ -92,8 +112,9 @@ function merge(list: GalleryFile[], more: GalleryFile[]): GalleryFile[] {
   return [...list, ...more.filter((f) => !have.has(f.id))];
 }
 
+/** By the file's own date (a vault file's date on disk), newest first. */
 const newestFirst = (a: GalleryFile, b: GalleryFile) =>
-  b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
+  dateOf(b).localeCompare(dateOf(a)) || b.id.localeCompare(a.id);
 
 export function Gallery({
   data,
@@ -123,7 +144,17 @@ export function Gallery({
       m.set(folder_id, (m.get(folder_id) ?? new Set()).add(file_id));
     return withFolders(m, data.files);
   });
-  const [filters, setFilters] = useGalleryUrl();
+  const vaultNodes = useMemo(
+    () => vaultTree(data.vaultFolders ?? []),
+    [data.vaultFolders],
+  );
+  // With vault files the gallery opens as the grid by folder, the deliverables first.
+  const [filters, setFilters] = useGalleryUrl(
+    vaultNodes.length > 0 ? "grid" : "session",
+  );
+  const [dragging, setDragging] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const chipCount = countChips(filters);
   const [next, setNext] = useState(data.next);
   const [selected, setSelected] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -144,21 +175,41 @@ export function Gallery({
     filesNow.current = files;
   });
   const focusCard = useRef<string | null>(null);
+  const details = useRef<HTMLButtonElement>(null);
   const asked = useRef(0);
   const views = useRef<HTMLDivElement>(null);
   const pill = useSlidingPill(views, '[aria-pressed="true"]', filters.view);
 
-  const folderFiles = (id: string) => memberships.get(id) ?? EMPTY;
+  const folderFiles = useCallback(
+    (id: string) => memberships.get(id) ?? EMPTY,
+    [memberships],
+  );
   const tree = useMemo(() => folderTree(folders), [folders]);
   const ordered = useMemo(
     () => tree.flatMap((t) => [t.folder, ...t.children]),
     [tree],
   );
 
-  // The server is asked only when the loaded files cannot answer.
-  const serverKey = needsServer(filters, next === null)
-    ? JSON.stringify(toServerFilter(filters, now))
-    : null;
+  // The server is asked only when the loaded files cannot answer. A vault folder whose whole
+  // answer is in (asked without kinds or dates, no next page) answers its kind, date and name
+  // narrowing here, with no request.
+  const asServer = toServerFilter(filters, now);
+  const wideKey = JSON.stringify({
+    ...asServer,
+    kinds: [],
+    from: null,
+    to: null,
+  });
+  const settled =
+    asServer.vault !== null &&
+    serverResult?.key === wideKey &&
+    serverResult.next === null
+      ? serverResult
+      : null;
+  const serverKey =
+    settled === null && needsServer(filters, next === null)
+      ? JSON.stringify(asServer)
+      : null;
   useEffect(() => {
     // Every change of the server filter, its clearing included, outdates what is on its way.
     const turn = ++asked.current;
@@ -186,27 +237,61 @@ export function Gallery({
   }, [serverKey]);
 
   // While the server's answer is on its way, the loaded files that match stand in for it.
-  const pool =
-    serverKey !== null && serverResult?.key === serverKey
+  const pool = settled
+    ? settled.files
+    : serverKey !== null && serverResult?.key === serverKey
       ? serverResult.files
       : files;
-  const shown = applyFilters(pool, filters, sessions, folderFiles, now);
-  const groups =
-    filters.view === "session" ? groupBySession(shown, sessions) : null;
-  const inOrder = groups
-    ? groups.flatMap((g) => g.files)
-    : [...shown].sort(newestFirst);
-  const slides = inOrder.filter(viewable);
+  // Opening a file or moving through the viewer leaves the visible order intact.
+  const vaultFolder = vaultOf(filters.folder);
+  const { shown, groups, sections, inOrder, slides } = useMemo(() => {
+    const shown = applyFilters(pool, filters, sessions, folderFiles, now);
+    const groups =
+      filters.view === "session" ? groupBySession(shown, sessions) : null;
+    const sorted = groups ? null : [...shown].sort(newestFirst);
+    // The grid by top vault folder, unless one vault folder is already chosen.
+    const sections =
+      sorted && vaultFolder === null && sorted.some((f) => f.vaultDir != null)
+        ? byVaultFolder(sorted)
+        : null;
+    const inOrder = groups
+      ? groups.flatMap((g) => g.files)
+      : sections
+        ? sections.flatMap((x) => x.files)
+        : sorted!;
+    return {
+      shown,
+      groups,
+      sections,
+      inOrder,
+      slides: inOrder.filter(viewable),
+    };
+  }, [pool, filters, sessions, folderFiles, now, vaultFolder]);
   const slide = viewing ? slides.findIndex((f) => f.id === viewing) : -1;
   const picked = shown.find((f) => f.id === selected) ?? null;
 
-  const counts = scopeCounts(files);
+  // On small screens details sit above the files. Show a new selection
+  // without interrupting desktop double-click or Enter.
+  function showDetails() {
+    const close = details.current;
+    if (!viewing && close && window.matchMedia("(width < 1100px)").matches) {
+      close.focus({ preventScroll: true });
+      close.scrollIntoView({ block: "start" });
+    }
+  }
+  useEffect(showDetails, [selected]);
+
+  const counts = useMemo(() => scopeCounts(files), [files]);
   const loadedIds = useMemo(() => new Set(files.map((f) => f.id)), [files]);
-  const folderCounts = new Map(
-    folders.map((f) => [
-      f.id,
-      [...folderFiles(f.id)].filter((id) => loadedIds.has(id)).length,
-    ]),
+  const folderCounts = useMemo(
+    () =>
+      new Map(
+        folders.map((f) => [
+          f.id,
+          [...folderFiles(f.id)].filter((id) => loadedIds.has(id)).length,
+        ]),
+      ),
+    [folders, folderFiles, loadedIds],
   );
   const holdingOf = (fileId: string) =>
     new Set(
@@ -323,23 +408,36 @@ export function Gallery({
     return true;
   }
 
-  async function setHome(id: string, note: NoteChoice | null) {
-    let ok = false;
+  async function setHome(file: GalleryFile, note: NoteChoice | null) {
+    if (
+      (file.note && !file.note.access) ||
+      (note && !note.access) ||
+      file.sharing === "unknown"
+    )
+      return false;
     try {
-      ok = (await actions.setHome(id, note ? note.id : null)).ok;
+      const moved = await actions.setHome(
+        file.id,
+        note?.id ?? null,
+        file.note?.access?.stamp ?? null,
+        note?.access?.stamp ?? null,
+      );
+      if (moved.ok) {
+        patchFile(file.id, (f) => ({
+          ...f,
+          note: moved.note,
+          sharing: homeSharing(moved.note),
+        }));
+        return true;
+      }
     } catch {
-      ok = false;
+      // A lost response may have followed a successful move. Re-read before another change.
     }
-    // Who can read it stays as loaded until the next load: the database works that out.
-    if (ok)
-      patchFile(id, (f) => ({
-        ...f,
-        note: note ? { id: note.id, title: note.title } : null,
-      }));
-    return ok;
+    patchFile(file.id, (f) => ({ ...f, note: null, sharing: "unknown" }));
+    return false;
   }
 
-  function added(file: GalleryFile, batch: string, note: NoteRef) {
+  function added(file: GalleryFile, batch: string, note: NoteRef | null) {
     setFiles((list) => merge([file], list));
     // Shown under a server filter too, when it matches (applyFilters decides, as for any file).
     setServerResult((r) => (r ? { ...r, files: merge([file], r.files) } : r));
@@ -433,7 +531,11 @@ export function Gallery({
       key={f.id}
       file={f}
       selected={selected === f.id}
-      onSelect={() => setSelected(f.id)}
+      now={now}
+      onSelect={() => {
+        if (selected === f.id) showDetails();
+        setSelected(f.id);
+      }}
       onOpen={viewable(f) ? () => open(f.id) : undefined}
     />
   );
@@ -458,7 +560,9 @@ export function Gallery({
   else if (shown.length === 0)
     empty = (
       <>
-        No files match these filters.{" "}
+        {next
+          ? "No matches in loaded files. Load more to keep looking."
+          : "No files match these filters."}{" "}
         <button
           type="button"
           className={s.textButton}
@@ -470,8 +574,9 @@ export function Gallery({
     );
 
   // Where "Load more" continues: the unfiltered list, or the server's answer to this filter.
-  const moreAfter =
-    serverKey === null
+  const moreAfter = settled
+    ? null
+    : serverKey === null
       ? next
       : serverResult?.key === serverKey
         ? serverResult.next
@@ -483,14 +588,18 @@ export function Gallery({
   const modal = viewed !== null || uploading !== null;
 
   return (
-    <div className={s.root}>
-      <div className={s.page} inert={modal || undefined}>
+    <>
+      <div data-workspace="" className={s.page} inert={modal || undefined}>
         <Shell current="gallery" inbox={inbox} />
         <main
           aria-label="Gallery"
           className={`${s.panel} rise`}
           data-panel={picked ? "" : undefined}
           style={{ "--rise-delay": "0.08s" } as CSSProperties}
+          onDragStart={(e) => {
+            if (e.dataTransfer.types.includes(DRAG_TYPE)) setDragging(true);
+          }}
+          onDragEnd={() => setDragging(false)}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("Files")) e.preventDefault();
           }}
@@ -501,29 +610,39 @@ export function Gallery({
             setUploading(dropped);
           }}
         >
-          <Sidebar
-            counts={counts}
-            scope={filters.scope}
-            folder={filters.folder}
-            tree={tree}
-            folderCounts={folderCounts}
-            onScope={(scope) => change({ scope, folder: null })}
-            onFolder={(folder) => change({ folder })}
-            onCreate={createFolder}
-            onRename={renameFolder}
-            onDelete={deleteFolder}
-            onDropFile={(folderId, fileId) => {
-              if (!folderFiles(folderId).has(fileId))
-                void toggleFolder(folderId, fileId, true);
-            }}
-          />
           <div className={s.center}>
-            <div className={s.bar}>
+            <div
+              className={`${library.bar} ${s.toolbar}`}
+              data-dragging={dragging || undefined}
+            >
+              <BrowseFiles
+                dragging={dragging}
+                counts={counts}
+                scope={filters.scope}
+                folder={filters.folder}
+                tree={tree}
+                folderCounts={folderCounts}
+                onScope={(scope) => change({ scope, folder: null })}
+                onFolder={(folder) => change({ folder })}
+                onCreate={createFolder}
+                onRename={renameFolder}
+                onDelete={deleteFolder}
+                onDropFile={(folderId, fileId) => {
+                  if (!folderFiles(folderId).has(fileId))
+                    void toggleFolder(folderId, fileId, true);
+                }}
+                vault={vaultNodes}
+                vaultCapped={data.vaultCapped ?? false}
+                vaultFolder={vaultFolder}
+                onVaultFolder={(path) =>
+                  change({ folder: `${VAULT_PREFIX}${path}` })
+                }
+              />
               <div
                 ref={views}
                 role="group"
                 aria-label="View"
-                className={s.tabs}
+                className={`${library.tabs} ${s.views}`}
               >
                 <span
                   aria-hidden="true"
@@ -534,7 +653,7 @@ export function Gallery({
                   <button
                     key={v.key}
                     type="button"
-                    className={s.tab}
+                    className={library.tab}
                     aria-pressed={filters.view === v.key}
                     onClick={() => {
                       change({ view: v.key });
@@ -545,33 +664,71 @@ export function Gallery({
                   </button>
                 ))}
               </div>
-              <div className={s.filter}>
+              <div className={`${library.filter} ${s.fileSearch}`}>
                 <input
                   type="search"
                   aria-label="Filter by name"
                   placeholder="Filter by name"
-                  className={s.search}
                   value={filters.q}
                   maxLength={200}
                   onChange={(e) => change({ q: e.currentTarget.value })}
                 />
               </div>
+              <FindMemory q={filters.q} clear={() => change({ q: "" })} />
+              <button
+                type="button"
+                className={s.filterToggle}
+                aria-expanded={showFilters}
+                onClick={() => setShowFilters(!showFilters)}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                >
+                  <path d="M2 5h2m3 0h7M2 11h7m3 0h2" />
+                  <circle cx="5.5" cy="5" r="1.5" />
+                  <circle cx="10.5" cy="11" r="1.5" />
+                </svg>
+                Filters
+                {chipCount > 0 && <span>{chipCount}</span>}
+              </button>
               <button
                 type="button"
                 className={s.primary}
                 onClick={() => setUploading([])}
               >
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M8 10V2m-3.5 3.5L8 2l3.5 3.5M2 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2" />
+                </svg>
                 Upload
               </button>
             </div>
-            <FilterBar
-              filters={filters}
-              sessions={sessionList}
-              agents={agents}
-              members={data.members}
-              onChange={change}
-              onClearAll={clearChips}
-            />
+            {showFilters && (
+              <FilterBar
+                filters={filters}
+                sessions={sessionList}
+                agents={agents}
+                members={data.members}
+                onChange={change}
+                onClearAll={clearChips}
+              />
+            )}
             <div ref={scroller} className={s.scroller}>
               {serverError && (
                 <p role="alert" className={s.refused}>
@@ -585,6 +742,33 @@ export function Gallery({
                 </p>
               ) : groups ? (
                 <SessionStream groups={groups} now={now} card={card} />
+              ) : sections ? (
+                <div className={s.stream}>
+                  {sections.map((sec) => {
+                    const title = sectionTitle(sec.folder);
+                    return (
+                      <section
+                        key={sec.folder ?? "-"}
+                        aria-label={title}
+                        className={s.group}
+                      >
+                        <header className={s.groupHead}>
+                          <h3 className={s.groupTitle}>{title}</h3>
+                          <p className={s.groupMeta}>
+                            {filesText(sec.files.length)}
+                          </p>
+                        </header>
+                        <ul
+                          role="list"
+                          aria-label={filesLabel(title)}
+                          className={s.grid}
+                        >
+                          {sec.files.map(card)}
+                        </ul>
+                      </section>
+                    );
+                  })}
+                </div>
               ) : (
                 <ul role="list" aria-label="Files" className={s.grid}>
                   {inOrder.map(card)}
@@ -614,6 +798,7 @@ export function Gallery({
           {picked && (
             <FilePanel
               key={picked.id}
+              closeRef={details}
               file={picked}
               session={sessionOf(picked)}
               folders={ordered}
@@ -629,7 +814,7 @@ export function Gallery({
               onToggleFolder={(folderId, on) =>
                 toggleFolder(folderId, picked.id, on)
               }
-              onSetHome={(note) => setHome(picked.id, note)}
+              onSetHome={(note) => setHome(picked, note)}
             />
           )}
         </main>
@@ -673,6 +858,6 @@ export function Gallery({
           onClose={() => setUploading(null)}
         />
       )}
-    </div>
+    </>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { memberLabels } from "../lib/member-labels";
 
 // The open note: its title, one meta line (path, last change, who it is from), one action row
 // (the sharing control on the person's own notes, the topic chips and + Topic, and ⋯ with Copy
@@ -12,10 +13,13 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
+import type { DeletePlan, RecoveryActions } from "./types";
+import { RevisionReview, ReviewFiles } from "../inbox/RevisionReview";
+import type { GetReview } from "../inbox/review";
 import { useRouter } from "next/navigation";
 import { longDate } from "./format";
 import { folderMark, noteMark } from "./marks";
-import { Markdown } from "./Markdown";
+import dynamic from "next/dynamic";
 import { NoteMenu } from "./NoteMenu";
 import { NoteTopics } from "./NoteTopics";
 import {
@@ -25,12 +29,12 @@ import {
   OPENED_BY_LINK,
   OPEN_FAILED,
   OPENING,
-  releaseSentence,
   sharedBy,
   UNLINK,
   UNLINK_GROUP,
   unlinkName,
   unlinkQuestion,
+  FROM_VAULT,
   WRITTEN_BY_AGENT,
   WRITTEN_BY_YOU,
   YOU,
@@ -51,54 +55,11 @@ import { withoutTitle } from "./withoutTitle";
  * A confirming press sooner than this after the question opened, or after the press before it,
  * is taken as part of a double click or a burst, not as an answer.
  */
-const CONFIRM_AFTER_MS = 500;
+const Markdown = dynamic(() => import("./Markdown").then((m) => m.Markdown), {
+  loading: () => <p role="status">Loading note…</p>,
+});
 
-function Release({
-  note,
-  members,
-  onRelease,
-}: {
-  note: VaultNote;
-  members: VaultData["members"];
-  onRelease: () => Promise<Result>;
-}) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState(false);
-  async function release() {
-    setBusy(true);
-    setRefused(false);
-    let ok = false;
-    try {
-      ok = (await onRelease()).ok;
-    } catch {
-      ok = false;
-    }
-    setBusy(false);
-    if (ok) router.refresh();
-    else setRefused(true);
-  }
-  return (
-    <div className={s.release}>
-      <p className={s.sentence}>{releaseSentence(noteMark(note, members))}</p>
-      {refused && (
-        <p role="alert" className={s.refused}>
-          That change was refused.
-        </p>
-      )}
-      <div className={s.actions}>
-        <button
-          type="button"
-          className={s.primary}
-          disabled={busy}
-          onClick={release}
-        >
-          Release
-        </button>
-      </div>
-    </div>
-  );
-}
+const CONFIRM_AFTER_MS = 500;
 
 /**
  * Something that cannot be taken back (Delete, Unlink), in two steps: the quiet button asks, and
@@ -111,6 +72,8 @@ function Release({
 function Ask({
   word,
   question: sentence,
+  children,
+  ready = true,
   group,
   yes,
   no,
@@ -120,6 +83,8 @@ function Ask({
   /** The word on the quiet button and on the question's own. */
   word: string;
   question: string;
+  children?: ReactNode;
+  ready?: boolean;
   /** The names of the question, of both buttons that do it, and of Keep. */
   group: string;
   yes: string;
@@ -221,11 +186,13 @@ function Ask({
       }}
     >
       <p className={s.sentence}>{sentence}</p>
+      {children}
       <div className={s.actions}>
         <button
           type="button"
           className={s.confirm}
           aria-label={yes}
+          disabled={!ready}
           aria-disabled={off}
           onClick={confirm}
         >
@@ -258,12 +225,31 @@ function Ask({
 
 /** The delete question, opened from the note menu's Delete note…. */
 function DeleteNote({
+  id,
+  load,
   onDelete,
   onDone,
 }: {
-  onDelete: () => Promise<boolean>;
+  id: string;
+  load: RecoveryActions["deletePreview"];
+  onDelete: (token: string, keep: boolean) => Promise<boolean>;
   onDone: (refocus: boolean) => void;
 }) {
+  const [plan, setPlan] = useState<DeletePlan | null | undefined>();
+  const [keep, setKeep] = useState(true);
+  const loader = useRef(load);
+  useEffect(() => {
+    let active = true;
+    loader
+      .current(id)
+      .catch(() => null)
+      .then((value) => {
+        if (active) setPlan(value);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id]);
   return (
     <Ask
       word="Delete"
@@ -271,9 +257,51 @@ function DeleteNote({
       group="Delete this note"
       yes="Delete note"
       no="Keep note"
-      onConfirm={onDelete}
+      ready={!!plan && plan.id === id}
+      onConfirm={() =>
+        plan && plan.id === id
+          ? onDelete(plan.token, keep)
+          : Promise.resolve(false)
+      }
       onDone={onDone}
-    />
+    >
+      {plan === undefined ? (
+        <p role="status">Checking files and links…</p>
+      ) : !plan ? (
+        <p role="alert">
+          Couldn’t check the impact. Reopen this note before deleting.
+        </p>
+      ) : (
+        <>
+          <p className={s.sentence}>
+            {plan.path} · {plan.versions}{" "}
+            {plan.versions === 1 ? "revision" : "revisions"}
+          </p>
+          <ReviewFiles files={plan.files} />
+          <p className={s.sentence}>
+            {plan.links.length
+              ? "Links ending · " +
+                plan.links.map((l) => l.name + " (" + l.status + ")").join(", ")
+              : "No links will end."}{" "}
+            {plan.references > 0 &&
+              `File references removed · ${plan.references}`}
+          </p>
+          <label className={s.sentence}>
+            <input
+              type="checkbox"
+              checked={keep}
+              onChange={(e) => setKeep(e.target.checked)}
+            />{" "}
+            Keep a private copy of the text and history for 30 days
+          </label>
+          {!keep && (
+            <p role="alert" className={s.refused}>
+              This permanently deletes the note and all revisions.
+            </p>
+          )}
+        </>
+      )}
+    </Ask>
   );
 }
 
@@ -338,6 +366,9 @@ function Head({
   links,
   onSave,
   onRelease,
+  onReview,
+  onDeletePreview,
+  onHistory,
   onDelete,
   onUnlink,
   onRemoveTopic,
@@ -349,14 +380,18 @@ function Head({
   note: VaultNote;
   links: NoteLink[];
   onSave: (noteId: string, choice: Choice) => Promise<Result>;
-  onRelease: (noteId: string) => Promise<Result>;
-  onDelete: (noteId: string) => Promise<boolean>;
+  onReview: GetReview;
+  onRelease: (noteId: string, token: string) => Promise<Result>;
+  onDeletePreview: RecoveryActions["deletePreview"];
+  onHistory: (noteId: string) => void;
+  onDelete: (noteId: string, token: string, keep: boolean) => Promise<boolean>;
   onUnlink: (linkId: string) => Promise<boolean>;
   onRemoveTopic: (noteId: string, topicId: string) => Promise<boolean>;
   onAddTopic: (noteId: string, topicId: string) => Promise<TopicChange>;
   hrefNote: (noteId: string) => string;
   onCopied: (ok: boolean) => void;
 }) {
+  const router = useRouter();
   const [asking, setAsking] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   // Whether ⋯ takes the focus back once the row is shown again.
@@ -368,18 +403,20 @@ function Head({
   }, [asking]);
 
   const mine = n.member_id === data.me && n.access === "own";
-  const owner =
-    data.members.find((m) => m.id === n.member_id)?.display_name ?? "Someone";
+  const owner = memberLabels(data.members).get(n.member_id) ?? "Someone";
   const rule = n.rule_folder
     ? (data.folders.find((f) => f.path === n.rule_folder) ?? null)
     : null;
-  const who = mine
-    ? n.by_agent
-      ? WRITTEN_BY_AGENT
-      : WRITTEN_BY_YOU
-    : n.access === "link"
-      ? OPENED_BY_LINK
-      : sharedBy(owner);
+  const who =
+    mine && n.fromVault
+      ? FROM_VAULT
+      : mine
+        ? n.by_agent
+          ? WRITTEN_BY_AGENT
+          : WRITTEN_BY_YOU
+        : n.access === "link"
+          ? OPENED_BY_LINK
+          : sharedBy(owner);
 
   return (
     <header className={s.head}>
@@ -422,6 +459,8 @@ function Head({
         />
         <NoteMenu
           own={mine}
+          canDelete={!n.fromVault}
+          onHistory={() => onHistory(n.id)}
           href={hrefNote(n.id)}
           onCopied={onCopied}
           onDelete={() => setAsking(true)}
@@ -430,7 +469,9 @@ function Head({
       </div>
       {asking && (
         <DeleteNote
-          onDelete={() => onDelete(n.id)}
+          id={n.id}
+          load={onDeletePreview}
+          onDelete={(token, keep) => onDelete(n.id, token, keep)}
           onDone={(back) => {
             refocus.current = back;
             setAsking(false);
@@ -438,10 +479,16 @@ function Head({
         />
       )}
       {mine && n.quarantined && (
-        <Release
-          note={n}
-          members={data.members}
-          onRelease={() => onRelease(n.id)}
+        <RevisionReview
+          key={n.id}
+          id={n.id}
+          load={onReview}
+          disabled={asking}
+          release={async (token) => {
+            const { ok } = await onRelease(n.id, token);
+            if (ok) router.refresh();
+            return ok;
+          }}
         />
       )}
       <Linked
@@ -461,12 +508,16 @@ export function Preview({
   failed = false,
   onSave,
   onRelease,
+  onReview,
+  onDeletePreview,
+  onHistory,
   onDelete,
   onUnlink,
   onRemoveTopic,
   onAddTopic,
   hrefNote,
   onCopied,
+  back,
   idle,
 }: {
   data: VaultData;
@@ -475,9 +526,12 @@ export function Preview({
   /** The note last asked for could not be opened; this one stays. */
   failed?: boolean;
   onSave: (noteId: string, choice: Choice) => Promise<Result>;
-  onRelease: (noteId: string) => Promise<Result>;
+  onReview: GetReview;
+  onRelease: (noteId: string, token: string) => Promise<Result>;
   /** Deletes the note and says whether it worked. */
-  onDelete: (noteId: string) => Promise<boolean>;
+  onDeletePreview: RecoveryActions["deletePreview"];
+  onHistory: (noteId: string) => void;
+  onDelete: (noteId: string, token: string, keep: boolean) => Promise<boolean>;
   /** Ends a link of the open note and says whether it worked. */
   onUnlink: (linkId: string) => Promise<boolean>;
   /** Takes a topic off the open note and says whether it worked. */
@@ -489,6 +543,7 @@ export function Preview({
   /** Copy link was pressed: whether the link reached the clipboard. */
   onCopied: (ok: boolean) => void;
   /** Shown when no note is open, in place of the line that asks to choose one. */
+  back: ReactNode;
   idle?: ReactNode;
 }) {
   const open = data.open;
@@ -518,7 +573,10 @@ export function Preview({
           links={open.links}
           onSave={onSave}
           onRelease={onRelease}
+          onReview={onReview}
           onDelete={onDelete}
+          onDeletePreview={onDeletePreview}
+          onHistory={onHistory}
           onUnlink={onUnlink}
           onRemoveTopic={onRemoveTopic}
           onAddTopic={onAddTopic}
@@ -541,6 +599,7 @@ export function Preview({
       data-idle={(open === null && !failed) || undefined}
       data-pending={pending || undefined}
     >
+      {(open || failed) && back}
       {/* Announced as it changes; not a status of its own, the screen has one. */}
       <p aria-live="polite" data-opening className={failed ? s.cut : s.srOnly}>
         {failed ? OPEN_FAILED : pending ? OPENING : ""}

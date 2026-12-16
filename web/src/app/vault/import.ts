@@ -1,13 +1,6 @@
-// What the folder import's two server actions do, given a client signed in as the person. The
-// actions are public endpoints, so every argument is taken as hostile: its shape and size are
-// checked before any query, and the hive and member a row is written under are read from the
-// database, never taken from the browser. Who may write where is the database's answer
-// (row-level security and its triggers); nothing here decides it. The rules are those of
-// `scripts/import-vault.mjs`: one note per path, private, never deleted, sharing never set,
-// and a note that is already there is updated only when its title, text, fields or folder
-// changed. A note may carry the date it was written and the date its file last changed; a note
-// that differs only in those has only those corrected. Only an error's code and message are logged, never a path or a note's text, and
-// what the database said is never returned.
+// Validate bounded browser imports and resolve workspace membership. The database compares
+// the reviewed path, content and audience and never overwrites existing notes.
+import { checkedAudience, validStamp } from "../gallery/load-gallery";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   BATCH_BYTES,
@@ -20,7 +13,12 @@ import {
   type ImportNote,
 } from "../../import/plan";
 import { cleanDate } from "../../import/dates";
-import type { BatchResult, Outcome, WorkspaceMade } from "../../import/types";
+import type {
+  BatchResult,
+  Review,
+  Outcome,
+  WorkspaceMade,
+} from "../../import/types";
 import { isUuid } from "./validate";
 
 export type Db = Pick<SupabaseClient, "from" | "auth">;
@@ -222,53 +220,6 @@ export function cleanBatch(
   return out;
 }
 
-/** JSON text with every object's keys in order, so two sets of fields compare by content. */
-function stable(v: unknown): string {
-  return JSON.stringify(v, (_, x: unknown) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(
-          Object.entries(x as Record<string, unknown>).sort(([a], [b]) =>
-            a < b ? -1 : 1,
-          ),
-        )
-      : x,
-  );
-}
-
-/** True when a date that was sent is the moment the database holds; a date not sent is. */
-function sameMoment(sent: string | undefined, held: unknown): boolean {
-  if (sent === undefined) return true;
-  return typeof held === "string" && Date.parse(held) === Date.parse(sent);
-}
-
-/** A list of texts as the API's `in` filter takes it: each one quoted, quotes and backslashes escaped. */
-function inList(values: string[]): string {
-  return `(${values
-    .map((v) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`)
-    .join(",")})`;
-}
-
-/** The workspace's folder rows at these paths, by path; null when they cannot be read. */
-async function foldersAt(
-  db: Db,
-  workspaceId: string,
-  dirs: string[],
-): Promise<Map<string, string> | null> {
-  const res = (await db
-    .from("folders")
-    .select("id, path")
-    .eq("workspace_id", workspaceId)
-    .filter("path", "in", inList(dirs))) as Res;
-  if (failed("import folders query", res, true) || !Array.isArray(res.data))
-    return null;
-  const known = new Set(dirs);
-  const out = new Map<string, string>();
-  for (const r of rows(res))
-    if (typeof r.path === "string" && known.has(r.path) && isUuid(r.id))
-      out.set(r.path, r.id);
-  return out;
-}
-
 /**
  * The workspace's hive and member when the workspace is the signed-in person's own, else null.
  * `wsId` is a uuid in lower case. The hive and the member come from the workspace's own row,
@@ -312,178 +263,109 @@ export async function ownWorkspace(
   return { hiveId, memberId };
 }
 
-/**
- * One batch of an import into one of the person's workspaces: at most 25 notes and 3 MB. It
- * answers one outcome per path, in the order sent, or `{ ok: false }` when the batch is
- * malformed, there is no session, or the workspace or its notes cannot be read; then nothing
- * was written.
- */
-export async function importBatchIn(
+type ImportDb = Db & Pick<SupabaseClient, "rpc">;
+async function checked(
   db: Db,
-  workspaceId: unknown,
+  workspace: unknown,
   raw: unknown,
-): Promise<BatchResult> {
-  if (!isUuid(workspaceId)) return REFUSED;
+  displayed?: string,
+) {
+  if (!isUuid(workspace)) return null;
   let batch: Checked[] | null;
   try {
     batch = cleanBatch(raw);
   } catch {
-    // Something that cannot even be measured.
-    batch = null;
+    return null;
   }
-  if (batch === null) return REFUSED;
+  if (!batch) return null;
   const uid = await userId(db);
-  if (!uid) return REFUSED;
-  const wsId = workspaceId.toLowerCase();
-  const own = await ownWorkspace(db, wsId, uid);
-  if (own === null) return REFUSED;
-  const { hiveId, memberId } = own;
+  if (!uid) return null;
+  const id = workspace.toLowerCase();
+  const owner = await ownWorkspace(db, id, uid);
+  return owner && (!displayed || owner.hiveId === displayed)
+    ? { batch, id }
+    : null;
+}
 
-  const outcome = new Map<string, Outcome>();
-  const live = batch.filter((c) => {
-    if (!c.storable) outcome.set(c.note.path, "failed");
-    return c.storable;
+/** Reviews use the very same database operation and parsing as the final write. */
+export async function reviewBatchIn(
+  db: ImportDb,
+  workspace: unknown,
+  raw: unknown,
+  displayed?: string,
+): Promise<Review[] | null> {
+  const input = await checked(db, workspace, raw, displayed);
+  if (!input) return null;
+  const { data, error } = await db.rpc("vault_import", {
+    p_workspace: input.id,
+    p_rows: input.batch.map((c) => c.note),
+    p_commit: false,
   });
-  const answer = (): BatchResult => ({
-    ok: true,
-    outcomes: batch.map((c) => ({
-      path: c.note.path,
-      outcome: outcome.get(c.note.path) ?? "failed",
-    })),
-  });
-  if (live.length === 0) return answer();
-
-  // The notes already at these paths.
-  const found = (await db
-    .from("notes")
-    .select(
-      "id, path, title, body, frontmatter, folder_id, created_at, updated_at",
+  if (error || !Array.isArray(data) || data.length !== input.batch.length)
+    return null;
+  const out: Review[] = [];
+  for (const [i, r] of data.entries()) {
+    const access = checkedAudience(r?.access);
+    if (
+      !access ||
+      !validStamp(r.stamp) ||
+      r.path !== input.batch[i]!.note.path ||
+      !["new", "conflict", "identical"].includes(r.status) ||
+      (r.copy !== null && !isNotePath(r.copy))
     )
-    .eq("workspace_id", wsId)
-    .filter("path", "in", inList(live.map((c) => c.note.path)))) as Res;
-  if (failed("import notes query", found, true) || !Array.isArray(found.data))
-    return REFUSED;
-  const existing = new Map<string, Record<string, unknown>>();
-  for (const r of rows(found))
-    if (typeof r.path === "string" && isUuid(r.id)) existing.set(r.path, r);
+      return null;
+    out.push({
+      path: r.path,
+      status: r.status,
+      access,
+      copy: r.copy,
+      stamp: r.stamp,
+    });
+  }
+  return out;
+}
 
-  // Folder rows, as the script makes them: one for the folder each note sits in, not for the
-  // folders above it.
-  const dirs = [...new Set(live.flatMap((c) => (c.dir ? [c.dir] : [])))];
-  let folders = new Map<string, string>();
-  if (dirs.length > 0) {
-    const read = await foldersAt(db, wsId, dirs);
-    if (read === null) return REFUSED;
-    folders = read;
-    const missing = dirs.filter((d) => !folders.has(d));
-    if (missing.length > 0) {
-      const made = (await db
-        .from("folders")
-        .insert(
-          missing.map((path) => ({
-            workspace_id: wsId,
-            member_id: memberId,
-            path,
-          })),
+export async function importBatchIn(
+  db: ImportDb,
+  workspace: unknown,
+  raw: unknown,
+  displayed?: string,
+): Promise<BatchResult> {
+  const input = await checked(db, workspace, raw, displayed);
+  if (!input || !Array.isArray(raw)) return REFUSED;
+  const pending = [];
+  for (const [i, c] of input.batch.entries()) {
+    if (!c.storable) continue;
+    const { choice = "private", stamp } = raw[i];
+    if (
+      !["private", "inherit", "copy", "skip"].includes(choice) ||
+      ((stamp !== undefined || choice !== "private") && !validStamp(stamp))
+    )
+      return REFUSED;
+    pending.push({ ...c.note, choice, ...(stamp ? { stamp } : {}) });
+  }
+  const answers = new Map<string, Outcome>();
+  if (pending.length) {
+    const result = await db.rpc("vault_import", {
+      p_workspace: input.id,
+      p_rows: pending,
+      p_commit: true,
+    });
+    if (failed("import", result, true) || !Array.isArray(result.data))
+      return REFUSED;
+    for (const row of result.data)
+      if (
+        ["created", "unchanged", "changed", "skipped", "failed"].includes(
+          row?.outcome,
         )
-        .select("id, path")) as Res;
-      if (failed("import folders insert", made)) {
-        // Another import may have made one of them meanwhile: read once more, and the notes
-        // whose folder is still not there fail below.
-        folders = (await foldersAt(db, wsId, dirs)) ?? folders;
-      } else {
-        const asked = new Set(missing);
-        for (const r of rows(made))
-          if (typeof r.path === "string" && asked.has(r.path) && isUuid(r.id))
-            folders.set(r.path, r.id);
-      }
-    }
-  }
-
-  const toCreate: Record<string, unknown>[] = [];
-  for (const { note, dir } of live) {
-    const folderId = dir ? folders.get(dir) : null;
-    if (folderId === undefined) {
-      outcome.set(note.path, "failed");
-      continue;
-    }
-    const old = existing.get(note.path);
-    const written = note.written_at;
-    if (!old) {
-      // With no last change of its own, a new note last changed when it was written.
-      const lastChange = note.modified_at ?? written;
-      toCreate.push({
-        hive_id: hiveId,
-        member_id: memberId,
-        workspace_id: wsId,
-        path: note.path,
-        title: note.title,
-        body: note.body,
-        frontmatter: note.frontmatter,
-        folder_id: folderId,
-        // The database lets a person set these, cuts a future one back to now and never
-        // keeps a last change before the written date.
-        ...(written ? { created_at: written } : {}),
-        ...(lastChange ? { updated_at: lastChange } : {}),
-      });
-      continue;
-    }
-    const same =
-      old.title === note.title &&
-      old.body === note.body &&
-      stable(old.frontmatter) === stable(note.frontmatter) &&
-      (old.folder_id ?? null) === folderId;
-    const sameDates =
-      sameMoment(note.written_at, old.created_at) &&
-      sameMoment(note.modified_at, old.updated_at);
-    if (same && sameDates) {
-      outcome.set(note.path, "unchanged");
-      continue;
-    }
-    const id = old.id as string;
-    // Only the dates that were sent are written. With changed content the last change goes in
-    // the same update, so the note holds the file's time and the same import again finds
-    // nothing to do; with none sent, the database stamps the last change itself.
-    const dates = {
-      ...(written ? { created_at: written } : {}),
-      ...(note.modified_at ? { updated_at: note.modified_at } : {}),
-    };
-    const res = (await db
-      .from("notes")
-      .update(
-        same
-          ? dates
-          : {
-              title: note.title,
-              body: note.body,
-              frontmatter: note.frontmatter,
-              folder_id: folderId,
-              ...dates,
-            },
       )
-      .eq("id", id)
-      .select("id")) as Res;
-    const changed =
-      !failed("import note update", res) &&
-      rows(res).length === 1 &&
-      rows(res)[0]!.id === id;
-    outcome.set(note.path, changed ? "updated" : "failed");
+        answers.set(row.path, row.outcome);
   }
-
-  if (toCreate.length > 0) {
-    const all = (await db.from("notes").insert(toCreate)) as Res;
-    if (!failed("import notes insert", all)) {
-      for (const n of toCreate) outcome.set(n.path as string, "created");
-    } else {
-      // Find the note the database refused; the others still go in.
-      for (const n of toCreate) {
-        const one = (await db.from("notes").insert([n])) as Res;
-        outcome.set(
-          n.path as string,
-          failed("import note insert", one) ? "failed" : "created",
-        );
-      }
-    }
-  }
-  return answer();
+  return {
+    ok: true,
+    outcomes: input.batch.map(({ note }) => ({
+      path: note.path,
+      outcome: answers.get(note.path) ?? "failed",
+    })),
+  };
 }

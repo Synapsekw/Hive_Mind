@@ -1,6 +1,7 @@
+import { memberLabels } from "../lib/member-labels";
 import { describe, expect, it } from "vitest";
 import { buildTree } from "./tree";
-import { overview, sharedOverview } from "./overview";
+import { overview, sharedOverview, byOwner } from "./overview";
 import type { VaultNote } from "./types";
 
 const NOW = Date.UTC(2026, 10, 22, 12);
@@ -17,6 +18,7 @@ const n = (
   title: id,
   updated_at: new Date(Date.UTC(2026, 10, day, 9)).toISOString(),
   by_agent: false,
+  fromVault: false,
   visibility: null,
   shared_with: [],
   quarantined: false,
@@ -87,4 +89,21 @@ describe("sharedOverview", () => {
     expect(s.people).toBe(2);
     expect(s.newest.map((x) => x.id)).toEqual(["s6", "s5", "s4", "s3", "s2"]);
   });
+});
+
+it("keeps two people with matching names distinct through a rename", () => {
+  const members = [
+    { id: "abcd000011", display_name: "Alex" },
+    { id: "abcd000012", display_name: "Alex" },
+  ];
+  const notes = members.map((m, i) => n("n" + i, "x", 15, { member_id: m.id }));
+  const groups = byOwner(notes, members);
+  expect(groups).toHaveLength(2);
+  expect(new Set(groups.map((g) => g.owner)).size).toBe(2);
+  expect(groups.map((g) => g.notes[0]!.member_id)).toEqual(
+    members.map((m) => m.id),
+  );
+  expect(memberLabels(members).get(members[1]!.id)).toBe(groups[1]!.owner);
+  members[0]!.display_name = "Blake";
+  expect(byOwner(notes, members)[0]!.id).toBe(members[1]!.id);
 });

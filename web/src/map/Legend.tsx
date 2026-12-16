@@ -1,5 +1,5 @@
 // The legend: what each shape means. It opens from the zoom control's "?" button. Text only;
-// brightness is explained only in Rings.
+// the instrument ring's rim, spikes, web and colour are explained only in Rings.
 import type { CSSProperties } from "react";
 import type { NodeKind } from "./types";
 import s from "./map.module.css";
@@ -55,10 +55,24 @@ export function Legend({
         Agent
       </li>
       {rings && (
-        <li>
-          <span aria-hidden="true" className={s.legendRamp} />
-          Brighter means changed more recently
-        </li>
+        <>
+          <li>
+            <span aria-hidden="true" className={s.legendRamp} />
+            Rim: notes by group, brighter when changed more recently
+          </li>
+          <li>
+            <span aria-hidden="true" className={s.legendSpike} />
+            Spike: writes in the last 24 hours
+          </li>
+          <li>
+            <span aria-hidden="true" className={s.legendWeb} />
+            Web: links between notes
+          </li>
+          <li>
+            <span aria-hidden="true" className={s.legendHot} />
+            Colour: being written to now
+          </li>
+        </>
       )}
     </ul>
   );

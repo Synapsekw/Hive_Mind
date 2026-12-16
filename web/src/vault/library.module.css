@@ -1,0 +1,191 @@
+/* Shared local controls on the two library screens. The switches slide between
+   a person's workspaces in Vault and file layouts in Gallery. */
+.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  container-type: inline-size;
+  position: relative;
+  z-index: 4;
+}
+
+.tabs,
+.filter input {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
+}
+
+.tabs {
+  position: relative;
+  display: flex;
+  padding: 3px;
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.tab:hover {
+  color: var(--fg);
+}
+
+.tab[aria-current="page"],
+.tab[aria-pressed="true"] {
+  color: var(--active-fg);
+}
+
+/* Scroll only the workspace strip. The sliding highlight moves with the links. */
+.workspaces {
+  min-width: 0;
+  max-width: 55%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.workspaces > .tabs {
+  width: max-content;
+  min-width: 100%;
+}
+
+.workspaces .tab {
+  flex: 1;
+}
+
+.filter {
+  position: relative;
+  display: flex;
+  flex: 1 1 130px;
+  min-width: 0;
+  max-width: 440px;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.filter input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px 0 38px;
+  color: var(--fg);
+  font-size: 13px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.filter input:hover {
+  border-color: var(--line-hi);
+}
+
+.filter input:focus {
+  border-color: var(--acc);
+}
+
+.filter input::placeholder {
+  color: var(--muted);
+}
+
+.filter::before,
+.filter::after {
+  position: absolute;
+  content: "";
+  z-index: 1;
+  left: 14px;
+  top: 12px;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.filter::after {
+  border: none;
+  width: 6px;
+  height: 1.5px;
+  left: 24px;
+  top: 25px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
+@container (max-width: 620px) {
+  .workspaces {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+
+  .tab {
+    padding-inline: 10px;
+  }
+}
+
+@container (max-width: 440px) {
+  .filter {
+    max-width: none;
+    flex: 1;
+  }
+
+  /* File layout and Upload share a row on phones. */
+  .tabs + .filter {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .tabs + .filter + button {
+    margin-left: auto;
+  }
+}
+
+@container (width < 320px) {
+  .workspaces .tab {
+    padding-inline: 7px;
+  }
+
+  .workspaces + .filter input {
+    padding-inline: 10px;
+  }
+
+  .workspaces + .filter::before,
+  .workspaces + .filter::after {
+    display: none;
+  }
+}
+
+@container (width < 278px) {
+  .workspaces .tab {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+
+  .workspaces + .filter input {
+    font-size: 12px;
+  }
+}
+
+@media (forced-colors: active) {
+  .tab[aria-current="page"],
+  .tab[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

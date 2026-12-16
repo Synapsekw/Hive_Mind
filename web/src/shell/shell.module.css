@@ -1,99 +1,147 @@
-/* The left rail, after docs/ui/map.dc.html: no background of its own, straight on the page colour.
-   Colours are tokens only. */
+/* The full-height dock positions the glass rail without making its empty space
+   a hit target. On long documents it follows the viewport, leaving page scroll
+   and the map canvas available all the way to the edge. */
+.dock {
+  position: sticky;
+  top: var(--workspace-pad, 0px);
+  z-index: 7;
+  align-self: flex-start;
+  height: calc(100dvh - var(--closing-banner) - 2 * var(--workspace-pad, 0px));
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+:global([data-map-shell]) .dock {
+  position: relative;
+  margin-left: 14px;
+  height: 100%;
+}
 
 .rail {
-  flex: 1 1 208px;
-  max-width: 100%;
-  min-width: 0;
-  padding: 14px 12px 16px;
+  position: relative;
+  flex: none;
+  width: 100%;
+  padding: 6px 4px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 7px;
   color: var(--fg);
-  font-size: 14px;
-  transition: flex-basis var(--dur) var(--ease);
+  font-size: 13px;
+  pointer-events: auto;
 }
 
 /* ---- Mark and name ---- */
 
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 32px;
-  padding: 0 3px;
-  /* The hive popover hangs from the whole row, so it is as wide as the rail. */
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 32px;
 }
 
-/* The mark is drawn by brand/Mark; the rail only places it. */
+/* Keep the mark in exactly the same slot with the labels visible. */
 .mark {
-  flex: none;
+  position: absolute;
+  left: 8px;
+  top: 7px;
+  pointer-events: none;
 }
-
 /* Hovering the row lights the link between the mark's two halves. */
 .brand [data-link] {
   opacity: 0.75;
   transition: opacity var(--dur) var(--ease);
 }
 
-.brand:hover [data-link] {
+.brand:has(.hiveButton:is(:hover, :focus-visible, [aria-expanded="true"]))
+  [data-link] {
   opacity: 1;
 }
 
 .brandName {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-/* The fold button: at the end of the name's row, under the mark when folded. */
-.fold {
-  flex: none;
-  margin-left: auto;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-  transition:
-    background 0.18s var(--ease),
-    color 0.18s var(--ease);
+.brand > .brandName {
+  display: none;
+  position: absolute;
+  left: 38px;
+  top: 7px;
 }
 
-.fold:hover {
+.fold,
+.agentsHead,
+.accountButton,
+.hiveButton {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.fold,
+.agentsHead {
+  height: 28px;
+}
+.agentsHead {
+  min-height: 44px;
+  position: relative;
+}
+.agentsHead::after {
+  content: "";
+  position: absolute;
+  inset: 0 -5px;
+}
+.fold > svg {
+  flex: none;
+  margin-inline: 9px;
+}
+
+.fold:is(:hover, :focus-visible),
+.agentsHead:is(:hover, [aria-expanded="true"]),
+.accountButton:is(:hover, [aria-expanded="true"]),
+.hiveButton:is(:hover, [aria-expanded="true"]) {
   background: var(--fill-on);
   color: var(--fg);
 }
 
-/* ---- The hive switcher: the hive's name as a button, its popover and the New hive form ---- */
+.foldLabel,
+.agentsText {
+  display: none;
+  padding-left: 4px;
+  font-size: 12px;
+}
 
 .hive {
-  flex: 1;
-  min-width: 0;
-  display: flex;
+  position: absolute;
+  inset: 0 0 auto;
 }
 
 .hiveButton {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   min-width: 0;
-  max-width: 100%;
-  min-height: 32px;
-  padding: 0 4px 0 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  height: 32px;
+  color: var(--fg);
 }
 
 .hiveButton .brandName {
@@ -103,19 +151,10 @@
   text-overflow: ellipsis;
 }
 
-.hiveButton .chevron {
-  color: var(--muted);
-}
-
-.hiveButton:hover .chevron {
-  color: var(--fg);
-}
-
-/* The account menu's surface, opening downwards from the top of the rail. */
 .menu.menuDown {
-  top: calc(100% + 8px);
+  top: 0;
   bottom: auto;
-  transform-origin: top center;
+  transform-origin: top left;
 }
 
 .menuItem[aria-disabled="true"] {
@@ -138,7 +177,7 @@
 .hiveInput {
   width: 100%;
   min-width: 0;
-  height: 32px;
+  height: 38px;
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -155,16 +194,17 @@
 
 .formRow {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .formButton {
-  flex: 1;
+  flex: 1 1 76px;
   min-width: 0;
-  height: 32px;
+  height: 36px;
   padding: 0 14px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: none;
   color: var(--fg);
   font: inherit;
@@ -224,6 +264,10 @@
 
 .start > .formButton {
   flex: none;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--grad);
+  color: var(--on-brand);
 }
 
 /* ---- Rows: the destinations ---- */
@@ -240,7 +284,7 @@
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 32px;
+  min-height: 34px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -296,20 +340,32 @@
 }
 
 .link:hover .slot {
-  transform: translateX(2px) scale(1.08);
+  transform: scale(1.08);
 }
 
 /* One 3 px bar on the rail's outer edge marks where you are; it slides between rows. */
 .bar {
   position: absolute;
-  left: -12px;
+  left: -5px;
   top: 0;
   width: 3px;
   height: 20px;
   border-radius: 0 3px 3px 0;
   background: var(--grad);
   box-shadow: 0 0 12px var(--brand);
-  transition: transform 0.45s var(--ease);
+  transform: scaleY(0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar[data-moved] {
+    animation: move-marker var(--dur) var(--ease);
+  }
+}
+
+@keyframes move-marker {
+  from {
+    transform: translateY(var(--previous-row));
+  }
 }
 
 .rail .control:focus-visible {
@@ -320,139 +376,115 @@
 
 .slot {
   flex: none;
-  width: 24px;
+  width: 34px;
   height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
+/* Destination names double as tooltips on hover and keyboard focus. */
 .rowLabel {
-  flex: 1;
-  min-width: 0;
-  padding-left: 4px;
-  overflow: hidden;
+  position: absolute;
+  left: calc(100% + 13px);
+  width: max-content;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--pop);
+  color: var(--fg);
   white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
 }
 
-/* How many wait in the inbox: a quiet filled chip at the row's end. The fill is the one the rail
-   already lays under a chosen segment, so it reads on the bare wash and on a hovered or current
-   row alike, in light and dark. */
-.count {
-  flex: none;
-  margin-left: auto;
-  margin-right: 6px;
-  min-width: 20px;
-  padding: 2px 5px;
+.link:is(:hover, :focus-visible) .rowLabel {
+  opacity: 1;
+  transform: none;
+}
+
+.link .count {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  min-width: 14px;
+  padding-inline: 3px;
   border-radius: 8px;
-  background: var(--fill-on);
-  color: var(--fg);
-  font-family: var(--font-mono), monospace;
-  font-size: 11px;
+  background: var(--grad);
+  color: var(--on-brand);
+  font-size: 9px;
+  font-weight: 600;
   line-height: 14px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- The foot: agents card and account button ---- */
-
+/* The divider takes the place of live status on pages without agent data.
+   The destinations stay aligned even during loading. */
 .foot {
-  margin-top: auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-/* The agents card: one line of status, opening to one row per agent. */
-.agents {
-  margin-bottom: 8px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--glass2);
+.foot:not(:has(.agents))::before {
+  content: "";
+  height: 1px;
+  margin: 21.5px 7px;
+  background: var(--line);
 }
 
-.agentsHead {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 12px;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 11.5px;
-  text-align: left;
-  cursor: pointer;
-  transition: color 0.18s var(--ease);
-}
-
-.agentsHead:hover {
-  color: var(--fg);
-}
-
-/* "Agents" over "N of M live": two short lines that wrap rather than cut. */
-.agentsText {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding-block: 6px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.agentsTitle {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--fg);
-}
-
-.agentsLive {
-  font-size: 11.5px;
+.agents,
+.account {
+  position: relative;
 }
 
 .dotStack {
+  flex: none;
+  width: 34px;
   display: flex;
-  gap: 2px;
+  gap: 3px;
+  justify-content: center;
+}
+
+.dotStack .agentDot {
+  width: 5px;
+  height: 5px;
 }
 
 .chevron {
   flex: none;
-  transition: transform 0.4s var(--ease);
+  color: var(--muted);
+  transition: transform var(--dur) var(--ease);
 }
-
-.agents[data-open] .chevron,
 .hiveButton[aria-expanded="true"] .chevron,
 .accountButton[aria-expanded="true"] .chevron {
   transform: rotate(180deg);
 }
 
-.agentsBody {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.4s var(--ease);
+.agentsTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 6px 8px 8px;
+  font-weight: 600;
 }
-
-.agents[data-open] .agentsBody {
-  grid-template-rows: 1fr;
+.agentsTitle > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
 }
-
 .agentList {
-  min-height: 0;
   margin: 0;
-  padding: 0 10px;
+  padding: 0 8px 4px;
   list-style: none;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.agents[data-open] .agentList {
-  padding-bottom: 8px;
 }
 
 .agent {
@@ -491,42 +523,22 @@
 }
 
 .agentWhen {
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
   color: var(--muted);
 }
 
 /* ---- The account button and its menu ---- */
 
-.account {
-  position: relative;
-}
-
 .accountButton {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--glass2);
+  height: 34px;
   color: var(--fg);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.18s var(--ease);
-}
-
-.accountButton:hover {
-  border-color: var(--line-hi);
 }
 
 .avatar {
   flex: none;
-  width: 28px;
-  height: 28px;
+  margin-inline: 5px;
+  width: 24px;
+  height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -537,9 +549,9 @@
   font-weight: 600;
 }
 
-/* With nobody signed in the account has no initials: a person glyph, shown only when folded. */
 .avatarBlank {
-  display: none;
+  background: var(--fill-on);
+  color: var(--fg);
 }
 
 .accountText {
@@ -567,23 +579,32 @@
   color: var(--muted);
 }
 
-/* Opens upwards from the button. */
+/* Menus share one edge just beyond the rail, leaving each trigger reachable. */
 .menu {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 8px);
+  left: calc(100% + 13px);
+  bottom: 0;
+  width: min(264px, calc(100vw - 68px));
+  /* Leave the trigger and a visible margin clear, including in landscape. */
+  max-height: min(
+    440px,
+    calc(50dvh + 68px - var(--closing-banner) / 2),
+    calc(100dvh - 36px - var(--closing-banner))
+  );
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 6px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
+  border-radius: 16px;
+  background: var(--pop);
   box-shadow: 0 12px 32px var(--line);
   color: var(--fg);
-  transform-origin: bottom center;
+  transform-origin: bottom left;
   animation: menu-in 0.3s var(--ease) both;
 }
 
@@ -707,159 +728,96 @@
   border-radius: 50%;
 }
 
-/* Side by side from 1100 x 560, the page is one window tall: the rail scrolls on its own if
-   its contents run long. The menu is absolute and opens upwards, so it stays inside the rail. */
-@media (min-width: 1100px) and (min-height: 560px) {
-  .rail {
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--fill-on) transparent;
-  }
-
-  /* Folded, the strip is short enough to need no scroll, and the account menu, wider than
-     the strip, may then hang over the card. */
-  :global(html[data-rail="shut"]) .rail {
-    overflow: visible;
-  }
+.accountButton > :not(.avatar),
+.hiveButton > * {
+  display: none;
 }
 
-/* ---- Folded: a 60 px strip of icons ----
-   Set on <html> by the server from the hive-fold cookie, so the first paint is already
-   folded. Labels are hidden from sight only: each control keeps its accessible name. Only
-   from 700 px wide (FOLD_MEDIA in FoldProvider.tsx); narrower, the rail is always whole. */
-
+/* Labels extend over the workspace. The dock and every icon keep their geometry. */
 @media (min-width: 700px) {
-  /* Raised above the card next to it, so the account menu, which hangs over the card, is
-     seen and can be pressed. The strip has no fill of its own, so nothing else changes. */
-  :global(html[data-rail="shut"]) .rail {
-    position: relative;
-    z-index: 2;
-    flex: 0 0 60px;
-    width: 60px;
+  :global(html[data-rail="open"]) .rail {
+    width: 164px;
+    background: var(--pop);
+    box-shadow: 0 12px 32px var(--line);
   }
 
-  :global(html[data-rail="shut"]) .brand {
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 0;
-  }
-
-  :global(html[data-rail="shut"]) .mark {
-    margin-block: 7px;
-  }
-
-  :global(html[data-rail="shut"]) .fold {
-    margin-left: 0;
-  }
-
-  /* The hive button lies over the mark, so pressing the mark opens the switcher. */
-  :global(html[data-rail="shut"]) .hive {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 32px;
-  }
-
-  :global(html[data-rail="shut"]) .hiveButton {
-    width: 100%;
-    padding: 0;
-    border-radius: 8px;
-  }
-
-  :global(html[data-rail="shut"]) .hiveButton > *,
-  :global(html[data-rail="shut"]) .accountButton > .chevron,
-  :global(html[data-rail="shut"]) .accountText,
-  :global(html[data-rail="shut"]) .agentsText,
-  :global(html[data-rail="shut"]) .agentsHead > .chevron,
-  :global(html[data-rail="shut"]) .agentsBody {
-    display: none;
-  }
-
-  /* Text that names nothing else is kept for screen readers. */
-  :global(html[data-rail="shut"]) .brand > .brandName,
-  :global(html[data-rail="shut"]) .rowLabel,
-  :global(html[data-rail="shut"]) .accountButton > .accountName {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  :global(html[data-rail="shut"]) .row {
-    justify-content: center;
-  }
-
-  /* The inbox count becomes a small badge on the icon's corner. */
-  :global(html[data-rail="shut"]) .count {
-    position: absolute;
-    top: 1px;
-    left: calc(50% + 4px);
-    min-width: 15px;
-    margin: 0;
-    padding: 0 3px;
-    border-radius: 8px;
-    background: var(--grad);
-    color: var(--on-brand);
-    font-size: 9.5px;
-    font-weight: 600;
-    line-height: 15px;
-  }
-
-  /* The agents card is its status dots, two to a line. */
-  :global(html[data-rail="shut"]) .agentsHead {
-    justify-content: center;
-    padding: 0;
-  }
-
-  :global(html[data-rail="shut"]) .dotStack {
-    flex-wrap: wrap;
-    justify-content: center;
-    max-width: 18px;
-    padding-block: 4px;
-  }
-
-  /* The account is the avatar alone; its menu opens upwards and to the right, over the card. */
-  :global(html[data-rail="shut"]) .accountButton {
-    justify-content: center;
-    min-height: 36px;
-    padding: 3px;
-  }
-
-  :global(html[data-rail="shut"]) .avatarBlank {
+  :global(html[data-rail="open"]) .brand > .brandName,
+  :global(html[data-rail="open"]) .foldLabel,
+  :global(html[data-rail="open"]) .agentsText,
+  :global(html[data-rail="open"]) .hiveButton > *,
+  :global(html[data-rail="open"]) .accountButton > :not(.avatar) {
     display: flex;
-    background: var(--fill-on);
-    color: var(--fg);
   }
 
-  :global(html[data-rail="shut"]) .account .menu {
-    right: auto;
-    width: 248px;
+  :global(html[data-rail="open"]) .accountButton {
+    gap: 4px;
+    padding-right: 6px;
+  }
+
+  :global(html[data-rail="open"]) .hiveButton {
+    gap: 6px;
+    padding-inline: 38px 6px;
+  }
+
+  :global(html[data-rail="open"]) .hiveButton .brandName {
+    flex: 1;
+    display: block;
+  }
+
+  :global(html[data-rail="open"]) .rowLabel {
+    position: static;
+    flex: 1;
+    opacity: 1;
+    transform: none;
+    padding: 0 4px;
+    background: none;
+    color: inherit;
+    border: 0;
+    transition: none;
+  }
+  :global(html[data-rail="open"]) .count {
+    position: static;
+    margin-right: 7px;
+    min-width: 18px;
+    line-height: 16px;
+    font-size: 10px;
   }
 }
 
-/* A narrow window stacks the page: nothing folds there, so there is no fold button. */
-@media not (min-width: 700px) {
+@media (max-width: 699px) {
+  :global([data-map-shell]) .dock {
+    position: absolute;
+    margin-left: 5px;
+  }
   .fold {
     display: none;
+  }
+  .brand {
+    gap: 0;
+  }
+  .hiveInput {
+    font-size: 16px;
+  }
+}
+@media (max-height: 370px) {
+  .rail {
+    padding-block: 4px;
+    gap: 4px;
+  }
+  .row {
+    min-height: 30px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rail,
-  .fold,
+  .rail button,
+  .link .rowLabel,
   .row,
   .link::before,
   .link .slot,
   .bar,
   .brand [data-link],
   .chevron,
-  .agentsBody,
   .hiveInput,
   .formButton,
   .menuItem {

@@ -1,40 +1,5 @@
-/* The settings screen in Keystone glass, in the inbox's grammar (inbox.module.css): the rail
-   (web/src/shell/) on the wash, then one frosted card holding the heading and its sections
-   (agents, members and, for the owner, open invitations) that scroll inside it. A row is an
-   agent, a member or an invitation; a form opens in place above its list.
-   The token dialog is a solid sheet over a dimmed window. Colours are tokens only
-   (themes.generated.css). */
-
-.root {
-  color: var(--fg);
-  font-size: 14px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-}
-
-.page {
-  min-height: 100vh;
-  display: flex;
-  flex-wrap: wrap;
-}
-
-.root button,
-.root input,
-.root select {
-  font-family: inherit;
-}
-
-.root button:focus-visible,
-.root input:focus-visible,
-.root select:focus-visible,
-.title:focus-visible,
-.dialogTitle:focus-visible,
-.item:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: 2px;
-  border-radius: 8px;
-}
-
+/* The workspace holds the navigation. Only the active settings and the section switch
+   have a glass surface, with a bounded reading width on large displays. */
 .srOnly {
   position: absolute;
   width: 1px;
@@ -44,94 +9,118 @@
   white-space: nowrap;
 }
 
-/* ---- The card ---- */
-
 .panel {
   position: relative;
-  flex: 999 1 620px;
+  overflow-wrap: anywhere;
+  flex: 1;
   min-width: 0;
-  margin: 8px 8px 8px 4px;
-  padding: 16px 20px 0;
-  border: 1px solid var(--edge-card);
-  border-radius: 20px;
-  background: var(--glow), var(--glass);
-  box-shadow: var(--lift);
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
+.bar,
+.tabPanel {
+  width: min(100%, 1040px);
+  margin-inline: auto;
+}
+
 .bar {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  min-height: 36px;
-  padding: 0 4px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
 }
 
 .title {
   margin: 0;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 600;
-  line-height: 36px;
-  letter-spacing: -0.01em;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
 }
 
-/* After the hive's name, quietly: which screen this is. */
 .titleSub {
   font-weight: 400;
   color: var(--muted);
 }
 
-/* The tabs: the map's view switch, a 10 px hairline track with 7 px segments, each name
-   followed by its count. The chosen one is marked by aria-selected. */
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  align-self: center;
-  padding: 3px;
+  padding: 4px;
+  gap: 2px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 16px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
 }
 
 .tab {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-  height: 30px;
-  padding: 0 12px;
+  min-height: 36px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 11px;
   background: none;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 30px;
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
-  transition: color 0.18s var(--ease);
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
 }
 
 .tab:hover {
+  background: var(--fill);
   color: var(--fg);
 }
 
 .tab[aria-selected="true"] {
-  background: var(--sel);
-  color: var(--fg);
-  font-weight: 500;
+  background: var(--active-bg);
+  color: var(--active-fg);
 }
 
-.root .tab:focus-visible {
-  border-radius: 7px;
+.tab[aria-selected="true"] .count {
+  color: inherit;
 }
 
-/* A tab's panel: its sections one under another. Hidden panels stay in the page. */
-.tabPanel {
-  display: flex;
-  flex-direction: column;
-  gap: 30px;
+/* Keep every section within reach without a horizontal scroll. Members have four. */
+@container (max-width: 710px) {
+  .tabs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 1fr 1.3fr 1fr;
+  }
+
+  .tabs:has(:nth-child(4):last-child) {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .tab {
+    padding: 0 4px;
+    font-size: 13px;
+  }
 }
 
+@container (max-width: 360px) {
+  .tab .count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Hidden panels stay mounted so changing sections keeps local form state. */
 .tabPanel[hidden] {
   display: none;
 }
@@ -144,11 +133,11 @@
 }
 
 .moreButton {
-  min-width: 32px;
-  height: 30px;
-  padding: 0 10px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 10px;
   background: none;
   color: var(--muted);
   font-size: 16px;
@@ -193,7 +182,7 @@
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 13px;
-  background: var(--surface);
+  background: var(--pop);
   box-shadow: var(--lift);
 }
 
@@ -201,11 +190,11 @@
   display: flex;
   align-items: center;
   width: 100%;
-  height: 32px;
+  height: 36px;
   flex: none;
   padding: 0 12px 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: none;
   color: var(--fg2);
   font-size: 13px;
@@ -227,41 +216,43 @@
 
 /* ---- The sections ---- */
 
-/* The scroll box runs to the card's edges, so the scrollbar sits on the edge and a focus
-   outline on the outermost controls is not cut off. */
+/* PanelDialog's dim is absolutely positioned against this scroll area. Keep
+   the glass fill on .section free of transforms or blur that would re-anchor it. */
 .scroller {
   position: relative;
-  margin: 0 -20px;
-  padding: 18px 24px 24px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 30px;
+  flex: 1;
 }
 
-/* Every Settings dialog (connect, invite, the candidates, the hive's delete): its dim covers
-   the tab's scroll box, not the window, so the dialog keeps inside that box and inside the
-   window. It scrolls itself, and the button on its bottom edge stays in view. */
 .scroller [role="dialog"] {
-  max-height: min(calc(100% - 96px), calc(100dvh - 120px));
+  max-height: calc(100% - 24px);
+  background: var(--pop);
 }
 
-/* A reading width: on a wide window the action stays near the row it acts on. */
+.section > :has(> [role="dialog"]) {
+  align-items: center;
+  padding: 0;
+  border-radius: 16px;
+}
+
 .section {
-  width: 100%;
-  max-width: 1040px;
+  padding: clamp(16px, 2.1vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--glass);
+  animation: arrive var(--dur) var(--ease);
 }
 
 .sectionHead {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px 24px;
-  padding-bottom: 12px;
+  gap: 14px 24px;
+  padding-bottom: 20px;
 }
 
 .headText {
+  flex: 1 1 360px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -273,20 +264,33 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font-family: var(--font-mono), monospace;
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.03em;
 }
 
+.syncBlock .label,
 .count {
-  font-family: var(--font-mono), monospace;
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--fg2);
+  font:
+    500 11px/1.5 var(--font-mono),
+    monospace;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+
+.syncBlock .label {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  text-transform: uppercase;
+}
+
+.syncBlock .count {
+  text-transform: none;
+}
+
+.label .count {
+  font-size: 13px;
 }
 
 .note {
@@ -349,9 +353,15 @@
 .item {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px 28px;
-  padding: 12px 0 14px;
+  gap: 10px 14px;
+  padding: 16px 0;
   border-top: 1px solid var(--line);
+}
+
+/* Keep row menus aligned to the right edge even when a full question must wrap below. */
+.item:has(.rowMenu) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
 }
 
 .text {
@@ -380,19 +390,22 @@
 
 /* "Revoked", "Expired" and "you": said in words, set like a label. */
 .mark {
-  font-family: var(--font-mono), monospace;
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font:
+    400 11px/1.5 var(--font-mono),
+    monospace;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--fill);
   color: var(--muted);
 }
 
+/* Separators live in the gap. Clip the one before each wrapped line. */
 .meta {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 0 8px;
+  column-gap: 16px;
+  overflow: clip;
   font-size: 13px;
   color: var(--fg2);
 }
@@ -402,9 +415,14 @@
   color: var(--muted);
 }
 
+.meta > span {
+  position: relative;
+}
+
 .meta > span + span::before {
   content: "·";
-  margin-right: 8px;
+  position: absolute;
+  left: -10px;
   color: var(--quiet);
 }
 
@@ -460,17 +478,17 @@
 .primary,
 .secondary,
 .confirm {
-  flex: none;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 34px;
-  padding: 0 16px;
-  border-radius: 8px;
+  min-height: 38px;
+  padding: 6px 16px;
+  border-radius: 10px;
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
-  white-space: nowrap;
+  text-align: center;
   cursor: pointer;
 }
 
@@ -547,7 +565,7 @@
   justify-content: start;
   align-items: baseline;
   gap: 4px 28px;
-  padding: 10px 0;
+  padding: 14px 0;
   border-top: 1px solid var(--line);
 }
 
@@ -584,13 +602,11 @@
   visibility: hidden;
 }
 
-/* ---- The Hive tab's danger box: Delete hive…, or, while the hive is being deleted, when it
-   goes and Cancel deletion. A full-strength edge says it cannot be undone, as on Revoke. */
+/* The Hive section separates the deletion action from the counts above it. */
 
 .danger {
-  padding: 14px 16px;
-  border: 1px solid var(--fg);
-  border-radius: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -676,7 +692,7 @@
 
 .fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
 }
 
@@ -698,10 +714,10 @@
 .token {
   width: 100%;
   min-width: 0;
-  height: 36px;
+  height: 38px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--fill);
   color: var(--fg);
   font-size: 13px;
@@ -765,7 +781,7 @@
 
 .tierList {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 8px;
 }
 
@@ -778,7 +794,7 @@
   gap: 2px 10px;
   padding: 10px 14px 11px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   cursor: pointer;
   transition:
     background 0.18s var(--ease),
@@ -881,7 +897,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: 36px;
   list-style: none;
   font-size: 13px;
   color: var(--muted);
@@ -930,11 +946,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .search {
   width: 220px;
-  height: 34px;
+  max-width: 100%;
 }
 
 .chips {
@@ -948,10 +965,10 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
+  height: 36px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: none;
   color: var(--fg2);
   font-size: 13px;
@@ -980,7 +997,7 @@
   padding: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: 0 24px;
 }
 
@@ -994,7 +1011,7 @@
   align-items: center;
   gap: 6px 10px;
   min-width: 0;
-  padding: 10px 0;
+  padding: 14px 0;
   border-top: 1px solid var(--line);
   transition: border-color var(--dur-fast) var(--ease);
 }
@@ -1058,7 +1075,7 @@
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-  min-height: 28px;
+  min-height: 36px;
   padding: 0;
   border: 0;
   background: none;
@@ -1092,10 +1109,10 @@
 
 .small {
   flex: none;
-  height: 26px;
+  min-height: 34px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 10px;
   background: none;
   color: var(--fg);
   font-size: 12px;
@@ -1122,7 +1139,7 @@
   padding: 2px 8px 2px 2px;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
   gap: 0 24px;
   max-height: 264px;
   overflow-y: auto;
@@ -1174,6 +1191,8 @@
   padding: 12px 20px;
   border-top: 1px solid var(--line);
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
 }
 
 /* In the dialog the dialog does the scrolling, not each kind. */
@@ -1205,6 +1224,36 @@
   color: var(--muted);
 }
 
+/* ---- The Sync tab: the runs and the too-big files under the workspace rows ---- */
+
+.syncBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 22px;
+}
+
+/* The Mac block or the download line, set off from the keys below it. */
+.desktopBlock {
+  padding-bottom: 22px;
+}
+
+.paths {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.path {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  color: var(--fg2);
+  overflow-wrap: anywhere;
+}
+
 /* ---- The token dialog: a solid sheet over the dimmed window ----
    Solid, so the token and the commands are read against one flat colour. */
 
@@ -1220,6 +1269,7 @@
 }
 
 .dialog {
+  overflow-wrap: anywhere;
   animation: pop var(--dur) var(--ease);
   transform-origin: center;
   width: min(620px, 100%);
@@ -1227,8 +1277,10 @@
   overflow-y: auto;
   padding: 20px 24px;
   border: 1px solid var(--line-hi);
-  border-radius: 20px;
+  border-radius: 16px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   box-shadow: var(--lift);
   color: var(--fg);
   display: flex;
@@ -1291,7 +1343,6 @@
 }
 
 .steps li::marker {
-  font-family: var(--font-mono), monospace;
   font-size: 12px;
   color: var(--muted);
 }
@@ -1309,7 +1360,7 @@
   margin: 6px 0 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--fill);
   color: var(--fg);
   font-family: var(--font-mono), monospace;
@@ -1357,16 +1408,13 @@
 }
 
 /* ---- One window from 1100 x 560 ----
-   The page is exactly one window tall and the sections scroll inside the card. Narrower or
+   The page is exactly one window tall and the sections scroll below the tabs. Narrower or
    very short windows let the page scroll instead. */
 
 @media (min-width: 1100px) and (min-height: 560px) {
   .page {
     /* Less the banner of a hive that is being deleted, when there is one. */
     height: calc(100dvh - var(--closing-banner, 0px));
-    min-height: 0;
-    flex-wrap: nowrap;
-    overflow: hidden;
   }
 
   .panel {
@@ -1374,17 +1422,23 @@
   }
 
   .scroller {
-    flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--fill-on) transparent;
   }
+}
 
-  /* In a column that scrolls, a section keeps its own height. */
-  .section,
-  .tabPanel {
-    flex: none;
+/* On a scrolling page the dialog must fit the viewport, however long the list.
+   Keep transforms (including the rise animation) off the panel and its ancestors. */
+@media (max-width: 1099px), (max-height: 559px) {
+  .section > :has(> [role="dialog"]) {
+    position: fixed;
+    border-radius: 0;
+  }
+
+  .scroller [role="dialog"] {
+    max-width: calc(100% - 24px);
   }
 }
 
@@ -1408,6 +1462,7 @@
     transition: none;
   }
 
+  .section,
   .form,
   .notice,
   .dialog,
@@ -1423,4 +1478,53 @@
     border-color: CanvasText;
     background: CanvasText;
   }
+}
+
+.memberActions {
+  grid-column: 1/-1;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.memberDialog {
+  margin: auto;
+  padding: 24px;
+  width: min(460px, 95vw);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+.memberDialog::backdrop {
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+}
+.memberDialog p,
+.memberDialog label,
+.guide p {
+  margin: 14px 0;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.guide {
+  padding: 10px 0;
+  color: var(--fg2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.guide summary,
+.guide a {
+  cursor: pointer;
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  line-height: 1.6;
+}
+.guide textarea {
+  min-height: 80px;
+  width: 100%;
+  margin: 10px 0;
+}
+.guide summary:focus-visible {
+  outline: 2px solid var(--acc);
 }

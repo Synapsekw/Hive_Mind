@@ -4,6 +4,8 @@ import { setLook } from "./look";
 
 async function open(page: Page) {
   await page.goto("/dev/map", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Search and filter" }).click();
+  await page.locator("#hv-search").blur();
   await expect(page.getByRole("main", { name: "Hive map" })).toBeVisible();
 }
 
@@ -50,7 +52,8 @@ function watch(page: Page) {
 
 test("with no cookie the page has the default look", async ({ page }) => {
   await open(page);
-  expect(await attrs(page)).toMatchObject({ theme: "honey", mode: "dark" });
+  expect(await attrs(page)).toMatchObject({ theme: "honey" });
+  expect(await attrs(page)).not.toHaveProperty("mode");
   expect(await attrs(page)).not.toHaveProperty("reach");
   expect(await attrs(page)).not.toHaveProperty("dots");
 });
@@ -59,17 +62,22 @@ test("the cookie's look is in the first HTML response", async ({
   page,
   context,
 }) => {
+  await setLook(context, "abyss");
+  const res = await page.goto("/dev/map");
+  const html = await res!.text();
+  const tag = html.match(/<html[^>]*>/)![0];
+  expect(tag).toContain('data-theme="abyss"');
+  expect(tag).not.toContain("data-mode");
+  expect(tag).not.toContain("data-reach");
+  expect(tag).not.toContain("data-dots");
+});
+
+test("a stored paper gives honey", async ({ page, context }) => {
   await setLook(context, "paper");
   const res = await page.goto("/dev/map");
   const html = await res!.text();
   const tag = html.match(/<html[^>]*>/)![0];
-  for (const [k, v] of [
-    ["theme", "paper"],
-    ["mode", "light"],
-  ])
-    expect(tag).toContain(`data-${k}="${v}"`);
-  expect(tag).not.toContain("data-reach");
-  expect(tag).not.toContain("data-dots");
+  expect(tag).toContain('data-theme="honey"');
 });
 
 test("a tampered cookie gives the default look and is not echoed", async ({
@@ -82,7 +90,8 @@ test("a tampered cookie gives the default look and is not echoed", async ({
   const html = await res!.text();
   expect(html).not.toContain("alert(1)");
   expect(html).not.toContain("<script>alert");
-  expect(await attrs(page)).toMatchObject({ theme: "honey", mode: "dark" });
+  expect(await attrs(page)).toMatchObject({ theme: "honey" });
+  expect(await attrs(page)).not.toHaveProperty("mode");
   expect(await attrs(page)).not.toHaveProperty("reach");
   expect(await attrs(page)).not.toHaveProperty("dots");
 });
@@ -95,7 +104,7 @@ test("the panel is closed until its button opens it", async ({ page }) => {
   await button(page).click();
   await expect(button(page)).toHaveAttribute("aria-expanded", "true");
   await expect(panel(page)).toBeVisible();
-  await expect(panel(page).getByRole("radio")).toHaveCount(8);
+  await expect(panel(page).getByRole("radio")).toHaveCount(7);
 });
 
 test("each choice applies at once, sets the cookie and makes no request", async ({
@@ -108,23 +117,19 @@ test("each choice applies at once, sets the cookie and makes no request", async 
 
   await group(page, "Theme").getByRole("radio", { name: "Aurora" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "aurora");
-  await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
   expect(await cssVar(page, "--brand")).not.toBe(before);
   expect(await lookCookie(page)).toBe("aurora");
 
-  await group(page, "Theme").getByRole("radio", { name: "Paper" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
-  await expect(page.locator("html")).toHaveAttribute("data-mode", "light");
-  expect(await lookCookie(page)).toBe("paper");
+  await group(page, "Theme").getByRole("radio", { name: "Ember" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "ember");
+  expect(await lookCookie(page)).toBe("ember");
 
   await page.waitForTimeout(500);
   expect(requests()).toEqual([]);
 
   await page.reload({ waitUntil: "networkidle" });
-  expect(await attrs(page)).toMatchObject({
-    theme: "paper",
-    mode: "light",
-  });
+  expect(await attrs(page)).toMatchObject({ theme: "ember" });
+  expect(await attrs(page)).not.toHaveProperty("mode");
 });
 
 test("arrow keys move within a group and Escape returns to the account button", async ({
@@ -152,17 +157,6 @@ test("arrow keys move within a group and Escape returns to the account button", 
   await expect(account(page)).toHaveAttribute("aria-expanded", "false");
 });
 
-test("in light mode the popover's text is not white", async ({
-  page,
-  context,
-}) => {
-  await setLook(context, "paper");
-  await open(page);
-  await openPanel(page);
-  const color = await panel(page).evaluate((el) => getComputedStyle(el).color);
-  expect(color).not.toBe("rgb(255, 255, 255)");
-});
-
 test("changing the theme keeps the selected dot", async ({ page }) => {
   await open(page);
   // The dot buttons are a visually hidden list over the canvas: select by keyboard.
@@ -178,7 +172,7 @@ test("changing the theme keeps the selected dot", async ({ page }) => {
   await expect(title).toHaveText(HOSTILE_TITLE);
 });
 
-test("text is set in self-hosted Inter, with no font service", async ({
+test("text is set in self-hosted Geist, with no font service", async ({
   page,
 }) => {
   const requests = watch(page);
@@ -186,7 +180,7 @@ test("text is set in self-hosted Inter, with no font service", async ({
   const family = await page.evaluate(
     () => getComputedStyle(document.body).fontFamily,
   );
-  expect(family).toMatch(/^['"]?[\w ]*inter/i);
+  expect(family).toMatch(/^['"]?[\w ]*geist/i);
   expect(
     requests().filter((r) => /fonts\.(googleapis|gstatic)\.com/.test(r)),
   ).toEqual([]);
@@ -217,10 +211,10 @@ test("a tab that changed its own look still follows another tab's later change",
   await openPanel(page);
   await group(page, "Theme").getByRole("radio", { name: "Aurora" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "aurora");
-  // The other tab, still holding the default theme, picks Paper and rewrites the cookie.
+  // The other tab, still holding the default theme, picks Ember and rewrites the cookie.
   await openPanel(other);
-  await group(other, "Theme").getByRole("radio", { name: "Paper" }).click();
-  expect(await lookCookie(other)).toBe("paper");
+  await group(other, "Theme").getByRole("radio", { name: "Ember" }).click();
+  expect(await lookCookie(other)).toBe("ember");
   await other.close();
 
   await page.evaluate(() =>
@@ -229,10 +223,9 @@ test("a tab that changed its own look still follows another tab's later change",
     ).nd.router.refresh(),
   );
   // The page, the panel and the cookie agree again: every attribute follows the cookie.
-  await expect(page.locator("html")).toHaveAttribute("data-mode", "light");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "ember");
   await expect(
-    group(page, "Theme").getByRole("radio", { name: "Paper" }),
+    group(page, "Theme").getByRole("radio", { name: "Ember" }),
   ).toHaveAttribute("aria-checked", "true");
 });
 
@@ -241,12 +234,12 @@ test("a look changed in another tab is followed after a server refresh", async (
   context,
 }) => {
   await open(page);
-  // The other tab, same browser: it picks Paper, which rewrites the cookie.
+  // The other tab, same browser: it picks Ember, which rewrites the cookie.
   const other = await context.newPage();
   await open(other);
   await openPanel(other);
-  await group(other, "Theme").getByRole("radio", { name: "Paper" }).click();
-  expect(await lookCookie(other)).toBe("paper");
+  await group(other, "Theme").getByRole("radio", { name: "Ember" }).click();
+  expect(await lookCookie(other)).toBe("ember");
   await other.close();
 
   // The first tab refreshes from the server, as the map's Refresher does on focus. /dev/map has
@@ -257,17 +250,16 @@ test("a look changed in another tab is followed after a server refresh", async (
       window as unknown as { nd: { router: { refresh(): void } } }
     ).nd.router.refresh(),
   );
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
-  await expect(page.locator("html")).toHaveAttribute("data-mode", "light");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "ember");
   await openPanel(page);
   await expect(
-    group(page, "Theme").getByRole("radio", { name: "Paper" }),
+    group(page, "Theme").getByRole("radio", { name: "Ember" }),
   ).toHaveAttribute("aria-checked", "true");
 
   // A following change replaces the other tab's choice.
-  await group(page, "Theme").getByRole("radio", { name: "Ember" }).click();
-  expect(await lookCookie(page)).toBe("ember");
-  expect(await attrs(page)).toMatchObject({ theme: "ember", mode: "dark" });
+  await group(page, "Theme").getByRole("radio", { name: "Aurora" }).click();
+  expect(await lookCookie(page)).toBe("aurora");
+  expect(await attrs(page)).toMatchObject({ theme: "aurora" });
 });
 
 test("in forced colours the swatches stay visible and the choice is outlined", async ({
@@ -316,7 +308,31 @@ test("printing in dark mode gives dark text on a light page", async ({
   const body = await page.evaluate(
     () => getComputedStyle(document.body).backgroundColor,
   );
+  const html = await page.evaluate(
+    () => getComputedStyle(document.documentElement).backgroundColor,
+  );
   expect(printed).not.toBe(screen);
   expect(brightness(printed)).toBeLessThan(0.3);
   expect(brightness(body)).toBeGreaterThan(0.8);
+  expect(brightness(html)).toBeGreaterThan(0.8);
+});
+
+test("the gradient shows through separate glass surfaces for navigation and reading", async ({
+  page,
+}) => {
+  await page.goto("/dev/vault", { waitUntil: "networkidle" });
+  const look = await page.evaluate(() => {
+    const blur = (el: Element | null) =>
+      el ? getComputedStyle(el).backdropFilter : "";
+    return {
+      page: getComputedStyle(document.body).backgroundImage,
+      rail: blur(document.querySelector('[aria-label="Navigation"]')),
+      workspace: blur(document.querySelector("main")),
+      reading: blur(document.querySelector('main [aria-label="Note"]')),
+    };
+  });
+  expect(look.page).toContain("gradient");
+  expect(look.rail).toContain("blur(");
+  expect(look.workspace).toBe("none");
+  expect(look.reading).toContain("blur(");
 });

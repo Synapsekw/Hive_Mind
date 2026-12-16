@@ -63,6 +63,12 @@ const writes = async (page: Page) =>
 const noteLinks = (page: Page) =>
   page.getByRole("navigation", { name: "Notes" }).getByRole("link");
 
+const scopeButton = (page: Page) =>
+  page.getByRole("button", { name: /^Choose folder or topic/ });
+
+const scopePop = (page: Page) =>
+  page.getByRole("group", { name: "Folders and topics" });
+
 const folders = (page: Page) =>
   page.getByRole("navigation", { name: "Folders" });
 
@@ -78,8 +84,8 @@ function watch(page: Page) {
       .map((r) => `${r.resourceType()} ${r.url()}`);
 }
 
-// The default look, and the light theme, which differs the most from it.
-const LOOKS = [undefined, "paper"] as const;
+// The default look and one other accent theme.
+const LOOKS = [undefined, "abyss"] as const;
 const named = (look: string | undefined) => (look ? ` (${look})` : "");
 
 for (const look of LOOKS)
@@ -113,38 +119,54 @@ for (const look of LOOKS)
     });
   }
 
-test("in a narrow card the folders fold into the list title", async ({
+test("the folder picker keeps the list and preview in place across desktop and phone", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await expect(folders(page)).toHaveCount(0);
-  const picker = page.getByRole("button", { name: /^Choose folder or topic/ });
-  await picker.click();
-  await page
-    .getByRole("group", { name: "Folders and topics" })
+  const button = scopeButton(page);
+  await expect(button).toHaveAccessibleName(/: All notes$/);
+  const list = page.getByRole("navigation", { name: "Notes" });
+  // Layout coordinates ignore the entrance animation on the whole workspace.
+  const panes = () =>
+    Promise.all(
+      [list, preview(page)].map((pane) =>
+        pane.evaluate((el: HTMLElement) => [
+          el.offsetLeft,
+          el.offsetTop,
+          el.offsetWidth,
+          el.offsetHeight,
+        ]),
+      ),
+    );
+  const before = await panes();
+  await button.click();
+  await expect(scopePop(page)).toBeInViewport({ ratio: 1 });
+  expect(await panes()).toEqual(before);
+  await folders(page)
     .getByRole("button", { name: /^decisions\b/ })
     .click();
-  await expect(
-    page.getByRole("group", { name: "Folders and topics" }),
-  ).toHaveCount(0);
-  await expect(picker).toBeFocused();
-  await expect(picker).toHaveAccessibleName(/decisions/);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(scopePop(page)).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAccessibleName(/: decisions$/);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.click();
   await expect(
     folders(page).getByRole("button", { name: /^decisions\b/ }),
   ).toHaveAttribute("aria-pressed", "true");
 });
 
-test("in a narrow card a folder chosen by keyboard leaves the focus on the picker", async ({
+test("a folder chosen by keyboard leaves the focus on the picker", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   await open(page);
-  const picker = page.getByRole("button", { name: /^Choose folder or topic/ });
+  const picker = scopeButton(page);
   await picker.focus();
   await page.keyboard.press("Enter");
-  const pop = page.getByRole("group", { name: "Folders and topics" });
+  const pop = scopePop(page);
   await pop.getByRole("button", { name: /^decisions\b/ }).focus();
   await page.keyboard.press("Enter");
   await expect(pop).toHaveCount(0);
@@ -155,10 +177,10 @@ test("in a narrow card a folder chosen by keyboard leaves the focus on the picke
   ).toBeVisible();
 });
 
-test("the vault is a solid card with no blur", async ({ page }) => {
+test("the reading pane has its own glass surface", async ({ page }) => {
   await open(page, `?note=${README}`);
   const flat = await page
-    .getByRole("main", { name: "Vault" })
+    .getByRole("region", { name: "Note" })
     .evaluate((el) => {
       const cs = getComputedStyle(el);
       return {
@@ -167,8 +189,10 @@ test("the vault is a solid card with no blur", async ({ page }) => {
         background: cs.backgroundColor,
       };
     });
-  expect(flat.blur === "" || flat.blur === "none").toBe(true);
+  expect(flat.blur).toContain("blur(");
+  // A fill of its own, but not an opaque one: the page's gradient shows through.
   expect(flat.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(flat.background).toMatch(/^rgba\(/);
 });
 
 test("no control in the vault is a pill", async ({ page }) => {
@@ -188,22 +212,6 @@ test("no control in the vault is a pill", async ({ page }) => {
   expect(pills).toEqual([]);
 });
 
-test("in light mode the open control has dark text on a surface of its own", async ({
-  page,
-  context,
-}) => {
-  await setLook(context, "paper");
-  await open(page, `?note=${README}`);
-  await page.getByRole("button", { name: /^Sharing: / }).click();
-  const look = await noteControl(page).evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return { color: cs.color, background: cs.backgroundColor };
-  });
-  expect(look.color).not.toBe("rgb(255, 255, 255)");
-  expect(look.background).not.toBe("rgba(0, 0, 0, 0)");
-  expect(look.background).not.toBe("transparent");
-});
-
 test("choosing a folder and filtering narrow the list without a request", async ({
   page,
 }) => {
@@ -212,12 +220,14 @@ test("choosing a folder and filtering narrow the list without a request", async 
   await expect(noteLinks(page)).toHaveCount(all);
   const requests = watch(page);
 
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^decisions\b/ })
     .click();
   await expect(noteLinks(page)).toHaveCount(
     DATA.notes.filter((n) => n.path.startsWith("decisions/")).length,
   );
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^decisions\b/ }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -234,6 +244,7 @@ test("choosing a folder and filtering narrow the list without a request", async 
 
 test("the folder and the filter survive choosing a note", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^research\b/ })
     .click();
@@ -249,6 +260,7 @@ test("the folder and the filter survive choosing a note", async ({ page }) => {
   await expect(
     page.getByRole("searchbox", { name: "Filter notes" }),
   ).toHaveValue("guide");
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^research\b/ }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -369,6 +381,7 @@ test("the folder control shows the database's exact counts", async ({
   page,
 }) => {
   await open(page);
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: new RegExp(`^${GROUP_FOLDER}\\b`) })
     .click();
@@ -418,6 +431,7 @@ test("a row with many topics shows two and a count", async ({ page }) => {
 
 test("an empty folder without a rule is not listed", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^archive\b/ }),
   ).toHaveCount(0);
@@ -428,6 +442,7 @@ test("an empty folder without a rule is not listed", async ({ page }) => {
 
 test("a folder's sharing reads Folder sharing", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^decisions\b/ })
     .click();
@@ -438,6 +453,7 @@ test("a folder's sharing reads Folder sharing", async ({ page }) => {
 
 test("the held row says it waits for you", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^Held, waiting for you/ }),
   ).toBeVisible();
@@ -467,6 +483,7 @@ test("a refused change keeps the control open", async ({ page }) => {
 
 test("a folder that cannot be counted cannot be saved", async ({ page }) => {
   await open(page, "?fail=1");
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: new RegExp(`^${GROUP_FOLDER}\\b`) })
     .click();
@@ -483,6 +500,7 @@ test("a folder that cannot be counted cannot be saved", async ({ page }) => {
 
 test("held notes are listed and can be released", async ({ page }) => {
   await open(page, `?note=${HELD}`);
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^Held\b/ })
     .click();
@@ -490,11 +508,11 @@ test("held notes are listed and can be released", async ({ page }) => {
     DATA.notes.filter((n) => n.quarantined).length,
   );
   const preview = page.getByRole("region", { name: "Note" });
-  await expect(preview).toContainText(
-    "This note was written by a self-hosted agent.",
-  );
-  await preview.getByRole("button", { name: "Release" }).click();
-  expect(await calls(page)).toEqual([{ name: "release", args: [HELD] }]);
+  await expect(preview).toContainText("Who can read it after release");
+  await preview.getByRole("button", { name: "Release revision 1" }).click();
+  expect(await calls(page)).toEqual([
+    { name: "release", args: [HELD, "a".repeat(64)] },
+  ]);
 });
 
 test("the shared tab groups colleagues' notes and offers no control", async ({
@@ -532,15 +550,8 @@ for (const look of LOOKS)
       if (look) await setLook(context, look);
       await page.setViewportSize(size);
       await open(page);
-      // With the rail open the card here is narrow: the folders are in the list title's picker.
-      const picker = page.getByRole("button", {
-        name: /^Choose folder or topic/,
-      });
-      const scopes = (await picker.count())
-        ? (await picker.click(),
-          page.getByRole("group", { name: "Folders and topics" }))
-        : folders(page);
-      await scopes
+      await scopeButton(page).click();
+      await folders(page)
         .getByRole("button", { name: new RegExp(`^${GROUP_FOLDER}\\b`) })
         .click();
       await page.getByRole("button", { name: /^Folder sharing: / }).click();
@@ -656,7 +667,7 @@ test("your own note has Delete in its menu, a held one too; a colleague's has no
 
   await open(page, `?note=${HELD}`);
   await expect(
-    preview(page).getByRole("button", { name: "Release" }),
+    preview(page).getByRole("button", { name: "Release revision 1" }),
   ).toBeVisible();
   await moreButton(page).click();
   await expect(deleteButton(page)).toBeVisible();
@@ -780,7 +791,9 @@ test("a burst of presses on the question's Delete deletes nothing; a later one d
 
   await page.mouse.click(x, y);
   await expect(status(page)).toHaveText(DELETED);
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
   await expect(noteLinks(page).filter({ hasText: "Readme" })).toHaveCount(0);
 });
 
@@ -797,7 +810,9 @@ test("a second, deliberate Delete removes the note", async ({ page }) => {
   });
   await expect(status(page)).toHaveText(DELETED);
   await expect(status(page)).toBeVisible();
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
   // The note is closed and out of the list.
   await expect(page).not.toHaveURL(/note=/);
   await expect(preview(page).getByRole("heading", { level: 2 })).toHaveText(
@@ -814,7 +829,9 @@ test("a second, deliberate Delete removes the note", async ({ page }) => {
   expect(await inList(page)).toBe(true);
   await expect(status(page)).toHaveText(DELETED);
   await expect(status(page)).toBeVisible();
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("the line that says a note was deleted stays until it is dismissed", async ({
@@ -825,6 +842,7 @@ test("the line that says a note was deleted stays until it is dismissed", async 
   await expect(status(page)).toHaveText(DELETED);
   await page.waitForLoadState("networkidle");
   // Choosing a folder and filtering leave it.
+  await scopeButton(page).click();
   await folders(page)
     .getByRole("button", { name: /^clients\b/ })
     .click();
@@ -882,7 +900,9 @@ test("a refused delete says so, keeps the note and closes the question", async (
   await expect(openTitle(page, "Readme")).toBeVisible();
   await expect(page).toHaveURL(/note=/);
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length);
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
   // It is said once, and stays through the re-read.
   await page.waitForLoadState("networkidle");
   await expect(page.getByText(DELETE_FAILED)).toHaveCount(1);
@@ -907,11 +927,15 @@ test("while a delete runs, neither answer nor Escape does anything", async ({
   await expect(question(page)).toHaveAttribute("aria-busy", "true");
   await expect(openTitle(page, "Readme")).toBeVisible();
   await expect(status(page)).toHaveText("");
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 
   await expect(status(page)).toHaveText(DELETED);
   await expect(noteLinks(page).filter({ hasText: "Readme" })).toHaveCount(0);
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("a note opened while a delete runs stays open", async ({ page }) => {
@@ -936,7 +960,9 @@ test("a note opened while a delete runs stays open", async ({ page }) => {
   ).toHaveAttribute("aria-current", "page");
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length - 1);
   await expect(status(page)).toHaveText(DELETED);
-  expect(await writes(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await writes(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("a delete refused after another note was opened says so beside that note", async ({
@@ -958,7 +984,9 @@ test("a delete refused after another note was opened says so beside that note", 
   await expect(openTitle(page, "Client list")).toBeVisible();
   await expect(status(page)).toHaveText(DELETE_FAILED);
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length);
-  expect(await writes(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await writes(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("deleting the only note a filter lists leaves the empty list and a focused tab", async ({
@@ -989,6 +1017,7 @@ test("deleting the last held note goes back to all notes", async ({ page }) => {
   const held = DATA.notes.filter((n) => n.quarantined);
   expect(held).toHaveLength(2);
   await open(page, `?note=${HELD}`);
+  await scopeButton(page).click();
   const heldButton = folders(page).getByRole("button", { name: /^Held\b/ });
   await heldButton.click();
   await expect(noteLinks(page)).toHaveCount(2);
@@ -1004,8 +1033,7 @@ test("deleting the last held note goes back to all notes", async ({ page }) => {
 
   await confirmDelete(page);
   await expect(status(page)).toHaveText(DELETED);
-  // Nothing is held any more: "Held" is gone and the list is all notes again.
-  await expect(heldButton).toHaveCount(0);
+  // The list returns to all notes and keeps keyboard focus.
   await expect(
     page.getByRole("heading", { name: "All notes", level: 2 }),
   ).toBeVisible();
@@ -1018,6 +1046,9 @@ test("deleting the last held note goes back to all notes", async ({ page }) => {
   await page.waitForTimeout(300);
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length - 2);
   await expect(noteLinks(page).first()).toBeFocused();
+  await scopeButton(page).click();
+  await expect(folders(page)).toBeVisible();
+  await expect(heldButton).toHaveCount(0);
 });
 
 test("by keyboard: the topics and ⋯ follow the sharing control; Delete note asks; Escape answers Keep", async ({
@@ -1064,7 +1095,7 @@ test("by keyboard: the topics and ⋯ follow the sharing control; Delete note as
   await page.keyboard.press("Enter");
   await expect(status(page)).toHaveText(DELETED);
   expect(await calls(page)).toEqual([
-    { name: "deleteNote", args: [INTERVIEW_1] },
+    { name: "deleteNote", args: [INTERVIEW_1, "c".repeat(64), true] },
   ]);
 });
 
@@ -1757,6 +1788,7 @@ test("importing into an existing workspace makes none; a second import changes n
   // The open workspace is offered first.
   await expect(select).toHaveValue(DATA.workspaces[0]!.id);
   await select.selectOption({ label: "Operations" });
+  await panel.getByRole("button", { name: "Review import" }).click();
   await panel.getByRole("button", { name: T.START, exact: true }).click();
   const done = panelNamed(page, T.FINISHED);
   await expect(done.getByText("Created 2", { exact: true })).toBeVisible();
@@ -1774,12 +1806,13 @@ test("importing into an existing workspace makes none; a second import changes n
   await panel.getByLabel(T.WORKSPACE, { exact: true }).selectOption({
     label: "Operations",
   });
+  await panel.getByRole("button", { name: "Review import" }).click();
   await panel.getByRole("button", { name: T.START, exact: true }).click();
   await expect(done.getByText("Unchanged 2", { exact: true })).toBeVisible();
   await expect(done.getByText("Created 0", { exact: true })).toBeVisible();
 });
 
-test("each note travels with its dates; importing again with only a date corrected counts as updated", async ({
+test("each note travels with its dates; a different timestamp cannot alter an identical target", async ({
   page,
 }) => {
   await open(page);
@@ -1801,6 +1834,7 @@ test("each note travels with its dates; importing again with only a date correct
     await panel.getByLabel(T.WORKSPACE, { exact: true }).selectOption({
       label: "Operations",
     });
+    await panel.getByRole("button", { name: "Review import" }).click();
     await panel.getByRole("button", { name: T.START, exact: true }).click();
   };
   const sentDates = async () => {
@@ -1813,7 +1847,10 @@ test("each note travels with its dates; importing again with only a date correct
       modified_at?: string;
     }[];
     return Object.fromEntries(
-      notes.map((n) => [n.path, [n.written_at, n.modified_at]]),
+      notes.map((n) => [
+        n.path.slice("Journal/".length),
+        [n.written_at, n.modified_at],
+      ]),
     );
   };
 
@@ -1834,8 +1871,8 @@ test("each note travels with its dates; importing again with only a date correct
   touch("plain.md", SECOND);
   await page.getByLabel(T.FOLDER_INPUT).setInputFiles(dir);
   await run();
-  await expect(done.getByText("Updated 2", { exact: true })).toBeVisible();
-  await expect(done.getByText("Unchanged 1", { exact: true })).toBeVisible();
+  await expect(done.getByText("Updated 0", { exact: true })).toBeVisible();
+  await expect(done.getByText("Unchanged 3", { exact: true })).toBeVisible();
   await expect(done.getByText("Created 0", { exact: true })).toBeVisible();
   await expect(done.getByText("Failed 0", { exact: true })).toBeVisible();
   expect(await sentDates()).toEqual({
@@ -2015,7 +2052,7 @@ test("a refused batch fails its notes and the import goes on", async ({
   expect((await sentPaths(page)).length).toBe(3);
 });
 
-test("three refused batches in a row stop the import; the list of failures is cut at 50", async ({
+test("three refused batches stop the import and every failed path can be inspected", async ({
   page,
 }) => {
   await open(page, "?failbatch=all");
@@ -2032,7 +2069,8 @@ test("three refused batches in a row stop the import; the list of failures is cu
     .getByRole("region", { name: T.FAILED_PATHS })
     .getByRole("listitem");
   await expect(failed).toHaveCount(51);
-  await expect(failed.last()).toHaveText(T.andMore(25));
+  await failed.last().getByRole("button", { name: "Show 25 more" }).click();
+  await expect(failed).toHaveCount(75);
   expect((await sentPaths(page)).length).toBe(3);
 });
 
@@ -2824,6 +2862,7 @@ test("the switch browses notes by topic, with no request", async ({ page }) => {
   const all = DATA.notes.length;
   const withTopics = DATA.notes.filter((n) => n.topics.length > 0).length;
 
+  await scopeButton(page).click();
   await expect(
     switchGroup(page).getByRole("button", { name: P.BY_FOLDERS }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -2867,6 +2906,9 @@ test("the switch browses notes by topic, with no request", async ({ page }) => {
   ).toHaveText("Northfield Foods2");
 
   await nav.getByRole("button", { name: /^Harbor Logistics/ }).click();
+  await expect(nav).toHaveCount(0);
+  await expect(scopeButton(page)).toBeFocused();
+  await scopeButton(page).click();
   await expect(
     nav.getByRole("button", { name: /^Harbor Logistics/ }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -2880,6 +2922,7 @@ test("the switch browses notes by topic, with no request", async ({ page }) => {
   await expect(listHeading(page, P.NO_TOPIC)).toBeVisible();
   await expect(noteLinks(page)).toHaveCount(all - withTopics);
 
+  await scopeButton(page).click();
   await switchGroup(page).getByRole("button", { name: P.BY_FOLDERS }).click();
   await expect(
     folders(page).getByRole("button", { name: /^All notes/ }),
@@ -2893,12 +2936,14 @@ test("the switch browses notes by topic, with no request", async ({ page }) => {
 
 test("the topic and the switch survive choosing a note", async ({ page }) => {
   await open(page);
+  await scopeButton(page).click();
   await switchGroup(page).getByRole("button", { name: P.BY_TOPICS }).click();
   const nav = topicNav(page);
   await nav.getByRole("button", { name: /^Customers/ }).click();
   await nav.getByRole("button", { name: /^Harbor Logistics/ }).click();
   await noteLinks(page).filter({ hasText: "Kickoff notes" }).click();
   await expect(page).toHaveURL(/note=/);
+  await scopeButton(page).click();
   await expect(
     switchGroup(page).getByRole("button", { name: P.BY_TOPICS }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -2915,6 +2960,7 @@ test("the kinds open and close without a request, and the text filter narrows a 
 }) => {
   await open(page);
   const requests = watch(page);
+  await scopeButton(page).click();
   await switchGroup(page).getByRole("button", { name: P.BY_TOPICS }).click();
   const nav = topicNav(page);
   await nav.getByRole("button", { name: /^Subjects/ }).click();
@@ -2922,6 +2968,7 @@ test("the kinds open and close without a request, and the text filter narrows a 
   await expect(noteLinks(page)).toHaveCount(3);
   await page.getByRole("searchbox", { name: "Filter notes" }).fill("workshop");
   await expect(noteLinks(page)).toHaveCount(1);
+  await scopeButton(page).click();
   await nav.getByRole("button", { name: /^Subjects/ }).click();
   await expect(nav.getByRole("button", { name: /^Pricing/ })).toHaveCount(0);
   await page.waitForTimeout(400);
@@ -3125,8 +3172,7 @@ test("a colleague's note shows its chips and nothing to change", async ({
   // Chips without ×, and no + Topic.
   await expect(topicsSection(page).getByRole("button")).toHaveCount(0);
   await expect(addTopicButton(page)).toHaveCount(0);
-  // And no switch, as there is no folder column.
-  await expect(switchGroup(page)).toHaveCount(0);
+  await expect(scopeButton(page)).toHaveCount(0);
   // Without topics there is no section at all.
   await open(page, `?tab=shared&note=${SHARED_REPORTING}`);
   await expect(topicsSection(page)).toHaveCount(0);
@@ -3178,7 +3224,11 @@ test("by keyboard: the switch, a kind, a topic and the chips are reached by Tab 
 }) => {
   await open(page);
   const nav = topicNav(page);
-  await switchGroup(page).getByRole("button", { name: P.BY_FOLDERS }).focus();
+  await scopeButton(page).press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(
+    switchGroup(page).getByRole("button", { name: P.BY_FOLDERS }),
+  ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(
     switchGroup(page).getByRole("button", { name: P.BY_TOPICS }),
@@ -3201,6 +3251,7 @@ test("by keyboard: the switch, a kind, a topic and the chips are reached by Tab 
     nav.getByRole("button", { name: /^Harbor Logistics/ }),
   ).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(scopeButton(page)).toBeFocused();
   await expect(listHeading(page, "Harbor Logistics")).toBeVisible();
   await expect(noteLinks(page)).toHaveCount(3);
 
@@ -3233,9 +3284,7 @@ test("at 390 px the column and the chips stay inside the window", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await open(page, `?note=${SCOPE}`);
-  // Narrow: the switch and the topic list are in the list title's picker.
-  const pick = page.getByRole("button", { name: /^Choose folder or topic/ });
-  await pick.click();
+  await scopeButton(page).click();
   await switchGroup(page).getByRole("button", { name: P.BY_TOPICS }).click();
   const nav = topicNav(page);
   await nav.getByRole("button", { name: /^Customers/ }).click();
@@ -3276,13 +3325,24 @@ test("with no note open the vault shows its summary", async ({ page }) => {
   await expect(pane.getByRole("heading", { level: 2 })).toHaveText(
     DATA.workspaces[0]!.name,
   );
-  await expect(pane).toContainText(/\d+\s*notes/);
+  const owned = DATA.notes.filter(
+    (n) => n.workspace_id === DATA.workspaces[0]!.id,
+  );
+  const noteCount = pane
+    .locator("dl > div")
+    .filter({ hasText: /^notes/ })
+    .locator("dd");
+  await expect(noteCount).toHaveText(String(owned.length));
+  await expect(pane).toContainText(
+    `${owned.filter((n) => n.quarantined).length} revisions are waiting for your review.`,
+  );
   await expect(pane.getByRole("link")).toHaveCount(6);
 });
 
 test("Review shows the held notes", async ({ page }) => {
   await open(page);
   await preview(page).getByRole("button", { name: "Review" }).click();
+  await scopeButton(page).click();
   await expect(
     folders(page).getByRole("button", { name: /^Held, waiting for you/ }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -3293,13 +3353,13 @@ test("Review shows the held notes", async ({ page }) => {
   );
 });
 
-test("in a narrow card Review shows the held notes and the picker stays shut", async ({
+test("Review at 1100 px shows the held notes and the picker stays shut", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   await open(page);
   await preview(page).getByRole("button", { name: "Review" }).click();
-  const picker = page.getByRole("button", { name: /^Choose folder or topic/ });
+  const picker = scopeButton(page);
   await expect(picker).toHaveAccessibleName(/: Held$/);
   await expect(picker).toHaveAttribute("aria-expanded", "false");
   await expect(
@@ -3312,13 +3372,13 @@ test("in a narrow card Review shows the held notes and the picker stays shut", a
   );
 });
 
-test("the narrow picker closes on an outside press and on Escape", async ({
+test("the folder picker closes on an outside press and on Escape", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 800 });
   await open(page);
-  const picker = page.getByRole("button", { name: /^Choose folder or topic/ });
-  const pop = page.getByRole("group", { name: "Folders and topics" });
+  const picker = scopeButton(page);
+  const pop = scopePop(page);
   await picker.click();
   await expect(pop).toBeVisible();
   // An outside press on a spot that takes no focus.
@@ -3326,8 +3386,10 @@ test("the narrow picker closes on an outside press and on Escape", async ({
     .getByRole("main", { name: "Vault" })
     .click({ position: { x: 600, y: 4 } });
   await expect(pop).toHaveCount(0);
+  await expect(picker).toBeFocused();
   await picker.click();
   await expect(pop).toBeVisible();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Escape");
   await expect(pop).toHaveCount(0);
   await expect(picker).toBeFocused();
@@ -3338,4 +3400,129 @@ test("Shared with me says how many notes from how many colleagues", async ({
 }) => {
   await open(page, "?tab=shared");
   await expect(preview(page)).toContainText(/\d+ notes? from \d+ colleagues?/);
+});
+
+test("review keeps root folders distinct, offers inherited sharing, and skips conflicting originals", async ({
+  page,
+}) => {
+  await open(page);
+  const panel = importPanel(page);
+  await pick(page, folder("Team", { "index.md": "First" }));
+  await panel.getByRole("radio", { name: T.EXISTING_WORKSPACE }).check();
+  await expect(panel.getByLabel("Destination folder")).toHaveValue("Team");
+  await panel.getByRole("button", { name: "Review import" }).click();
+  const choice = panel.getByRole("combobox", { name: "Team/index.md" });
+  await expect(choice).toHaveValue("private");
+  expect(await importCalls(page)).toHaveLength(0);
+  await expect(panel).toContainText("Everyone in this hive");
+  await choice.selectOption("inherit");
+  await panel.getByRole("button", { name: "Import and share 1" }).click();
+  const done = panelNamed(page, T.FINISHED);
+  await expect(done).toContainText("Created 1");
+  expect(await sentPaths(page)).toEqual([["Team/index.md"]]);
+  await page
+    .getByLabel(T.FOLDER_INPUT)
+    .setInputFiles(folder("Team", { "index.md": "Changed" }));
+  await panel.getByRole("button", { name: "Review import" }).click();
+  await expect(choice).toHaveValue("skip");
+  await choice.selectOption("copy");
+  await expect(panel).toContainText("Team/index (private copy).md");
+  await panel.getByRole("button", { name: T.START, exact: true }).click();
+  await expect(done).toContainText("Created 1");
+  await done.getByText("Saved paths", { exact: true }).click();
+  await expect(
+    done.getByText("Team/index (private copy).md", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByLabel(T.FOLDER_INPUT)
+    .setInputFiles(folder("B", { "index.md": "Sibling" }));
+  await panel.getByRole("button", { name: "Review import" }).click();
+  await expect(panel.getByRole("combobox", { name: "B/index.md" })).toHaveValue(
+    "private",
+  );
+});
+
+test("retry sends failed paths only and keeps successful counts", async ({
+  page,
+}) => {
+  await open(page, "?failbatch=2");
+  await pick(page, folder("Retry", many(28)));
+  await importPanel(page)
+    .getByRole("button", { name: T.START, exact: true })
+    .click();
+  const done = panelNamed(page, T.FINISHED);
+  await expect(done).toContainText("Failed 3");
+  await done.getByRole("button", { name: "Retry failed files" }).click();
+  await expect(done).toContainText("Created 28");
+  expect((await sentPaths(page)).map((b) => b.length)).toEqual([25, 3, 3]);
+});
+
+test("equal names have distinct recipient previews and Shared with me groups", async ({
+  page,
+}) => {
+  await open(page, "?twins=1&note=" + README);
+  await page.getByRole("button", { name: /^Sharing: / }).click();
+  const group = noteControl(page);
+  await group.getByRole("radio", { name: "Specific people" }).check();
+  await group.getByRole("checkbox", { name: "Alex · 000003" }).check();
+  await expect(group).toContainText(
+    "Alex · 000003 will be able to read this note.",
+  );
+  await group.getByRole("button", { name: "Save" }).click();
+  expect(await calls(page)).toContainEqual({
+    name: "saveNote",
+    args: [
+      README,
+      {
+        visibility: "members",
+        shared_with: ["00000000-0000-4000-8000-000000000003"],
+      },
+    ],
+  });
+  await open(page, "?twins=1&tab=shared");
+  const list = page.getByRole("navigation", { name: "Notes" });
+  await expect(
+    list.getByRole("heading", { name: "Alex · 000002" }),
+  ).toBeVisible();
+  await expect(
+    list.getByRole("heading", { name: "Alex · 000003" }),
+  ).toBeVisible();
+});
+
+test("revision history compares an edit and restores a private copy", async ({
+  page,
+}) => {
+  await open(page, `?note=${README}`);
+  await moreButton(page).click();
+  await page.getByRole("button", { name: "Revision history" }).click();
+  const dialog = page.getByRole("dialog", { name: "Revision history" });
+  await expect(dialog).toContainText("Revision 2");
+  await expect(dialog.locator("del")).toContainText("Before");
+  await dialog.getByRole("button", { name: "Older" }).click();
+  await expect(dialog).toContainText("Revision 1");
+  await dialog.getByRole("button", { name: "Restore private copy" }).click();
+  await expect(dialog).toContainText("Private copy restored");
+  expect(await calls(page)).toEqual([
+    { name: "restore", args: [README, false, 1] },
+  ]);
+});
+
+test("the deletion preview lists consequences and the archive is reachable without opening another note", async ({
+  page,
+}) => {
+  await open(page, `?note=${README}`);
+  await askDelete(page);
+  await expect(preview(page)).toContainText("Plan.pdf");
+  await expect(preview(page)).toContainText("Ahmed");
+  await expect(
+    preview(page).getByRole("checkbox", { name: /30 days/ }),
+  ).toBeChecked();
+  await page.waitForTimeout(600);
+  await deleteButton(page).click();
+  await expect(status(page)).toHaveText(DELETED);
+  await page.getByRole("button", { name: "Recently deleted" }).click();
+  const dialog = page.getByRole("dialog", { name: "Recently deleted" });
+  await dialog.getByRole("button", { name: /Readme/ }).click();
+  await dialog.getByRole("button", { name: "Restore private copy" }).click();
+  await expect(dialog).toContainText("Private copy restored");
 });

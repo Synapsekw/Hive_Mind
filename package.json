@@ -10,11 +10,12 @@
   "scripts": {
     "typecheck": "pnpm -r typecheck",
     "lint": "prettier --check .",
-    "test": "node --test \"tests/**/*.test.mjs\" \".claude/hooks/*.test.mjs\" && pnpm --filter @hive-mind/web test",
+    "test": "node --test \"tests/**/*.test.mjs\" \".claude/hooks/*.test.mjs\" && node --test \"sync/test/*.test.ts\" && node --test \"desktop/test/*.test.ts\" && pnpm --filter @hive-mind/web test",
     "build": "pnpm -r build",
     "dev:web": "pnpm --filter @hive-mind/web dev",
     "test:live": "pnpm --filter @hive-mind/mcp build && node --env-file=.env --test --test-concurrency=1 tests/mcp.integration.test.mjs tests/two-members.integration.test.mjs",
     "demo": "node scripts/demo.mjs",
+    "import:files": "node --env-file=.env scripts/import-files.mjs",
     "import:vault": "node --env-file=.env scripts/import-vault.mjs",
     "sync:tools": "node scripts/sync-connector-tools.mjs",
     "format": "prettier --write .",

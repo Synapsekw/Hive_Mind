@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { framesOf, openBig } from "./frames";
+import { framesFor, openBig } from "./frames";
 
 test("a 5,000-item map zooms smoothly", async ({ page }) => {
   await page.goto("/dev/map?items=5000", { waitUntil: "networkidle" });
@@ -35,22 +35,26 @@ test("switching the arrangement at 5,000 items stays smooth", async ({
   page,
 }) => {
   await openBig(page);
-  // Every frame from the click until the glide has landed.
+  // In Rings a regroup applies the new positions at once (no glide): every frame for a second
+  // from the click, then the canvas must be at rest.
   await page.getByRole("button", { name: "Group by Folder" }).click();
-  const { f, p95, longest } = await framesOf(page, () =>
+  const { f, p95, longest } = await framesFor(page, () =>
     page.getByRole("menuitemradio", { name: "Time", exact: true }).click(),
   );
+  await expect(
+    page.getByRole("button", { name: "Group by Time" }),
+  ).toBeVisible();
   expect(f.length).toBeGreaterThan(10);
   expect(p95).toBeLessThan(34);
   // A freeze at the click is one long frame, which the p95 alone does not see.
-  expect(longest).toBeLessThan(1000);
+  expect(longest).toBeLessThan(500);
 });
 
 test("switching Rings to Timeline at 5,000 items stays smooth", async ({
   page,
 }) => {
   await openBig(page);
-  const { f, p95, longest } = await framesOf(page, () =>
+  const { f, p95, longest } = await framesFor(page, () =>
     page
       .getByRole("group", { name: "View" })
       .getByRole("button", { name: "Timeline", exact: true })
@@ -58,5 +62,5 @@ test("switching Rings to Timeline at 5,000 items stays smooth", async ({
   );
   expect(f.length).toBeGreaterThan(10);
   expect(p95).toBeLessThan(34);
-  expect(longest).toBeLessThan(1000);
+  expect(longest).toBeLessThan(500);
 });

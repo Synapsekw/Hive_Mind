@@ -6,11 +6,14 @@
 import { css, parseColour } from "../theme/colour";
 import type { Cam } from "./camera";
 import { size } from "./nodeShape";
-import { orbitAlpha, type OrbitProjection } from "./orbit3d";
+import { drawInstrument } from "./instrument";
 import type { Scene } from "./scene";
+import type { RingSignals } from "./ringSignals";
 import type { MapModel, ModelNode, View } from "./types";
 
 export type FrameState = {
+  full?: boolean;
+  signals?: RingSignals;
   view: View;
   cam: Cam; // stage pixels
   world: { w: number; h: number }; // box fitted at k = 1
@@ -38,10 +41,10 @@ export type FrameState = {
   grow?: { nodes: Set<number>; k: number } | null;
   /** The resting layer's opacity (it fades in while the dots glide to a new view). */
   layerAlpha?: number;
-  /** Orbit only: this frame's projection of the 3D positions (orbit3d.ts). */
-  orbit?: OrbitProjection | null;
   /** The "Labels" switch: off hides the group names too. */
   labelsOn?: boolean;
+  /** False while the dots glide to a new layout; the instrument ring is drawn once they land. */
+  landed?: boolean;
 };
 
 export type Pulse = {
@@ -55,6 +58,9 @@ export type Pulse = {
 };
 
 export type Palette = {
+  readSignal?: string;
+  writeSignal?: string;
+  presence?: string;
   hue: string[];
   fg: string;
   fg2: string;
@@ -93,6 +99,9 @@ export function readPalette(el: Element): Palette {
   const cs = getComputedStyle(el);
   const v = (name: string) => cs.getPropertyValue(name).trim();
   return {
+    readSignal: v("--memory-read") || v("--acc"),
+    writeSignal: v("--memory-write") || v("--acc"),
+    presence: v("--memory-present") || v("--fg"),
     hue: Array.from({ length: 8 }, (_, i) => v(`--hue-${i + 1}`)),
     fg: v("--fg"),
     fg2: v("--fg2"),
@@ -179,7 +188,7 @@ function groupsOn(c: SceneCache, scene: Scene, lit: boolean[]): boolean[] {
 // ---- Text ----
 
 const fonts = new WeakMap<HTMLCanvasElement | OffscreenCanvas, string>();
-function family(ctx: CanvasRenderingContext2D): string {
+export function family(ctx: CanvasRenderingContext2D): string {
   let f = fonts.get(ctx.canvas);
   if (f === undefined) {
     f =
@@ -309,13 +318,11 @@ type Frame = {
   ambient: boolean;
   /** Labels past this x (in `pos` units) sit on the dot's left. */
   flipX: number;
-  /** Orbit: perspective per node (dots grow near, shrink far), else null. */
-  depth: Float32Array | null;
-  /** The scene's dot scale (Rings shrinks dots with the drawing); 1 in Orbit. */
+  /** The scene's dot scale (Rings shrinks dots with the drawing). */
   dotScale: number;
   /**
    * Rings only: freshness per node; notes and files are drawn in the brand colour, brighter
-   * when fresher. Null in Timeline and Orbit, which keep the group hues.
+   * when fresher. Null in Timeline, which keep the group hues.
    */
   fresh: Uint8Array | null;
 };
@@ -398,10 +405,8 @@ export function drawFrame(
   ctx.globalAlpha = 1;
   ctx.shadowBlur = 0;
   ctx.clearRect(0, 0, cssW, cssH);
-  if (f.view === "orbit") {
-    if (!f.orbit) return false;
-    return drawOrbit(ctx, dpr, scene, model, f, f.orbit, pal, cssW, cssH);
-  }
+  if (f.view === "rings" && scene.rim && f.landed !== false && !f.grow)
+    return drawInstrument(ctx, dpr, scene, model, f, pal, family(ctx));
 
   const s = (f.world.w / 1000) * f.cam.k;
   const c = cacheFor(scene);
@@ -426,7 +431,6 @@ export function drawFrame(
     motion: false,
     ambient: false,
     flipX: 760,
-    depth: null,
     dotScale: scene.dotScale,
     fresh: f.view === "rings" ? scene.fresh : null,
   };
@@ -467,144 +471,14 @@ const KIND_INDEX: Record<Kind, number> = {
   lfile: 3,
   hub: 4,
 };
-/** drawOrbit's per-frame lists, kept between frames so a turning orbit makes little garbage. */
-const orbitScratch = {
-  lists: new Map<number, number[]>(),
-  used: [] as number[],
-  loose: [] as number[],
-};
-/** Depth slices in Orbit: dots are batched within a slice and slices drawn far to near. */
-const SLICES = 8;
-
-/**
- * Orbit: the projected dots in stage pixels (scale 1), far to near, faded with depth. The same
- * drawing functions as the flat views run on a frame whose positions are the projection.
- */
-function drawOrbit(
-  ctx: CanvasRenderingContext2D,
-  dpr: number,
-  scene: Scene,
-  model: MapModel,
-  f0: FrameState,
-  o: OrbitProjection,
-  pal: Palette,
-  cssW: number,
-  cssH: number,
-): Animating {
-  const f: FrameState = {
-    ...f0,
-    pos: o.pos,
-    cam: IDENTITY,
-    world: { w: 1000, h: 760 },
-  };
-  const F: Frame = {
-    ctx,
-    dpr,
-    scene,
-    model,
-    f,
-    pal,
-    c: cacheFor(scene),
-    s: 1,
-    px: 1,
-    cssW,
-    cssH,
-    still: f.reducedMotion,
-    T: Math.max(1, model.topics.length),
-    filtered: false,
-    busy: f.hot !== null || f.sel !== null,
-    near: new Set(f.hot !== null ? (model.nodes[f.hot]?.nb ?? []) : []),
-    motion: false,
-    ambient: false,
-    flipX: cssW * 0.76,
-    depth: o.p,
-    dotScale: 1,
-    fresh: null,
-  };
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  // The agents' ring.
-  ctx.globalAlpha = 1;
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = pal.line;
-  ctx.beginPath();
-  o.equator.forEach(([x, y], j) =>
-    j === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y),
-  );
-  ctx.stroke();
-  drawFocusLinks(F);
-  drawPulses(F);
-
-  // Far to near, in slices; within a slice one batch per topic, kind and alpha. Group keys are
-  // integers (hubs sort last, so they draw on top) and the group lists are reused every frame.
-  const n = o.order.length;
-  const per = Math.max(1, Math.ceil(n / SLICES));
-  const { lists, used, loose } = orbitScratch;
-  for (let a = 0; a < n; a += per) {
-    used.length = 0;
-    loose.length = 0;
-    for (let j = a; j < Math.min(n, a + per); j++) {
-      const i = o.order[j]!;
-      const node = model.nodes[i];
-      if (!node || special(F, i)) continue;
-      if (node.kind === "agent" || node.kind === "root") {
-        loose.push(i);
-        continue;
-      }
-      const kind = KIND_INDEX[kindOf(node)];
-      const base = alphaOf(F, i);
-      const al = Math.round(
-        (base === 1 ? orbitAlpha(o.p[i]!) : base) *
-          (theirs(node) ? 0.72 : 1) *
-          20,
-      ); // 0..20
-      const key =
-        ((kind === 4 ? 1 : 0) * 4096 + node.topic) * 128 + kind * 21 + al;
-      let list = lists.get(key);
-      if (!list) lists.set(key, (list = []));
-      if (list.length === 0) used.push(key);
-      list.push(i);
-    }
-    used.sort((x, y) => x - y);
-    for (const key of used) {
-      const list = lists.get(key)!;
-      const al = key % 21;
-      const kind = KINDS[Math.floor((key % 128) / 21)]!;
-      const topic = Math.floor(key / 128) % 4096;
-      fillGroup(
-        F,
-        kind,
-        hueOf(F, topic),
-        al / 20,
-        groupPaths(F, kind, list, 1),
-        0,
-        topic,
-        0,
-        kind === "hub" ? list : [],
-      );
-      list.length = 0;
-    }
-    for (const i of loose)
-      if (model.nodes[i]!.kind === "agent") drawAgent(F, i, 1, 0);
-      else drawRoot(F, 1, 0);
-  }
-  drawGrowing(F);
-  drawHot(F);
-  drawRings(F);
-  drawLabels(F);
-  ctx.globalAlpha = 1;
-  return F.motion ? "motion" : F.ambient ? "ambient" : false;
-}
-
 const special = (F: Frame, i: number) =>
   i === F.f.hot || F.near.has(i) || !!F.f.grow?.nodes.has(i);
-/** Orbit: a node's perspective scale (near dots larger); 1 in the flat views. */
-const depthOf = (F: Frame, i: number) => (F.depth ? (F.depth[i] ?? 1) : 1);
-
 // ---- The resting layer: guides, resting edges ----
 
-/** The guides (Rings' circles, the Timeline's axis): a few strokes, drawn every frame. */
+/**
+ * The guides (the Timeline's axis; `guides.rings` is always empty, Rings draws its own rim): a
+ * few strokes, drawn every frame.
+ */
 function drawGuides(F: Frame) {
   const { ctx, scene, pal, px } = F;
   if (!scene.guides.rings.length && !scene.guides.axis) return;
@@ -714,6 +588,7 @@ function drawLayer(F: Frame) {
   ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * f.cam.tx, dpr * f.cam.ty);
   ctx.globalAlpha = fade;
   drawGuides(F);
+  // Rings rests nothing here (`scene.rest` is always empty there): the instrument draws its web.
   if (f.view === "timeline" || !scene.rest.length) return;
   const L = layerFor(ctx);
   const W = ctx.canvas.width;
@@ -899,8 +774,7 @@ function groupPaths(
     }
     return p;
   };
-  const rad = (i: number) =>
-    (diam(F, model.nodes[i]!) / 2) * scale * depthOf(F, i) * px;
+  const rad = (i: number) => (diam(F, model.nodes[i]!) / 2) * scale * px;
   if (kind === "hub")
     return [
       at((i) => rad(i) + 1.5 * px),
@@ -957,14 +831,14 @@ function stampHubGlow(
   a: number,
 ) {
   const { ctx, dpr, s, model } = F;
-  // One drawing unit in device px (the flat views draw in box units, Orbit in stage px).
+  // One drawing unit in device px.
   const dev = dpr * s;
   ctx.globalAlpha = Math.min(1, a);
   for (const i of hubs) {
     const n = model.nodes[i];
     if (!n) continue;
     // The outer ring's radius (groupPaths), in device px.
-    const rDev = ((diam(F, n) / 2) * scale * depthOf(F, i) + 1.5) * dpr;
+    const rDev = ((diam(F, n) / 2) * scale + 1.5) * dpr;
     // Radii in 8% steps, so a zoom reuses a handful of sprites instead of making one per frame;
     // the sprite is stretched to the exact radius.
     const rb = Math.max(
@@ -1001,7 +875,7 @@ function fillGroup(
     if (!still && !F.fresh) F.ambient = true;
     ctx.fillStyle = colour;
     if (!F.fresh || glow) {
-      // Timeline and Orbit keep the soft breathing glow; so does a hub the pointer is on. The
+      // Timeline keep the soft breathing glow; so does a hub the pointer is on. The
       // breathing swells its opacity (it once swelled the blur, 14 to 24 px).
       const breath =
         glow || still
@@ -1333,7 +1207,7 @@ function drawDots(F: Frame) {
       for (const i of b.halo) {
         if (lifted && special(F, i)) continue;
         const [x, y] = P(F, i);
-        const r = (diam(F, F.model.nodes[i]!) / 2) * depthOf(F, i) * F.px;
+        const r = (diam(F, F.model.nodes[i]!) / 2) * F.px;
         stampHalo(
           F,
           hub ? F.pal.hub : F.pal.glow,
@@ -1379,7 +1253,7 @@ function drawDots(F: Frame) {
 function drawAgent(F: Frame, i: number, s0: number, glow: number) {
   const { ctx, model, pal, px } = F;
   const n = model.nodes[i]!;
-  const scale = s0 * depthOf(F, i);
+  const scale = s0;
   const [x, y] = P(F, i);
   const a = alphaOf(F, i);
   const r = (diam(F, n) / 2) * scale * px;
@@ -1410,7 +1284,7 @@ function drawRoot(F: Frame, s0: number, glow: number) {
   const { ctx, model, scene, f, pal, px, still } = F;
   const n = model.nodes[scene.root];
   if (!n) return;
-  const scale = s0 * depthOf(F, scene.root);
+  const scale = s0;
   const [x, y] = P(F, scene.root);
   if (!still) F.ambient = true;
   const turn = still ? 0 : (TAU * ((f.clock ?? f.time) % 30_000)) / 30_000;
@@ -1456,7 +1330,7 @@ function drawOne(F: Frame, i: number, scale: number, glow: number) {
         F.pal.glow,
         x,
         y,
-        (diam(F, n) / 2) * scale * depthOf(F, i) * F.px * HALO_REACH,
+        (diam(F, n) / 2) * scale * F.px * HALO_REACH,
         haloAlpha(level, F.f.clock ?? F.f.time, F.still) * dim,
       );
     }
@@ -1477,7 +1351,7 @@ function drawOne(F: Frame, i: number, scale: number, glow: number) {
       F,
       F.pal.hub,
       ...P(F, i),
-      (diam(F, n) / 2) * scale * depthOf(F, i) * F.px * HUB_REACH,
+      (diam(F, n) / 2) * scale * F.px * HUB_REACH,
       0.3 * alphaOf(F, i),
     );
   fillGroup(
@@ -1594,9 +1468,7 @@ function drawNear(F: Frame) {
     nc.hot !== f.hot ||
     nc.sel !== f.sel ||
     nc.focus !== f.focusRing ||
-    nc.s !== s ||
-    // Orbit: the projection (sizes per depth) changes while it turns.
-    F.depth !== null
+    nc.s !== s
   ) {
     nc = {
       pos: f.pos,
@@ -1619,7 +1491,7 @@ function drawNear(F: Frame) {
       if (!hub && b.level === 7 && !F.still) F.ambient = true;
       for (const i of b.halo) {
         const [x, y] = P(F, i);
-        const r = (diam(F, F.model.nodes[i]!) / 2) * depthOf(F, i) * F.px;
+        const r = (diam(F, F.model.nodes[i]!) / 2) * F.px;
         stampHalo(
           F,
           hub ? pal.hub : pal.glow,
@@ -1668,7 +1540,7 @@ function drawHot(F: Frame) {
   ctx.globalAlpha = 1;
   ctx.fillStyle = pal.bg;
   ctx.beginPath();
-  ctx.arc(x, y, ((diam(F, n) / 2) * 1.7 * depthOf(F, f.hot) + 2) * px, 0, TAU);
+  ctx.arc(x, y, ((diam(F, n) / 2) * 1.7 + 2) * px, 0, TAU);
   ctx.fill();
   drawOne(F, f.hot, 1.7, 14);
 }
@@ -1680,7 +1552,7 @@ function drawRings(F: Frame) {
     const n = model.nodes[i];
     if (!n) return;
     const [x, y] = P(F, i);
-    const r = (diam(F, n) / 2) * (i === f.hot ? 1.7 : 1) * depthOf(F, i);
+    const r = (diam(F, n) / 2) * (i === f.hot ? 1.7 : 1);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = colour;
     ctx.lineWidth = w * px;
@@ -1702,10 +1574,10 @@ function drawLabels(F: Frame) {
   const sy = (y: number) => y * s + f.cam.ty;
 
   if (scene.guideLabels.length) {
-    const font = `500 10px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const font = `500 11px ${fam}`;
     ctx.font = font;
     for (const g of scene.guideLabels) {
-      const m = fit(ctx, font, g.text.toUpperCase(), LABEL_MAX);
+      const m = fit(ctx, font, g.text, LABEL_MAX);
       const x = sx(g.x) - (g.align === "centre" ? m.w / 2 : 0);
       const y = sy(g.y);
       ctx.globalAlpha = 0.8;
@@ -1754,7 +1626,7 @@ function drawLabels(F: Frame) {
     const font = `${weight} 12px ${fam}`;
     ctx.font = font;
     const m = fit(ctx, font, n.title, LABEL_MAX - 12);
-    const r = (diam(F, n) / 2) * (i === f.hot ? 1.7 : 1) * depthOf(F, i);
+    const r = (diam(F, n) / 2) * (i === f.hot ? 1.7 : 1);
     const w = m.w + 12;
     const lx = bx > F.flipX ? x - r - 6 - w : x + r + 6;
     const a = alphaOf(F, i);

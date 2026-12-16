@@ -87,7 +87,7 @@ export function NoteList({
   header: ReactNode;
   notes: VaultNote[];
   /** On the shared tab: owner name and that owner's notes, newest first. */
-  groups: { owner: string; notes: VaultNote[] }[] | null;
+  groups: { id: string; owner: string; notes: VaultNote[] }[] | null;
   openId: string | null;
   hrefFor: (n: VaultNote) => string;
   now: number;
@@ -116,7 +116,7 @@ export function NoteList({
         {empty && <p className={s.empty}>{empty}</p>}
         {groups ? (
           groups.map((g) => (
-            <section key={g.owner} className={s.group}>
+            <section key={g.id} className={s.group}>
               <h3 className={s.groupName}>{g.owner}</h3>
               <ul className={s.rows}>{g.notes.map((n) => row(n, false))}</ul>
             </section>

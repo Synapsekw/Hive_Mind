@@ -219,9 +219,7 @@ test("↑/↓, Home and End move the selection; each opening is asked for once",
   );
   await expect(option(page, OWN.mine.title)).toBeFocused();
   await page.waitForTimeout(300);
-  expect((await openings(page)).sort()).toEqual(
-    [B001, B002, B003, B005].sort(),
-  );
+  expect((await openings(page)).sort()).toEqual([B001, B002, B003].sort());
 
   // A click selects too.
   await option(page, READABLE.mine.title).click();
@@ -232,19 +230,23 @@ test("↑/↓, Home and End move the selection; each opening is asked for once",
   await expect(detailHeading(page)).toContainText(READABLE.mine.title);
 });
 
-test("Accept link answers, removes the row, selects the next and says Link accepted.", async ({
+test("Accepting moves the request into Waiting, where it can be withdrawn", async ({
   page,
 }) => {
   await open(page);
   await button(page, "Accept link").click();
-  await expect(option(page, OWN.mine.title)).toHaveCount(0);
-  await expect(options(page)).toHaveCount(4);
+  await expect(group(page, "Waiting")).toContainText(
+    "Awaiting reply from Ahmed",
+  );
+  await expect(options(page)).toHaveCount(5);
   await expect(option(page, READABLE.mine.title)).toHaveAttribute(
     "aria-selected",
     "true",
   );
   await expect(detailHeading(page)).toContainText(READABLE.mine.title);
-  await expect(status(page)).toHaveText("Link accepted.");
+  await expect(status(page)).toHaveText(
+    "Your answer is saved. Awaiting reply.",
+  );
   await expect(heading(page)).toContainText("4");
   await expect(heading(page)).not.toContainText("5");
   await expect(
@@ -254,6 +256,18 @@ test("Accept link answers, removes the row, selects the next and says Link accep
   expect(await calls(page)).toEqual([
     { name: "respondToLink", args: [OWN.id, true] },
   ]);
+  await option(page, OWN.mine.title).click();
+  await expect(detail(page)).toContainText("Scope.pdf");
+  await expect(button(page, "Accept link")).toHaveCount(0);
+  await button(page, "Withdraw").click();
+  await expect(detail(page)).toContainText(
+    "This pair cannot be proposed again",
+  );
+  await page.waitForTimeout(550);
+  await button(page, "Withdraw").click();
+  await expect(group(page, "Waiting")).toHaveCount(0);
+  await expect(status(page)).toHaveText("Request withdrawn.");
+  await expect(options(page)).toHaveCount(4);
 });
 
 test("Decline asks first; Keep restores; the second Decline removes the row", async ({
@@ -314,33 +328,39 @@ test("a held note: Release says Note released.; Open in vault links to the note"
   await expect(detailHeading(page)).toContainText(HELD.title);
   await expect(detail(page)).toContainText(HELD.path);
   await expect(detail(page)).toContainText("Held from Claude");
-  await expect(detail(page)).toContainText(
-    "A held note is visible only to you until you release it.",
-  );
+  await expect(detail(page)).toContainText("Who can read it after release");
   await expect(detail(page)).toContainText("Seven new leads this month");
+  await expect(detail(page).locator("del")).toContainText("Six new leads");
+  await expect(detail(page)).toContainText("Lead report.pdf");
+  await expect(detail(page)).toContainText("Ahmed, Sara");
+  await button(page, "Keep on hold").click();
+  await expect(button(page, "Release revision 3")).toHaveCount(0);
+  await button(page, "Review again").click();
   const href = vaultHref(HELD.workspaceId, HELD.id);
   expect(href).toMatch(/^\/vault\?ws=.+&note=.+$/);
   await expect(
     detail(page).getByRole("link", { name: "Open in vault" }),
   ).toHaveAttribute("href", href);
   await expect(page.locator('main [class*="primary"]:visible')).toHaveText(
-    "Release",
+    "Release revision 3",
   );
 
-  await button(page, "Release").click();
+  await button(page, "Release revision 3").click();
   await expect(option(page, HELD.title)).toHaveCount(0);
   await expect(status(page)).toHaveText("Note released.");
   await expect(group(page, "Held notes").getByRole("option")).toHaveCount(1);
   await expect(heading(page)).toContainText("4");
   await expect(railInbox(page)).toHaveAccessibleName("Inbox, 4 waiting");
-  expect(await calls(page)).toEqual([{ name: "releaseNote", args: [HELD.id] }]);
+  expect(await calls(page)).toEqual([
+    { name: "releaseNote", args: [HELD.id, "b".repeat(64)] },
+  ]);
   await expect(option(page, HELD_NO_AGENT.title)).toHaveAttribute(
     "aria-selected",
     "true",
   );
 
   // The last of a kind takes its group with it; the first of the other group is selected.
-  await button(page, "Release").click();
+  await button(page, "Release revision 3").click();
   await expect(group(page, "Held notes")).toHaveCount(0);
   await expect(options(page)).toHaveCount(3);
   await expect(option(page, OWN.mine.title)).toHaveAttribute(
@@ -349,7 +369,9 @@ test("a held note: Release says Note released.; Open in vault links to the note"
   );
 });
 
-test("answering the last item shows All done.", async ({ page }) => {
+test("waiting requests stay visible after the last decision", async ({
+  page,
+}) => {
   await open(page);
   for (const [i, title] of [
     OWN.mine.title,
@@ -358,17 +380,15 @@ test("answering the last item shows All done.", async ({ page }) => {
   ].entries()) {
     await expect(detailHeading(page)).toContainText(title);
     await button(page, "Accept link").click();
-    await expect(options(page)).toHaveCount(4 - i);
+    await expect(heading(page)).toContainText(String(4 - i));
   }
   for (const [i, title] of [HELD.title, HELD_NO_AGENT.title].entries()) {
     await expect(detailHeading(page)).toContainText(title);
-    await button(page, "Release").click();
-    await expect(options(page)).toHaveCount(1 - i);
+    await button(page, "Release revision 3").click();
+    await expect(options(page)).toHaveCount(3 - i);
   }
-  await expect(detailHeading(page)).toHaveText("All done.");
-  await expect(
-    detail(page).getByRole("link", { name: "Open the vault" }),
-  ).toHaveAttribute("href", "/vault");
+  await expect(group(page, "Waiting").getByRole("option")).toHaveCount(2);
+  await expect(detailHeading(page)).toContainText(OWN.mine.title);
   await expect(heading(page)).not.toContainText("1");
   await expect(railInbox(page)).toHaveAccessibleName("Inbox");
 });
@@ -408,7 +428,7 @@ test("a failed action keeps the item selected and says so", async ({
     "true",
   );
   await option(page, HELD.title).click();
-  await button(page, "Release").click();
+  await button(page, "Release revision 3").click();
   await expect(detail(page)).toContainText(FAILED);
   await expect(options(page)).toHaveCount(5);
 });
@@ -526,10 +546,14 @@ test("keyboard: Tab reaches the listbox and then Accept link; Enter on Accept li
   expect(outline).toBe(true);
 
   await page.keyboard.press("Enter");
-  await expect(option(page, OWN.mine.title)).toHaveCount(0);
+  await expect(group(page, "Waiting")).toContainText(
+    "Awaiting reply from Ahmed",
+  );
   await expect(detailHeading(page)).toContainText(READABLE.mine.title);
   await expect(detailHeading(page)).toBeFocused();
-  await expect(status(page)).toHaveText("Link accepted.");
+  await expect(status(page)).toHaveText(
+    "Your answer is saved. Awaiting reply.",
+  );
 
   // When everything is answered, the All done heading takes the focus.
   for (const title of [
@@ -540,11 +564,15 @@ test("keyboard: Tab reaches the listbox and then Accept link; Enter on Accept li
   ]) {
     await expect(detailHeading(page)).toContainText(title);
     const pick = title.startsWith("Lead") || title.startsWith("Kickoff");
-    await button(page, pick ? "Release" : "Accept link").focus();
+    await button(page, pick ? "Release revision 3" : "Accept link").focus();
     await page.keyboard.press("Enter");
-    await expect(option(page, title)).toHaveCount(0);
+    await expect(
+      group(page, pick ? "Held notes" : "Links to decide")
+        .getByRole("option")
+        .filter({ hasText: title }),
+    ).toHaveCount(0);
   }
-  await expect(detailHeading(page)).toHaveText("All done.");
+  await expect(detailHeading(page)).toContainText(OWN.mine.title);
   await expect(detailHeading(page)).toBeFocused();
 });
 

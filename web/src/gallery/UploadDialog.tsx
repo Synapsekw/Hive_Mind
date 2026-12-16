@@ -1,21 +1,17 @@
 "use client";
 
-// Uploading from the browser. The bytes go straight to storage through one signed link per file
-// (`startUpload`); the server decides each file's stored name, path and declared type, and
-// `finishUpload` records the file. The PUT must declare the same type the server will (`mimeFor`
-// of the stored name), or the server removes the object. A file over 50 MB is refused here
-// before anything is asked. When every file is done the batch is ended (`endUpload`); a batch
-// with a failed file stays open for Retry and is ended when the dialog is closed.
+// A retry checks the existing slot before any second PUT.
 import { useEffect, useRef, useState } from "react";
 import { NotePicker } from "./NotePicker";
 import { mimeFor } from "./mime";
-import { folderPath, sizeText } from "./text";
+import { audienceText, homeSharing, folderPath, sizeText } from "./text";
 import type {
   GalleryActions,
   GalleryFile,
   GalleryFolder,
   NoteChoice,
   NoteRef,
+  Slot,
 } from "./types";
 import s from "./gallery.module.css";
 
@@ -26,11 +22,7 @@ type Status = "pending" | "uploading" | "done" | "failed" | "refused";
 type Row = {
   file: File;
   status: Status;
-  /** The stored name and signed link, once the batch has started. */
-  slot: { name: string; url: string } | null;
-  /** The bytes are in storage: a retry only records the file again. A second PUT to the same
-   * link would be refused (x-upsert: false). */
-  stored: boolean;
+  slot: Slot | null;
 };
 
 const STATUS: Record<Status, string> = {
@@ -46,7 +38,6 @@ const rowsOf = (files: File[]): Row[] =>
     file,
     status: file.size > UPLOAD_MAX ? "refused" : "pending",
     slot: null,
-    stored: false,
   }));
 
 export function UploadDialog({
@@ -65,7 +56,7 @@ export function UploadDialog({
     "startUpload" | "finishUpload" | "endUpload" | "findMyNotes"
   >;
   /** A file has landed: show it in the gallery. */
-  onAdded(file: GalleryFile, batch: string, note: NoteRef): void;
+  onAdded(file: GalleryFile, batch: string, note: NoteRef | null): void;
   onEnded(batch: string): void;
   onClose(): void;
 }) {
@@ -84,66 +75,98 @@ export function UploadDialog({
   // startUpload is on its way: nothing may close the dialog or call the batch finished.
   const [starting, setStarting] = useState(false);
   // The batch once it has started: its id and the home note the server resolved.
-  const batch = useRef<{ id: string; noteId: string; ended: boolean } | null>(
-    null,
-  );
+  const batch = useRef<{
+    id: string;
+    noteId: string | null;
+    ended: boolean;
+  } | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("input, button")?.focus();
   }, []);
 
-  const busy = starting || rows.some((r) => r.status === "uploading");
+  const [closing, setClosing] = useState(false);
+  const [closeFailed, setCloseFailed] = useState(false);
+  const finishing = useRef(false);
+  const busy =
+    starting || closing || rows.some((r) => r.status === "uploading");
   const waiting = rows.filter((r) => r.status === "pending");
   const tooMany = rows.filter((r) => r.status !== "refused").length > FILES_MAX;
-  const canStart = !started && waiting.length > 0 && !tooMany;
+  const canStart =
+    !started &&
+    !picking &&
+    (!note || !!note.access) &&
+    waiting.length > 0 &&
+    !tooMany;
   const folder = folderId || null;
-  const noteTitle = note?.title ?? "Uploads";
+  const sharing = homeSharing(note) === "through-note";
 
   const setStatus = (i: number, status: Status) =>
     setRows((list) => list.map((r, j) => (j === i ? { ...r, status } : r)));
 
   async function end() {
     const b = batch.current;
-    if (!b || b.ended) return;
-    b.ended = true;
+    if (!b || b.ended) return true;
+    if (finishing.current) return false;
+    finishing.current = true;
+    setClosing(true);
     try {
-      await actions.endUpload(b.id, b.noteId);
+      // A batch with unresolved slots must never publish a session on a changed home.
+      const home = live.current.some((r) => r.status === "failed")
+        ? null
+        : b.noteId;
+      if (!(await actions.endUpload(b.id, home)).ok) throw new Error();
+      b.ended = true;
+      setCloseFailed(false);
+      onEnded(b.id);
+      return true;
     } catch {
-      // The batch stays open on the server; nothing on screen depends on it.
+      setCloseFailed(true);
+      return false;
+    } finally {
+      finishing.current = false;
+      setClosing(false);
     }
-    onEnded(b.id);
   }
 
-  /** Sends one file and records it; answers whether it landed. */
-  async function send(i: number, slot: { name: string; url: string } | null) {
+  async function send(i: number, slot: Slot | null, recover = false) {
     const b = batch.current;
     const row = live.current[i];
-    if (!b || !row || !slot) {
+    if (!b || !row || !slot || (!recover && !slot.url)) {
       setStatus(i, "failed");
       return false;
     }
     setStatus(i, "uploading");
     try {
-      if (!row.stored) {
-        const put = await fetch(slot.url, {
+      const put = async (url: string) => {
+        const response = await fetch(url, {
           method: "PUT",
           body: row.file,
           headers: { "content-type": mimeFor(slot.name), "x-upsert": "false" },
         });
-        if (!put.ok) throw new Error(String(put.status));
-        setRows((list) =>
-          list.map((r, j) => (j === i ? { ...r, stored: true } : r)),
-        );
+        if (!response.ok) throw new Error();
+      };
+      const finish = () =>
+        actions.finishUpload(b.id, slot.id, slot.name, folder);
+      if (!recover && slot.url) await put(slot.url);
+      let result = await finish();
+      if (result.state === "missing" && recover) {
+        await put(result.url);
+        result = await finish();
       }
-      const landed = await actions.finishUpload(
-        b.id,
-        slot.name,
-        b.noteId,
-        folder,
-      );
-      if (!landed) throw new Error("not recorded");
-      onAdded(landed, b.id, { id: b.noteId, title: noteTitle });
+      if (result.state !== "recorded") {
+        if (result.state === "changed")
+          setSaid(
+            "Access changed or this upload expired. Close and review the destination again.",
+          );
+        if (result.state === "invalid")
+          setSaid(
+            "The stored file does not match this upload. Choose the file again.",
+          );
+        throw new Error();
+      }
+      onAdded(result.file, b.id, result.file.note);
       setStatus(i, "done");
       return true;
     } catch {
@@ -176,6 +199,7 @@ export function UploadDialog({
           size: r.file.size,
         })),
         noteId: note?.id ?? null,
+        ...(note?.access ? { stamp: note.access.stamp } : {}),
         folderId: folder,
       });
     } catch {
@@ -184,7 +208,9 @@ export function UploadDialog({
     if (!answer) {
       setStarting(false);
       setStarted(false);
-      setSaid("Couldn't start the upload.");
+      setSaid(
+        "Couldn't start the upload. Check the active hive and home note, then retry.",
+      );
       return;
     }
     batch.current = { id: answer.batch, noteId: answer.noteId, ended: false };
@@ -203,13 +229,13 @@ export function UploadDialog({
   }
 
   async function retry(i: number) {
-    if (await send(i, live.current[i]?.slot ?? null)) await settle();
+    if (closing || live.current[i]?.status !== "failed") return;
+    if (await send(i, live.current[i]?.slot ?? null, true)) await settle();
   }
 
   async function close() {
     if (busy) return;
-    await end();
-    onClose();
+    if (await end()) onClose();
   }
 
   const finished = started && !busy;
@@ -252,7 +278,7 @@ export function UploadDialog({
           <ul role="list" aria-label="Files to upload" className={s.uploads}>
             {rows.map((r, i) => (
               <li key={i} className={s.upload} data-status={r.status}>
-                <span className={s.uploadName} title={r.file.name}>
+                <span className={s.uploadName} dir="auto" title={r.file.name}>
                   {r.slot?.name ?? r.file.name}
                 </span>
                 <span className={s.factQuiet}>{sizeText(r.file.size)}</span>
@@ -282,7 +308,7 @@ export function UploadDialog({
           {picking ? (
             <NotePicker
               findMyNotes={actions.findMyNotes}
-              allowNone={false}
+              allowNone
               onPick={(n) => {
                 setNote(n);
                 setPicking(false);
@@ -291,7 +317,9 @@ export function UploadDialog({
             />
           ) : (
             <p className={s.factText}>
-              {note ? note.title : "Uploads (private)"}{" "}
+              {note
+                ? note.title + " · " + audienceText(note.access)
+                : "No home note · Only you"}{" "}
               {!started && (
                 <button
                   type="button"
@@ -325,8 +353,36 @@ export function UploadDialog({
             {said}
           </p>
         )}
+        {finished && rows.some((r) => r.status === "failed") && (
+          <p className={s.factQuiet}>
+            Retry failed files before closing. Unrecorded uploads will be
+            cleaned up.
+          </p>
+        )}
         <div className={s.dialogButtons}>
-          {finished ? (
+          {closeFailed ? (
+            <>
+              <p role="alert">
+                Session close pending. Uploaded files are saved.
+              </p>
+              <button
+                type="button"
+                className={s.primary}
+                disabled={busy}
+                onClick={close}
+              >
+                Retry close
+              </button>
+              <button
+                type="button"
+                className={s.quiet}
+                disabled={busy}
+                onClick={onClose}
+              >
+                Close for now
+              </button>
+            </>
+          ) : finished ? (
             <button type="button" className={s.primary} onClick={close}>
               Done
             </button>
@@ -339,9 +395,11 @@ export function UploadDialog({
                 aria-busy={busy || undefined}
                 onClick={start}
               >
-                {waiting.length === 1
-                  ? "Upload 1 file"
-                  : `Upload ${waiting.length} files`}
+                {sharing
+                  ? "Upload and share"
+                  : waiting.length === 1
+                    ? "Upload 1 file"
+                    : `Upload ${waiting.length} files`}
               </button>
               <button
                 type="button"

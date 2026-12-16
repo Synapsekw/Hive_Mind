@@ -11,9 +11,9 @@ import {
 } from "./fold";
 
 describe("parseFold", () => {
-  it("names the cookie and opens the rail but not the panel by default", () => {
+  it("names the cookie and starts compact with both sides shut", () => {
     expect(FOLD_COOKIE).toBe("hive-fold");
-    expect(DEFAULT_FOLD).toEqual({ rail: "open", panel: "shut" });
+    expect(DEFAULT_FOLD).toEqual({ rail: "shut", panel: "shut" });
   });
 
   it("reads a missing, empty or garbage value as the default", () => {
@@ -26,16 +26,17 @@ describe("parseFold", () => {
       "SHUT.SHUT",
       "x.y",
     ])
-      expect(parseFold(value)).toEqual({ rail: "open", panel: "shut" });
+      expect(parseFold(value)).toEqual({ rail: "shut", panel: "shut" });
   });
 
-  it("reads one part as the rail and leaves the panel shut", () => {
+  it("keeps the panel shut without a second part", () => {
     expect(parseFold("shut")).toEqual({ rail: "shut", panel: "shut" });
   });
 
-  it("reads each part on its own", () => {
+  it("ignores a previously saved wide rail and preserves the inspector preference", () => {
     expect(parseFold("shut.open")).toEqual({ rail: "shut", panel: "open" });
-    expect(parseFold("open.shut")).toEqual({ rail: "open", panel: "shut" });
+    expect(parseFold("open.shut")).toEqual({ rail: "shut", panel: "shut" });
+    expect(parseFold("open.open")).toEqual({ rail: "shut", panel: "open" });
     expect(parseFold("shut.shut")).toEqual({ rail: "shut", panel: "shut" });
     expect(parseFold("shut.nope")).toEqual({ rail: "shut", panel: "shut" });
   });
@@ -46,7 +47,7 @@ describe("parseFold", () => {
       panel: "shut",
     });
     expect(parseFold("open.shut.anything")).toEqual({
-      rail: "open",
+      rail: "shut",
       panel: "shut",
     });
   });
@@ -57,9 +58,9 @@ describe("parseFold", () => {
 });
 
 describe("formatFold", () => {
-  it("writes the rail then the panel", () => {
-    expect(formatFold({ rail: "open", panel: "shut" })).toBe("open.shut");
-    expect(formatFold(DEFAULT_FOLD)).toBe("open.shut");
+  it("only persists the panel in the existing cookie format", () => {
+    expect(formatFold({ rail: "open", panel: "shut" })).toBe("shut.shut");
+    expect(formatFold(DEFAULT_FOLD)).toBe("shut.shut");
   });
 
   it("is stable through a parse", () => {

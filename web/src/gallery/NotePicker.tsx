@@ -63,10 +63,15 @@ export function NotePicker({
     return () => clearTimeout(timer);
   }, [query]);
 
-  const options: (NoteChoice | null)[] = allowNone ? [...found, null] : found;
+  const options: (NoteChoice | null)[] = searching
+    ? []
+    : allowNone
+      ? [...found, null]
+      : found;
   const pick = (i: number) => {
     const o = options[i];
-    if (o !== undefined) onPick(o);
+    if (!searching && o !== undefined && (!o || (o.access && !o.access.held)))
+      onPick(o);
   };
   const short = query.trim().length < 2;
 
@@ -84,7 +89,15 @@ export function NotePicker({
         placeholder="Find one of your notes"
         className={s.search}
         value={query}
-        onChange={(e) => setQuery(e.currentTarget.value)}
+        maxLength={100}
+        onChange={(e) => {
+          const next = e.currentTarget.value;
+          ++asked.current;
+          setFound([]);
+          setActive(-1);
+          setSearching(next.trim().length >= 2);
+          setQuery(next);
+        }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -93,6 +106,7 @@ export function NotePicker({
             setActive((a) => (a + step + options.length) % options.length);
           } else if (e.key === "Enter") {
             e.preventDefault();
+            if (searching || e.nativeEvent.isComposing) return;
             if (active >= 0) pick(active);
             else if (found.length === 1) pick(0);
           } else if (e.key === "Escape") {
@@ -114,6 +128,7 @@ export function NotePicker({
             id={`${id}-${i}`}
             role="option"
             aria-selected={i === active}
+            aria-disabled={o && (!o.access || o.access.held) ? true : undefined}
             className={s.option}
             data-none={o ? undefined : ""}
             onPointerDown={(e) => e.preventDefault()}
@@ -122,7 +137,14 @@ export function NotePicker({
             {o ? (
               <>
                 <span className={s.optionTitle}>{o.title}</span>
-                <span className={s.optionPath}>{o.path}</span>
+                <span className={s.optionPath}>
+                  {o.path}
+                  {!o.access
+                    ? " · Access unavailable"
+                    : o.access.held
+                      ? " · On hold"
+                      : ""}
+                </span>
               </>
             ) : (
               NONE

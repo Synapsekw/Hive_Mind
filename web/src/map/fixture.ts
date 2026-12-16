@@ -82,7 +82,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 export function fixturePayload(
   now: number,
-  opts: { items?: number; old?: boolean } = {},
+  opts: { items?: number; old?: boolean; connected?: boolean } = {},
 ): MapPayload {
   let seed = 7;
   const rnd = () => {
@@ -185,7 +185,7 @@ export function fixturePayload(
   });
 
   const links: MapPayload["links"] = [];
-  for (let k = 0; k < 40 * rounds; k++) {
+  for (let k = 0; k < (opts.connected ? 280 : 40) * rounds; k++) {
     const a = readableByTopic[Math.floor(rnd() * TOPICS.length)]!;
     const b = readableByTopic[Math.floor(rnd() * TOPICS.length)]!;
     const from = a[Math.floor(rnd() * a.length)];

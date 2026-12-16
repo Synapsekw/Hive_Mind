@@ -27,7 +27,8 @@ const STRIP_MAX = 50;
 function Page({
   doc,
   number,
-  scale,
+  scale: requestedScale,
+  fitTo,
   root,
   onSeen,
   strip = false,
@@ -35,6 +36,7 @@ function Page({
   doc: PDFDocumentProxy;
   number: number;
   scale: number;
+  fitTo?: number;
   root: HTMLElement | null;
   onSeen?: (n: number) => void;
   strip?: boolean;
@@ -82,6 +84,14 @@ function Page({
     return () => io.disconnect();
   }, [root, onSeen, number]);
 
+  // The inline viewer zooms relative to the available width, independently
+  // for portrait and landscape pages. The Gallery keeps its absolute scale.
+  const scale =
+    page && fitTo
+      ? requestedScale *
+        Math.min(1, fitTo / page.getViewport({ scale: BASE }).width)
+      : requestedScale;
+
   // A page that leaves, or a new zoom, cancels the drawing under way; a page that has left
   // gives its pixels back and is drawn again when it returns.
   useEffect(() => {
@@ -110,13 +120,32 @@ function Page({
   );
 }
 
-export function PdfView({ blob, name }: { blob: Blob; name: string }) {
+export function PdfView({
+  blob,
+  name,
+  fitWidth,
+}: {
+  blob: Blob;
+  name: string;
+  fitWidth?: boolean;
+}) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [failed, setFailed] = useState(false);
   const [zoom, setZoom] = useState(2); // index into ZOOMS: 100%
   const [current, setCurrent] = useState(1);
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
   const [strip, setStrip] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+
+  useEffect(() => {
+    if (!fitWidth || !column) return;
+    const observer = new ResizeObserver(([entry]) => {
+      // The content box excludes the scroll gutter and padding. Reserve the page borders.
+      if (entry) setWidth(Math.max(0, Math.floor(entry.contentRect.width) - 2));
+    });
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, [column, fitWidth]);
 
   useEffect(() => {
     let live = true;
@@ -187,6 +216,7 @@ export function PdfView({ blob, name }: { blob: Blob; name: string }) {
     );
 
   const scale = ZOOMS[zoom]! * BASE;
+  const percent = Math.round(ZOOMS[zoom]! * 100) + "%";
   return (
     <div className={p.pdf}>
       <nav
@@ -237,10 +267,10 @@ export function PdfView({ blob, name }: { blob: Blob; name: string }) {
             <button
               type="button"
               className={p.tool}
-              aria-label={`Zoom ${Math.round(ZOOMS[zoom]! * 100)}%, reset to 100%`}
+              aria-label={`Zoom ${percent}, reset to ${fitWidth ? "fit width" : "100%"}`}
               onClick={() => setZoom(2)}
             >
-              {Math.round(ZOOMS[zoom]! * 100)}%
+              {fitWidth && zoom === 2 ? "Fit" : percent}
             </button>
             <button
               type="button"
@@ -260,12 +290,13 @@ export function PdfView({ blob, name }: { blob: Blob; name: string }) {
           aria-label={name}
           tabIndex={0}
         >
-          {Array.from({ length: pages }, (_, i) => (
+          {Array.from({ length: fitWidth && !width ? 0 : pages }, (_, i) => (
             <Page
               key={i + 1}
               doc={doc}
               number={i + 1}
               scale={scale}
+              fitTo={fitWidth ? width : undefined}
               root={column}
               onSeen={setCurrent}
             />

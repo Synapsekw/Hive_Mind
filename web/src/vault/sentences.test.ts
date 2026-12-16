@@ -244,7 +244,7 @@ describe("releaseSentence", () => {
 describe("deleting a note", () => {
   it("asks in words that say what goes and what stays", () => {
     expect(DELETE_QUESTION).toBe(
-      "Delete this note? It is gone for good, with its history and its links. Files attached to it stay in the gallery.",
+      "Delete this note? Links end immediately. Its files become private, stay in your gallery and leave any open session.",
     );
   });
   it("says what happened", () => {

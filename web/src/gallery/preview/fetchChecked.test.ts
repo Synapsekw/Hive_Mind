@@ -71,8 +71,14 @@ describe("fetchChecked", () => {
   it("cuts text to the cap instead of refusing it", async () => {
     globalThis.fetch = answer("a".repeat(2000), "text/plain");
     const r = await fetchChecked("u", "text", 1000);
+    expect(r.ok && r.truncated).toBe(true);
     expect(r.ok && r.blob.size).toBe(1000);
     expect(r.ok && r.blob.type).toBe("text/plain");
+  });
+  it("does not mark a complete text at the exact limit as truncated", async () => {
+    globalThis.fetch = answer("abcd", "text/plain");
+    const r = await fetchChecked("u", "text", 4);
+    expect(r.ok && r.truncated).toBe(false);
   });
   it("says network when the request fails or is not ok", async () => {
     globalThis.fetch = vi.fn(async () => {
@@ -96,5 +102,59 @@ describe("fetchChecked", () => {
       "u",
       expect.objectContaining({ credentials: "omit", redirect: "error" }),
     );
+  });
+});
+
+describe("fetchChecked: web pages", () => {
+  it("accepts text/html and hands it back as HTML", async () => {
+    globalThis.fetch = answer("<h1>deck</h1>", "text/html; charset=utf-8");
+    const r = await fetchChecked("u", "web", 1000);
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.blob.type).toBe("text/html");
+    expect(r.ok && (await r.blob.text())).toBe("<h1>deck</h1>");
+  });
+  it("accepts a page Storage serves as text/plain and hands it back as HTML", async () => {
+    // Supabase Storage returns stored HTML as plain text; the kind came from the database.
+    globalThis.fetch = answer("<h1>deck</h1>", "text/plain; charset=utf-8");
+    const r = await fetchChecked("u", "web", 1000);
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.blob.type).toBe("text/html");
+    expect(r.ok && (await r.blob.text())).toBe("<h1>deck</h1>");
+  });
+  it("refuses a page served as SVG", async () => {
+    globalThis.fetch = answer("<svg/>", "image/svg+xml");
+    expect(await fetchChecked("u", "web", 1000)).toEqual({
+      ok: false,
+      reason: "type",
+    });
+  });
+  it("cancels the body of a page whose stated length is over the cap", async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream({ cancel });
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(body, {
+          headers: { "content-type": "text/html", "content-length": "5000" },
+        }),
+    );
+    expect(await fetchChecked("u", "web", 1000)).toEqual({
+      ok: false,
+      reason: "size",
+    });
+    expect(cancel).toHaveBeenCalled();
+  });
+  it("refuses a page served as anything else", async () => {
+    globalThis.fetch = answer("<h1>deck</h1>", "application/octet-stream");
+    expect(await fetchChecked("u", "web", 1000)).toEqual({
+      ok: false,
+      reason: "type",
+    });
+  });
+  it("refuses a page over the cap, by its stated length or its bytes", async () => {
+    globalThis.fetch = answer("x".repeat(2000), "text/html");
+    expect(await fetchChecked("u", "web", 1000)).toEqual({
+      ok: false,
+      reason: "size",
+    });
   });
 });

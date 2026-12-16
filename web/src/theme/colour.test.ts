@@ -56,8 +56,8 @@ describe("contrast", () => {
 describe("oklch", () => {
   const brands = data.themes.map((t) => t.accent);
 
-  it("round-trips the 8 accent seeds within 1/255", () => {
-    expect(brands).toHaveLength(8);
+  it("round-trips the 7 accent seeds within 1/255", () => {
+    expect(brands).toHaveLength(7);
     for (const hex of brands) {
       const c = fromHex(hex);
       const o = toOklch(c);

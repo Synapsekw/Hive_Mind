@@ -23,6 +23,7 @@ function row(over: Record<string, unknown> = {}) {
     name: "Proposal v2.pdf",
     mime: "application/pdf",
     kind: "pdf",
+    preview_path: null,
     ...over,
   };
 }
@@ -221,7 +222,7 @@ describe("downloadIn", () => {
   it("signs the path for 600 seconds and names the download itself", async () => {
     const t = stub();
     expect(await downloadIn(t.db, FILE)).toEqual({
-      url: "https://signed/one&download=Proposal%20v2.pdf",
+      url: "https://signed/one?download=Proposal%20v2.pdf",
     });
     expect(t.buckets).toEqual(["files"]);
     // No download option: the client library would encode the name a second time.
@@ -229,7 +230,13 @@ describe("downloadIn", () => {
   });
 
   it("encodes a name with reserved characters exactly once", async () => {
-    const t = stub({ file: ok([row({ name: "R&D #3 (final) Račun.pdf" })]) });
+    const t = stub({
+      sign: {
+        data: { signedUrl: "https://signed/one?token=abc" },
+        error: null,
+      },
+      file: ok([row({ name: "R&D #3 (final) Račun.pdf" })]),
+    });
     const out = await downloadIn(t.db, FILE);
     const name = out!.url.split("&download=")[1]!;
     expect(name).not.toContain("%25");
@@ -240,7 +247,7 @@ describe("downloadIn", () => {
   it("still downloads, under the stored name, a file whose name is empty", async () => {
     const t = stub({ file: ok([row({ name: "" })]) });
     expect(await downloadIn(t.db, FILE)).toEqual({
-      url: "https://signed/one&download=",
+      url: "https://signed/one?download=",
     });
   });
 
@@ -373,7 +380,7 @@ describe("openIn: kinds", () => {
     await openIn(t.db, FILE);
     const [q] = table(t, "files");
     expect(op(q!, "select")[0]![1]).toEqual([
-      "id,member_id,storage_path,name,kind",
+      "id,member_id,storage_path,name,kind,preview_path",
     ]);
   });
 
@@ -397,36 +404,56 @@ describe("openIn: kinds", () => {
 });
 
 describe("setHomeIn", () => {
-  it("setHome calls file_set_home and answers ok; a refusal answers { ok: false }", async () => {
-    const t = stub();
-    expect(await setHomeIn(t.db, FILE, NOTE)).toEqual({ ok: true });
-    expect(t.rpc).toHaveBeenCalledWith("file_set_home", {
+  const stamp = "a".repeat(32);
+  it("moves only the reviewed audience and returns the actual note", async () => {
+    const note = {
+      id: NOTE,
+      title: "Work",
+      access: { stamp, scope: "group", readers: [], held: false, rule: null },
+    };
+    const t = stub({ rpc: ok({ note }) });
+    expect(await setHomeIn(t.db, HIVE, FILE, NOTE, null, stamp)).toEqual({
+      ok: true,
+      note,
+    });
+    expect(t.rpc).toHaveBeenCalledWith("gallery_move", {
       p_file: FILE,
+      p_hive: HIVE,
       p_note: NOTE,
+      p_before: null,
+      p_after: stamp,
     });
-    const none = stub();
-    expect(await setHomeIn(none.db, FILE, null)).toEqual({ ok: true });
-    expect(none.rpc).toHaveBeenCalledWith("file_set_home", {
-      p_file: FILE,
-      p_note: null,
-    });
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const refused = stub({ rpc: boom });
-    expect(await setHomeIn(refused.db, FILE, NOTE)).toEqual({ ok: false });
-    expect(JSON.stringify(log.mock.calls)).not.toContain("Secret name");
-    expect(JSON.stringify(log.mock.calls)).toContain("XX000");
+    expect(
+      await setHomeIn(t.db, HIVE, FILE, NOTE, null, "b".repeat(32)),
+    ).toEqual({ ok: false });
+    expect(
+      await setHomeIn(stub({ rpc: boom }).db, HIVE, FILE, NOTE, null, stamp),
+    ).toEqual({ ok: false });
+    expect(
+      await setHomeIn(
+        stub({ rpc: ok({ note: null }) }).db,
+        HIVE,
+        FILE,
+        null,
+        stamp,
+        null,
+      ),
+    ).toEqual({ ok: true, note: null });
   });
-
-  it("refuses ids that are not uuids before any call", async () => {
+  it("rejects bad ids, missing stamps and unknown homes before any request", async () => {
     const t = stub();
-    expect(await setHomeIn(t.db, "nope", NOTE)).toEqual({ ok: false });
-    expect(await setHomeIn(t.db, FILE, "nope")).toEqual({ ok: false });
-    expect(await setHomeIn(t.db, FILE, undefined)).toEqual({ ok: false });
+    for (const args of [
+      [HIVE, "nope", NOTE, null, stamp],
+      [HIVE, FILE, "bad", stamp, stamp],
+      [HIVE, FILE, NOTE, null, null],
+      [HIVE, FILE, null, null, stamp],
+    ] as const)
+      expect(
+        await setHomeIn(t.db, args[0], args[1], args[2], args[3], args[4]),
+      ).toEqual({ ok: false });
     expect(t.rpc).not.toHaveBeenCalled();
-    expect(t.from).not.toHaveBeenCalled();
   });
 });
-
 describe("findNotesIn", () => {
   it("findMyNotes searches the caller's own notes by title, at most 20", async () => {
     const t = stub({
@@ -438,7 +465,9 @@ describe("findNotesIn", () => {
       { id: NOTE, title: "Acme", path: "clients/acme.md" },
     ]);
     const [q] = table(t, "notes");
-    expect(op(q!, "select")[0]![1]).toEqual(["id,title,path"]);
+    expect(op(q!, "select")[0]![1]).toEqual([
+      "id,title,path,access:gallery_access",
+    ]);
     expect(op(q!, "ilike")[0]![1]).toEqual(["title", "%acme%"]);
     expect(op(q!, "in")[0]![1]).toEqual(["member_id", [ME]]);
     expect(op(q!, "limit")[0]![1]).toEqual([20]);
@@ -467,5 +496,149 @@ describe("findNotesIn", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await findNotesIn(stub({ notes: boom }).db, "acme")).toEqual([]);
     expect(await findNotesIn(stub({ own: ok([]) }).db, "acme")).toEqual([]);
+  });
+});
+
+it("preserves Unicode in the download name and refuses injected headers", async () => {
+  for (const name of [
+    "文档.pdf",
+    "ملف.pdf",
+    "😀 Q&A.pdf",
+    "Ré.pdf",
+    "x".repeat(230) + ".pdf",
+  ]) {
+    const t = stub({ file: ok([row({ name })]) });
+    const res = await downloadIn(t.db, FILE);
+    expect(new URL(res!.url).searchParams.get("download")).toBe(name);
+  }
+  const t = stub({ file: ok([row({ name: "file\r\nSet-Cookie: x" })]) });
+  const res = await downloadIn(t.db, FILE);
+  expect(new URL(res!.url).searchParams.get("download")).toBe("");
+});
+
+const COPY_PDF = `${ME}/${W1}/.previews/${FILE}.pdf`;
+const COPY_HTML = `${ME}/${W1}/.previews/${FILE}.html`;
+
+describe("openIn: web pages, video, audio and preview copies", () => {
+  it("opens a web page through a link that saves if opened on its own", async () => {
+    const t = stub({
+      file: ok([row({ name: "deck.html", mime: "text/html", kind: "web" })]),
+    });
+    expect(await openIn(t.db, FILE)).toEqual({
+      url: "https://signed/one?download=deck.html",
+      kind: "web",
+    });
+    expect(t.createSignedUrl.mock.calls[0]).toEqual([PATH, 600]);
+  });
+
+  it("opens a web page's bundled copy in its place", async () => {
+    const t = stub({
+      file: ok([
+        row({
+          name: "deck.html",
+          mime: "text/html",
+          kind: "web",
+          preview_path: COPY_HTML,
+        }),
+      ]),
+    });
+    expect(await openIn(t.db, FILE)).toEqual({
+      url: "https://signed/one?download=deck.html",
+      kind: "web",
+      copy: "html",
+    });
+    expect(t.createSignedUrl.mock.calls[0]).toEqual([COPY_HTML, 600]);
+  });
+
+  it("opens video and audio on a short-lived link that saves if opened on its own", async () => {
+    // The kind comes from the extension alone: an "x.mp4" declared text/html must never be
+    // shown as a page if its link is opened in a tab. <video>/<audio> ignore the disposition.
+    for (const kind of ["video", "audio"] as const) {
+      const t = stub({
+        file: ok([row({ name: "walk.mp4", mime: "text/html", kind })]),
+      });
+      expect(await openIn(t.db, FILE)).toEqual({
+        url: "https://signed/one?download=walk.mp4",
+        kind,
+      });
+      expect(t.createSignedUrl.mock.calls[0]).toEqual([PATH, 600]);
+    }
+  });
+
+  it("opens an Office file only through its PDF copy", async () => {
+    for (const kind of ["slides", "doc", "sheet"] as const) {
+      const t = stub({
+        file: ok([
+          row({ name: "x.pptx", mime: null, kind, preview_path: COPY_PDF }),
+        ]),
+      });
+      expect(await openIn(t.db, FILE)).toEqual({
+        url: "https://signed/one",
+        kind,
+        copy: "pdf",
+      });
+      expect(t.createSignedUrl.mock.calls[0]).toEqual([COPY_PDF, 600]);
+      const bare = stub({
+        file: ok([row({ name: "x.pptx", mime: null, kind })]),
+      });
+      expect(await openIn(bare.db, FILE)).toBeNull();
+      expect(bare.createSignedUrl).not.toHaveBeenCalled();
+    }
+  });
+
+  it("never says where the copy is", async () => {
+    const t = stub({
+      file: ok([row({ kind: "slides", preview_path: COPY_PDF })]),
+    });
+    const out = await openIn(t.db, FILE);
+    expect(Object.keys(out!).sort()).toEqual(["copy", "kind", "url"]);
+  });
+});
+
+describe("deleteIn: preview copies", () => {
+  it("removes the file's object and its copy in one call, then the row", async () => {
+    const t = stub({ file: ok([row({ preview_path: COPY_PDF })]) });
+    expect(await deleteIn(t.db, FILE)).toEqual({ ok: true });
+    expect(t.remove).toHaveBeenCalledWith([PATH, COPY_PDF]);
+    expect(t.log.indexOf("remove")).toBeLessThan(t.log.indexOf("delete files"));
+  });
+});
+
+describe("openIn: a copy of the wrong sort is never shown", () => {
+  it("opens a web page itself when its copy is a PDF", async () => {
+    const t = stub({
+      file: ok([
+        row({
+          name: "deck.html",
+          mime: "text/html",
+          kind: "web",
+          preview_path: COPY_PDF,
+        }),
+      ]),
+    });
+    expect(await openIn(t.db, FILE)).toEqual({
+      url: "https://signed/one?download=deck.html",
+      kind: "web",
+    });
+    expect(t.createSignedUrl.mock.calls[0]).toEqual([PATH, 600]);
+  });
+
+  it("opens no Office file whose copy is a web page", async () => {
+    const t = stub({
+      file: ok([
+        row({ name: "x.pptx", kind: "slides", preview_path: COPY_HTML }),
+      ]),
+    });
+    expect(await openIn(t.db, FILE)).toBeNull();
+    expect(t.createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it("ignores a copy on a kind that has none (a PDF stays itself)", async () => {
+    const t = stub({ file: ok([row({ preview_path: COPY_PDF })]) });
+    expect(await openIn(t.db, FILE)).toEqual({
+      url: "https://signed/one",
+      kind: "pdf",
+    });
+    expect(t.createSignedUrl.mock.calls[0]).toEqual([PATH, 600]);
   });
 });

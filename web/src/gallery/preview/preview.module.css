@@ -28,8 +28,12 @@
 .aside {
   min-height: 0;
   overflow-y: auto;
+  padding: 8px 18px 20px;
+  overflow-wrap: anywhere;
   border-left: 1px solid var(--line);
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
 }
 
 .barAlert {
@@ -97,7 +101,6 @@
 }
 
 .stripNumber {
-  font-family: var(--font-mono), monospace;
   font-size: 11px;
 }
 
@@ -109,6 +112,8 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   overflow: hidden;
 }
 
@@ -142,7 +147,6 @@
   border-radius: 8px;
   background: none;
   color: var(--fg2);
-  font-family: var(--font-mono), monospace;
   font-size: 12px;
   cursor: pointer;
   transition:
@@ -168,7 +172,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  /* A page wider than the viewer must keep its left edge reachable. */
+  align-items: safe center;
   gap: 16px;
   padding: 20px;
   overflow: auto;
@@ -218,6 +223,8 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   color: var(--fg);
   font-family: var(--font-mono), monospace;
   font-size: 13px;
@@ -235,6 +242,8 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--fill-on) transparent;
@@ -304,7 +313,7 @@
   }
 
   .aside {
-    max-height: 40vh;
+    max-height: 27dvh;
     border-left: none;
     border-top: 1px solid var(--line);
   }
@@ -320,9 +329,61 @@
   }
 }
 
+/* The map's preview can be narrow even on a desktop. */
+@container file-preview (max-width: 500px) {
+  .strip {
+    display: none;
+  }
+
+  .pdf {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pdfBar {
+    gap: 4px;
+    padding: 6px;
+    flex-wrap: wrap;
+  }
+
+  .column {
+    padding: 8px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .stripButton,
   .tool {
     transition: none;
   }
+}
+
+/* A web page from the hive: a bar with Full screen, then the frame filling the stage. */
+.web {
+  align-self: stretch;
+  justify-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.webBar {
+  display: flex;
+  justify-content: flex-end;
+}
+.webFrame {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: var(--lift);
+}
+.video {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+}
+.audio {
+  width: min(480px, 100%);
 }

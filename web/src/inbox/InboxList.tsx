@@ -12,6 +12,8 @@ import s from "./inbox.module.css";
 
 export function InboxList({
   links,
+  replies,
+  repliesTotal,
   held,
   linksLeft,
   heldLeft,
@@ -25,6 +27,8 @@ export function InboxList({
   onSelect,
 }: {
   links: LinkItem[];
+  replies: LinkItem[];
+  repliesTotal: number;
   held: HeldItem[];
   linksLeft: number;
   heldLeft: number;
@@ -148,6 +152,29 @@ export function InboxList({
           ))}
           {heldTotal > loadedHeld && (
             <p className={s.more}>Showing the newest 100 of {heldTotal}.</p>
+          )}
+        </div>
+      )}
+      {replies.length > 0 && (
+        <div role="group" aria-labelledby="inbox-waiting" className={s.group}>
+          <h2 className={s.label}>
+            <span id="inbox-waiting">Waiting</span>
+            <span className={s.count}>{repliesTotal}</span>
+          </h2>
+          {replies.map((l) => (
+            <div key={l.id} {...option(l.id)}>
+              <div className={s.optionBody}>
+                <p className={s.what}>{l.mine.title || l.mine.path}</p>
+                <p className={s.meta}>
+                  Awaiting reply from {l.theirs.memberName}
+                </p>
+              </div>
+            </div>
+          ))}
+          {repliesTotal > replies.length && (
+            <p className={s.more}>
+              Showing {replies.length} of {repliesTotal}.
+            </p>
           )}
         </div>
       )}

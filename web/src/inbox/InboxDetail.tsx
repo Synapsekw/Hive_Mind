@@ -5,6 +5,8 @@
 // topic and, when the person may already read it, the title (the data rule of `types.ts`).
 // The opening lines are the person's own note's, read by `useOpening` and shown as plain text.
 import Link from "next/link";
+import { RevisionReview, ReviewFiles } from "./RevisionReview";
+import type { GetReview } from "./review";
 import type { RefObject } from "react";
 import { shortDate } from "../vault/format";
 import {
@@ -12,7 +14,6 @@ import {
   ALL_DONE,
   BACK,
   FINAL_NOTE,
-  HELD_NOTE,
   NOT_SHARED,
   OPEN_IN_VAULT,
   OPEN_VAULT,
@@ -34,7 +35,9 @@ import s from "./inbox.module.css";
 export const FAILED = "That didn't work. Try again.";
 
 export type Current =
-  { kind: "link"; item: LinkItem } | { kind: "held"; item: HeldItem } | null;
+  | { kind: "link" | "waiting"; item: LinkItem }
+  | { kind: "held"; item: HeldItem }
+  | null;
 
 type Props = {
   current: Current;
@@ -50,7 +53,8 @@ type Props = {
   onAsk(): void;
   onKeep(): void;
   onDecline(): void;
-  onRelease(): void;
+  loadReview: GetReview;
+  onRelease(token: string): Promise<boolean>;
   /** The narrow fold's way back to the list (Task 3). */
   onBack?: () => void;
 };
@@ -100,7 +104,7 @@ export function InboxDetail(props: Props) {
             </Link>
           )}
         </div>
-      ) : current.kind === "link" ? (
+      ) : current.kind !== "held" ? (
         <LinkDetail {...props} item={current.item} />
       ) : (
         <HeldDetail {...props} item={current.item} />
@@ -110,6 +114,7 @@ export function InboxDetail(props: Props) {
 }
 
 function LinkDetail({
+  current,
   item,
   opening,
   now,
@@ -122,13 +127,14 @@ function LinkDetail({
   onKeep,
   onDecline,
 }: Props & { item: LinkItem }) {
+  const awaiting = current?.kind === "waiting";
   const line = linkLine(item);
   const { memberName, topic, title } = item.theirs;
   const off = busy || undefined;
   return (
     <div className={s.detailBody} aria-busy={off}>
       <p className={s.meta}>
-        <span>{proposer(item)}</span>
+        <span>{awaiting ? "Awaiting reply" : proposer(item)}</span>
         <span>{tierReason(item.tier)}</span>
         <span>{shortDate(item.createdAt, now)}</span>
       </p>
@@ -146,6 +152,7 @@ function LinkDetail({
           <p className={s.boxTitle}>{item.mine.title || item.mine.path}</p>
           <p className={s.path}>{item.mine.path}</p>
           <Lines opening={opening} />
+          <ReviewFiles files={item.files ?? []} />
           <Link
             href={vaultHref(item.mine.workspaceId, item.mine.id)}
             className={s.quiet}
@@ -153,9 +160,20 @@ function LinkDetail({
             {OPEN_IN_VAULT}
           </Link>
         </div>
-        <span aria-hidden="true" className={s.swap}>
-          ⇄
-        </span>
+        <svg
+          aria-hidden="true"
+          className={s.swap}
+          width="38"
+          height="22"
+          viewBox="0 0 38 22"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        >
+          <path d="M0 11h9m20 0h9M15 11h8" />
+          <circle cx="12" cy="11" r="3" />
+          <circle cx="26" cy="11" r="3" />
+        </svg>
         <div className={s.box}>
           <p className={s.label}>{theirLabel(memberName)}</p>
           {title !== null ? (
@@ -173,7 +191,17 @@ function LinkDetail({
       </div>
       <p className={s.effect}>
         <span aria-hidden="true" className={s.glyph} />
-        <span>{acceptEffect(item)}</span>
+        <span>
+          {awaiting ? (
+            `You accepted. The link takes effect when ${memberName} accepts too.`
+          ) : (
+            <span>{acceptEffect(item)}</span>
+          )}{" "}
+          {item.files?.length
+            ? `The link includes ${item.files.length === 1 ? "the attached file" : "all " + item.files.length + " attached files"}.`
+            : ""}{" "}
+          Your sharing settings stay the same.
+        </span>
       </p>
       <div
         role="group"
@@ -186,7 +214,11 @@ function LinkDetail({
       >
         {asking ? (
           <>
-            <p className={s.ask}>{declineQuestion()}</p>
+            <p className={s.ask}>
+              {awaiting
+                ? "Withdraw this request? This pair cannot be proposed again."
+                : declineQuestion()}
+            </p>
             <button
               type="button"
               data-pick="decline"
@@ -194,7 +226,7 @@ function LinkDetail({
               aria-disabled={off}
               onClick={onDecline}
             >
-              Decline
+              {awaiting ? "Withdraw" : "Decline"}
             </button>
             <button
               type="button"
@@ -208,15 +240,17 @@ function LinkDetail({
           </>
         ) : (
           <>
-            <button
-              type="button"
-              data-pick="accept"
-              className={s.primary}
-              aria-disabled={off}
-              onClick={onAccept}
-            >
-              {ACCEPT_LINK}
-            </button>
+            {!awaiting && (
+              <button
+                type="button"
+                data-pick="accept"
+                className={s.primary}
+                aria-disabled={off}
+                onClick={onAccept}
+              >
+                {ACCEPT_LINK}
+              </button>
+            )}
             <button
               type="button"
               data-pick="decline"
@@ -224,12 +258,14 @@ function LinkDetail({
               aria-disabled={off}
               onClick={busy ? undefined : onAsk}
             >
-              Decline
+              {awaiting ? "Withdraw" : "Decline"}
             </button>
           </>
         )}
       </div>
-      <p className={s.aside}>{FINAL_NOTE}</p>
+      <p className={s.aside}>
+        {awaiting ? "Withdrawing closes this pair permanently." : FINAL_NOTE}
+      </p>
       {failed && <p className={s.refused}>{FAILED}</p>}
     </div>
   );
@@ -237,7 +273,7 @@ function LinkDetail({
 
 function HeldDetail({
   item,
-  opening,
+  loadReview,
   now,
   busy,
   failed,
@@ -259,30 +295,15 @@ function HeldDetail({
       <p className={s.meta}>
         <span>{heldFrom(item.agentName, shortDate(item.updatedAt, now))}</span>
       </p>
-      <Lines opening={opening} />
-      <p className={s.effect}>{HELD_NOTE}</p>
-      <div
-        role="group"
-        aria-label={`Answer for ${item.title || item.path}`}
-        data-actions
-        className={s.actions}
-      >
-        <button
-          type="button"
-          data-pick="release"
-          className={s.primary}
-          aria-disabled={off}
-          onClick={onRelease}
-        >
-          Release
-        </button>
-        <Link
-          href={vaultHref(item.workspaceId, item.id)}
-          className={s.secondary}
-        >
-          {OPEN_IN_VAULT}
-        </Link>
-      </div>
+      <RevisionReview
+        id={item.id}
+        load={loadReview}
+        release={onRelease}
+        disabled={busy}
+      />
+      <Link href={vaultHref(item.workspaceId, item.id)} className={s.quiet}>
+        {OPEN_IN_VAULT}
+      </Link>
       {failed && <p className={s.refused}>{FAILED}</p>}
     </div>
   );

@@ -1,8 +1,15 @@
+import { memberLabels } from "../lib/member-labels";
 // Small pure helpers for the gallery's text. Dates are formatted in UTC from the file's own
 // timestamp (see `vault/format.ts`), so server and client render alike.
 import { shortDate } from "../vault/format";
+import { dateOf } from "./filters";
 import { kindLabel } from "./kind";
-import type { GalleryFile, GalleryFolder, GallerySession } from "./types";
+import type {
+  Audience,
+  GalleryFile,
+  GalleryFolder,
+  GallerySession,
+} from "./types";
 
 const UNITS = ["KB", "MB", "GB", "TB"];
 
@@ -22,12 +29,65 @@ export function sizeText(bytes: number): string {
   return `${text} ${UNITS[unit]}`;
 }
 
+export const HOME_FROM_VAULT = "Home note set by your vault";
+export const VAULT_GROUP = "From your vault";
+export const VAULT_HEAD = "Vault";
+/** Under the Vault tree when the database answered as many folders as it gives. */
+export const VAULT_FOLDERS_CAPPED = "More folders not shown";
+
+/** The viewer's web page frame: the button that fills the screen with it. */
+export const FULL_SCREEN = "Full screen";
+/** The viewer, for a page or a PDF copy past what it draws. */
+export const TOO_BIG = "Too big to preview. Download to open it.";
+
+/** "1 file", "3 files". */
+export const filesText = (n: number): string =>
+  `${n} ${n === 1 ? "file" : "files"}`;
+
+/** The name of a section's list of files. */
+export const filesLabel = (title: string): string => `Files from ${title}`;
+
+/** The heading of a section of the grid by vault folder. */
+export function sectionTitle(folder: string | null): string {
+  if (folder === null) return "Not from the vault";
+  return folder === "" ? "Top of the vault" : folder;
+}
+
+export function audienceText(a?: Audience) {
+  if (!a) return "Access unavailable";
+  if (a.held) return "Only you while on hold";
+  if (a.scope === "group") return "Everyone in this hive";
+  if (!a.readers.length) return "Only you";
+  const labels = memberLabels(
+    a.readers.map((r) => ({ id: r.id, display_name: r.name })),
+    true,
+  );
+  return (
+    "You and " +
+    a.readers
+      .map((r) => labels.get(r.id)! + (r.linked ? " (linked)" : ""))
+      .join(", ")
+  );
+}
+
+export function homeSharing(note: GalleryFile["note"]): GalleryFile["sharing"] {
+  if (!note) return "private";
+  if (!note.access) return "unknown";
+  return note.access.scope === "group" || note.access.readers.length > 0
+    ? "through-note"
+    : "private";
+}
+
 /** One line on who can read the file. */
 export function sharingText(f: GalleryFile): string {
   switch (f.sharing) {
+    case "unknown":
+      return "Access unavailable";
     case "private":
       return "Private";
     case "through-note":
+      if (f.note?.access)
+        return audienceText(f.note.access) + " · " + f.note.title;
       return f.note
         ? `Shared through ${f.note.title}`
         : "Shared through a note";
@@ -36,12 +96,13 @@ export function sharingText(f: GalleryFile): string {
   }
 }
 
-/** "PDF · 1.2 MB · 3 Nov": type, size and date, leaving out a part that is unknown. */
+/** "PDF · 1.2 MB · 3 Nov": type, size and the file's own date (a vault file's date on disk),
+ * leaving out a part that is unknown. */
 export function metaLine(f: GalleryFile, now: number): string {
   return [
     kindLabel(f.kind, f.name),
     sizeText(f.size),
-    shortDate(f.created_at, now),
+    shortDate(dateOf(f), now),
   ]
     .filter((part) => part !== "")
     .join(" · ");
@@ -50,6 +111,9 @@ export function metaLine(f: GalleryFile, now: number): string {
 /** The panel's sentence on who can read a file. */
 export function whoCanRead(f: GalleryFile): string {
   if (!f.mine) return `Shared with you by ${f.owner}.`;
+  if (f.sharing === "unknown")
+    return "Access unavailable. Refresh before changing this file.";
+  if (f.note?.access) return audienceText(f.note.access) + ".";
   if (!f.note) return "Only you. It has no home note.";
   return f.sharing === "through-note"
     ? `Whoever can read “${f.note.title}”.`

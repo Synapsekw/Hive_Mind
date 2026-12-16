@@ -7,6 +7,7 @@
 // `Settings`.
 import { useId, useRef, useState } from "react";
 import { PanelDialog } from "../vault/PanelDialog";
+import { MemberActions } from "./MemberActions";
 import { RowMenu } from "./RowMenu";
 import type { Notice, Open } from "./Settings";
 import {
@@ -127,6 +128,14 @@ export function PeopleTab({
               <span className={s.role}>
                 {m.role === "owner" ? "Owner" : "Member"}
               </span>
+              {data.currentHive && (
+                <MemberActions
+                  hive={data.currentHive}
+                  name={data.hiveName}
+                  m={m}
+                  owner={data.isOwner}
+                />
+              )}
             </li>
           ))}
           {invitations.map((i) => (

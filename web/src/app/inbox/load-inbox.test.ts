@@ -22,6 +22,7 @@ const err = (message: string, code?: string): Res => ({
 function link(over: Record<string, unknown> = {}) {
   return {
     id: LINK,
+    files: [],
     tier: 3,
     created_at: "2026-11-22T09:00:00+00:00",
     proposed_by: "theirs",
@@ -111,11 +112,35 @@ afterEach(() => {
 });
 
 describe("toData", () => {
+  it("maps waiting items with the owner’s files, strips file internals and rejects malformed data", () => {
+    const data = toData(
+      answer({
+        waiting: [
+          link({
+            files: [{ name: "Scope.pdf", size: 42, storage_path: "private" }],
+          }),
+        ],
+        waiting_total: 1,
+      }),
+    );
+    expect(data?.waiting?.[0]?.files).toEqual([
+      { name: "Scope.pdf", size: 42 },
+    ]);
+    expect(data?.waitingTotal).toBe(1);
+    expect(
+      toData(answer({ waiting: [link({ files: [null] })], waiting_total: 1 })),
+    ).toBeNull();
+  });
+  it("rejects a link decision with unknown file consequences", () => {
+    for (const files of [null, undefined])
+      expect(toData(answer({ links: [link({ files })] }))).toBeNull();
+  });
   it("maps a full answer field by field", () => {
     expect(toData(answer())).toEqual({
       links: [
         {
           id: LINK,
+          files: [],
           tier: 3,
           createdAt: "2026-11-22T09:00:00+00:00",
           proposedBy: "theirs",
@@ -187,6 +212,7 @@ describe("toData", () => {
     expect(Object.keys(out!.links[0]!).sort()).toEqual(
       [
         "createdAt",
+        "files",
         "id",
         "mine",
         "proposedBy",

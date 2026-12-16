@@ -11,8 +11,19 @@
   /* The height of the banner of a hive that is being deleted; ClosingBanner.tsx measures it.
      The pages that are one window tall take it off their height. */
   --closing-banner: 0px;
+  --memory-read: #72dff5;
+  --memory-write: #ffbb4c;
+  --memory-present: #7fdfb3;
+  /* A popover's fill: the surface laid over itself, so about 99% opaque. One layer (90%) let the
+     text behind a menu show through its own. */
+  --pop: linear-gradient(var(--surface), var(--surface)), var(--surface);
 }
 
+[data-theme="light"] {
+  --memory-read: #086379;
+  --memory-write: #924800;
+  --memory-present: #087652;
+}
 * {
   box-sizing: border-box;
 }
@@ -23,15 +34,37 @@ body {
   padding: 0;
 }
 
-/* The page: one flat colour from the theme. */
+/* The page: one fixed gradient of dark greys, the same in every theme, over a solid colour. */
+html {
+  background-color: var(--bg);
+}
+
 body {
   min-height: 100vh;
-  background-color: var(--bg);
+  background: var(--page) fixed;
   color: var(--fg);
   font-family: var(--font-sans), system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
+}
+
+/* Shared by the document routes, including their loading and recovery states.
+   The map reserves the same navigation space over its full-bleed canvas. */
+[data-workspace] {
+  --workspace-pad: clamp(16px, 2.1vw, 34px);
+  display: flex;
+  gap: clamp(14px, 2vw, 32px);
+  padding: var(--workspace-pad) var(--workspace-pad) var(--workspace-pad) 14px;
+  min-height: calc(100dvh - var(--closing-banner));
+}
+
+@media (max-width: 699px) {
+  [data-workspace] {
+    --workspace-pad: 12px;
+    padding-inline: 5px 9px;
+    gap: 9px;
+  }
 }
 
 button,
@@ -46,7 +79,7 @@ textarea {
   outline-offset: 2px;
 }
 
-/* Print: dark text on white paper in either mode. The page takes the system colours with a
+/* Print: dark text on white paper. The page takes the system colours with a
    light scheme (Canvas, CanvasText), the card fill and glow go, and the text tokens follow
    CanvasText / GrayText. */
 @media print {
@@ -56,7 +89,6 @@ textarea {
     --glass: transparent !important;
     --glass2: transparent !important;
     --surface: transparent !important;
-    --card-tint: none !important;
     --active-bg: transparent !important;
   }
 
@@ -65,6 +97,10 @@ textarea {
     --fg2: CanvasText !important;
     --muted: GrayText !important;
     --quiet: GrayText !important;
+  }
+
+  html {
+    background: Canvas;
   }
 
   body {
@@ -120,5 +156,16 @@ textarea {
     animation-delay: 0s !important;
     transition-duration: 0.001s !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* A browser without backdrop blur: glass becomes a solid dark fill with the same line. */
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  :root {
+    --glass: #17181b;
+    --glass2: #17181b;
+    --surface: #18191c;
   }
 }

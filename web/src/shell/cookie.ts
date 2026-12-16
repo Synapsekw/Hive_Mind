@@ -19,7 +19,7 @@ export function lookCookie(look: Look, secure: boolean): string {
   return remember(LOOK_COOKIE, formatLook(look), secure);
 }
 
-/** The same for which sides are folded. */
+/** Remember the map inspector preference while keeping the legacy format. */
 export function foldCookie(fold: Fold, secure: boolean): string {
   return remember(FOLD_COOKIE, formatFold(fold), secure);
 }

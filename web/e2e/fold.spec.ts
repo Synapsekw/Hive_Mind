@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { HOSTILE_TITLE } from "../src/map/fixture";
+import { freeArea } from "./mapPoint";
 
 // The test server's origin; keep in step with the port in playwright.config.ts.
 const ORIGIN = "http://localhost:3100";
@@ -19,6 +20,16 @@ async function setFold(context: BrowserContext, fold: string) {
 
 async function open(page: Page, path = "/dev/map") {
   await page.goto(path, { waitUntil: "networkidle" });
+  if (path.startsWith("/dev/map")) {
+    await page.getByRole("button", { name: "Search and filter" }).click();
+    await page.locator("#hv-search").blur();
+  }
+  // These checks start expanded unless testing a saved compact preference.
+  const cookie = (await page.context().cookies()).find(
+    (c) => c.name === "hive-fold",
+  );
+  const expand = page.getByRole("button", { name: "Unfold navigation" });
+  if (!cookie && (await expand.isVisible())) await expand.click();
   await expect(
     page.getByRole("complementary", { name: "Navigation" }),
   ).toBeVisible();
@@ -75,7 +86,7 @@ for (const path of ["/dev/map", "/dev/vault"]) {
 
     await button.click();
     await expect(html(page)).toHaveAttribute("data-rail", "shut");
-    await widthIs(leftRail(page), 60);
+    await widthIs(leftRail(page), 44);
     const folded = page.getByRole("button", { name: "Unfold navigation" });
     await expect(folded).toHaveAttribute("aria-expanded", "false");
 
@@ -93,7 +104,7 @@ for (const path of ["/dev/map", "/dev/vault"]) {
     await open(page, path);
     await page.keyboard.press("[");
     await expect(html(page)).toHaveAttribute("data-rail", "shut");
-    await widthIs(leftRail(page), 60);
+    await widthIs(leftRail(page), 44);
     await page.keyboard.press("[");
     await expect(html(page)).toHaveAttribute("data-rail", "open");
 
@@ -121,19 +132,25 @@ test("a reload keeps the fold: the server already draws it", async ({
   await context.clearCookies();
   const plain = await page.request.get("/dev/map");
   const tag2 = /<html\b[^>]*>/.exec(await plain.text())?.[0] ?? "";
-  expect(tag2).toContain('data-rail="open"');
+  expect(tag2).toContain('data-rail="shut"');
   expect(tag2).toContain('data-panel="shut"');
 
-  // And after a real fold and reload, the browser sends the cookie it wrote.
+  // Temporary labels never write a preference. Only the inspector persists.
   await context.clearCookies();
   await open(page);
   await page.getByRole("button", { name: "Fold navigation" }).click();
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
+  expect(
+    (await context.cookies(ORIGIN)).find((c) => c.name === "hive-fold"),
+  ).toBeUndefined();
+  await page.keyboard.press("]");
   await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Search and filter" }).click();
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
-  await widthIs(leftRail(page), 60);
+  await widthIs(leftRail(page), 44);
+  await expect(html(page)).toHaveAttribute("data-panel", "open");
   const cookies = await context.cookies(ORIGIN);
-  expect(cookies.find((c) => c.name === "hive-fold")?.value).toBe("shut.shut");
+  expect(cookies.find((c) => c.name === "hive-fold")?.value).toBe("shut.open");
 });
 
 test("folded, every destination and the account and agents buttons keep their names", async ({
@@ -142,7 +159,7 @@ test("folded, every destination and the account and agents buttons keep their na
 }) => {
   await setFold(context, "shut.open");
   await open(page);
-  await widthIs(leftRail(page), 60);
+  await widthIs(leftRail(page), 44);
   const nav = page.getByRole("navigation", { name: "Main" });
   for (const name of ["Map", "Vault", "Gallery", "Inbox", "Settings"]) {
     const link = nav.getByRole("link", { name: new RegExp(`^${name}`) });
@@ -165,9 +182,10 @@ test("typing [ in the search field does not fold and lands in the field", async 
     exact: true,
   });
   await search.click();
+  await expect(html(page)).toHaveAttribute("data-rail", "shut");
   await page.keyboard.type("a[b]c");
   await expect(search).toHaveValue("a[b]c");
-  await expect(html(page)).toHaveAttribute("data-rail", "open");
+  await expect(html(page)).toHaveAttribute("data-rail", "shut");
   await expect(html(page)).toHaveAttribute("data-panel", "shut");
 });
 
@@ -181,9 +199,9 @@ test("a window narrower than 700 px does not fold and shows no fold button", asy
   await expect(railButton(page)).toBeHidden();
   await expect(panelButton(page)).toBeHidden();
   await expect(todayButton(page)).toBeHidden();
-  // The rail is not the 60 px strip: it keeps its labels.
+  // On a phone the rail remains a compact row of icons with accessible names.
   const box = (await leftRail(page).boundingBox())!;
-  expect(box.width).toBeGreaterThan(100);
+  expect(box.width).toBeLessThan(60);
   await expect(
     page
       .getByRole("navigation", { name: "Main" })
@@ -195,24 +213,24 @@ test("a window narrower than 700 px does not fold and shows no fold button", asy
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
   await expect(html(page)).toHaveAttribute("data-panel", "shut");
   const box2 = (await leftRail(page).boundingBox())!;
-  expect(box2.width).toBeGreaterThan(100);
+  expect(box2.width).toBeLessThan(60);
 });
 
 // ---- The right panel ----
 
-test("the page starts with the panel hidden, and Today opens it and Close details shuts it", async ({
+test("the page starts with the panel hidden; ] opens it and Close details shuts it", async ({
   page,
 }) => {
   await open(page);
   await expect(html(page)).toHaveAttribute("data-panel", "shut");
   await expect(rightPanel(page)).toBeHidden();
-  await expect(todayButton(page)).toHaveAttribute("aria-expanded", "false");
 
-  await todayButton(page).click();
+  await page.keyboard.press("]");
   await expect(html(page)).toHaveAttribute("data-panel", "open");
   await expect(rightPanel(page)).toBeVisible();
   expect((await rightPanel(page).boundingBox())!.width).toBeGreaterThan(150);
-  await expect(todayButton(page)).toHaveAttribute("aria-expanded", "true");
+  // The Today button zooms the map; it neither opens nor follows the side panel.
+  await expect(todayButton(page)).toHaveAttribute("aria-expanded", "false");
 
   await panelButton(page).click();
   await expect(html(page)).toHaveAttribute("data-panel", "shut");
@@ -237,14 +255,14 @@ test("the ] key toggles the panel, and holding it toggles once", async ({
   await expect(html(page)).toHaveAttribute("data-panel", "open");
 });
 
-test("a cookie of open.open starts with the panel open", async ({
+test("a restored open panel does not reserve space without a selection", async ({
   page,
   context,
 }) => {
   await setFold(context, "open.open");
   await open(page);
   await expect(html(page)).toHaveAttribute("data-panel", "open");
-  await expect(rightPanel(page)).toBeVisible();
+  await expect(rightPanel(page)).toBeHidden();
 });
 
 test("] does nothing on a page without a panel", async ({ page }) => {
@@ -293,7 +311,7 @@ test("the Today button's dot shows only when something waits, in the accent colo
   const [bg, acc] = await page.evaluate(() => {
     const d = document.querySelector('[class*="todayBtnDot"]')!;
     const probe = document.createElement("span");
-    probe.style.color = "var(--acc)";
+    probe.style.color = "var(--on-brand)";
     document.body.append(probe);
     const c = getComputedStyle(probe).color;
     probe.remove();
@@ -304,7 +322,7 @@ test("the Today button's dot shows only when something waits, in the accent colo
     "color",
     await page.evaluate(() => {
       const probe = document.createElement("span");
-      probe.style.color = "var(--muted)";
+      probe.style.color = "var(--on-brand)";
       document.body.append(probe);
       const c = getComputedStyle(probe).color;
       probe.remove();
@@ -325,47 +343,6 @@ test("the Today button's name carries today's count and how many need you", asyn
   await expect(todayButton(page)).toHaveAccessibleName(
     /^Today, \d+ notes? written or changed, 2 need you$/,
   );
-});
-
-test("a By person row is a button that adds that person to the filter and narrows the count", async ({
-  page,
-  context,
-}) => {
-  // The rail folded leaves room for the chip.
-  await setFold(context, "shut.open");
-  await open(page);
-  await expect(countText(page)).toHaveText(/^\d+ items$/);
-  const person = rightPanel(page).getByRole("button", { name: /^Ahmed/ });
-  await expect(person).toHaveAttribute("aria-pressed", "false");
-  await person.click();
-  await expect(person).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    page.getByRole("button", { name: "Remove Ahmed", exact: true }),
-  ).toBeVisible();
-  await expect(countText(page)).toHaveText(/^\d+ of \d+ shown$/);
-
-  await person.click();
-  await expect(person).toHaveAttribute("aria-pressed", "false");
-  await expect(
-    page.getByRole("button", { name: "Remove Ahmed", exact: true }),
-  ).toHaveCount(0);
-  await expect(countText(page)).toHaveText(/^\d+ items$/);
-});
-
-test("shutting the panel from a focused By person row ends the preview and moves focus to the Today button", async ({
-  page,
-  context,
-}) => {
-  await setFold(context, "open.open");
-  await open(page);
-  const canvas = page.locator("[data-map-canvas]");
-  const person = rightPanel(page).getByRole("button", { name: /^Ahmed/ });
-  await person.focus();
-  await expect(canvas).toHaveAttribute("data-preview", /^member:/);
-  await page.keyboard.press("]");
-  await expect(html(page)).toHaveAttribute("data-panel", "shut");
-  await expect(canvas).toHaveAttribute("data-preview", "");
-  await expect(todayButton(page)).toBeFocused();
 });
 
 // ---- Folding keeps the map's view, and nothing collides ----
@@ -391,10 +368,13 @@ test("folding the rail or opening the panel keeps a zoomed-in view zoomed in", a
   await expect.poll(() => zoomPct(page)).toBeGreaterThan(100);
   const zoomed = await zoomPct(page);
 
-  // Fold the rail and back, then open the panel and shut it again.
+  // Zoom has dismissed the labels. Open and close them without moving the map.
+  await expect(html(page)).toHaveAttribute("data-rail", "shut");
+  await railButton(page).click();
+  await expect(html(page)).toHaveAttribute("data-rail", "open");
   await railButton(page).click();
   await expect(html(page)).toHaveAttribute("data-rail", "shut");
-  await widthIs(leftRail(page), 60);
+  await widthIs(leftRail(page), 44);
   await settle(page);
   expect(await zoomPct(page), "folded rail").toBeGreaterThan(100);
   await railButton(page).click();
@@ -402,7 +382,7 @@ test("folding the rail or opening the panel keeps a zoomed-in view zoomed in", a
   await settle(page);
   expect(await zoomPct(page), "unfolded rail").toBeGreaterThan(100);
 
-  await todayButton(page).click();
+  await page.keyboard.press("]");
   await expect(html(page)).toHaveAttribute("data-panel", "open");
   await settle(page);
   expect(await zoomPct(page), "opened panel").toBeGreaterThan(100);
@@ -434,10 +414,15 @@ for (const fold of ["open.open", "shut.open", "open.shut", "shut.shut"]) {
     await expect(list).toHaveCount(0);
     await expect(countText(page)).toHaveText(/^\d+ of \d+ shown$/);
 
-    // The filter is in the bar, wholly above the stage, so it can never run under the zoom control.
+    // The filter is in the bar, wholly above the free area the map is fitted into (the canvas
+    // runs under the bar), so it can never run under the zoom control.
     const a = (await topBar(page).locator("[data-filter-bar]").boundingBox())!;
-    const stage = (await page.locator("[data-map-stage]").boundingBox())!;
-    expect(a.y + a.height).toBeLessThanOrEqual(stage.y + 0.5);
+    const free = await freeArea(page);
+    expect(a.y + a.height).toBeLessThanOrEqual(free.y);
+    const zoom = (await page
+      .getByRole("group", { name: "Zoom" })
+      .boundingBox())!;
+    expect(a.y + a.height).toBeLessThanOrEqual(zoom.y);
     await expect(
       page.locator("[data-map-stage] [data-filter-bar]"),
     ).toHaveCount(0);

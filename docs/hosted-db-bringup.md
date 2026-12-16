@@ -71,6 +71,11 @@ deleted is in [Hive deletion](#hive-deletion).
   They add agent sessions and session notes, `files.kind`, file references, `file_set_home` and
   personal gallery folders. `scripts/setup-session-sweep.sh` has been run: job
   `close-idle-sessions` every 15 minutes (pg_cron was already on).
+- Vault sync's migration `20261126092902_vault_sync` is applied (2026-11-27) with
+  `supabase db query --linked -f <file>` in one transaction, with its version recorded in the same
+  file: `db push` refused because `20261126090032_files_bucket_2gb` (from the unmerged
+  `vault-files-import` worktree) was already applied. The Edge Function `sync-session` is deployed
+  with JWT verification off, and `purge-hives` was redeployed with the orphan pass.
 - The Edge Function `mcp` (the remote connector) is deployed, with JWT verification off. It uses
   the same two secrets as `agent-session` and needs no other. The deployed `agent-session` is
   still the build from before its signing code moved to `_shared/`; behaviour is the same.
@@ -258,6 +263,78 @@ publishable key. Put them in `web/.env.local` (copy `web/.env.example`) and run 
   project's mail settings: see [Invitation email](#invitation-email). On a project without
   them the invitation is still saved, and Settings answers "Invitation saved, but the email
   could not be sent. Use Send again."
+
+## Import a vault's files
+
+The files a vault's notes mention go into the gallery with
+`pnpm import:files "<vault folder>" Main --dry-run` (report only), then without `--dry-run`.
+It signs in as you (email and password, or `HIVE_PERSON_EMAIL` / `HIVE_PERSON_PASSWORD`),
+uploads by resumable upload, and can be stopped and run again. If you are in more than one
+hive, add `--hive "<name>"` to say which one the files go into (the same flag works on
+`pnpm import:vault`). Files up to 2 GB: the bucket
+allows that since `files_bucket_2gb`, and the project-wide limit in the dashboard
+(Storage → Settings → Upload file size limit) must be at least 2 GB too.
+
+**First real run: try 1 to 3 files first.** Point the import at one folder or file with
+`--include <folder or file>` and use `--concurrency 3` or lower. Pick files that prove the
+risky parts:
+
+- [ ] A file whose name has spaces and `( ) + , ;` (such a name is kept as it is in the key).
+- [ ] A file over 50 MB. This proves the project-wide upload limit in the dashboard was raised.
+- [ ] Stop one upload partway (Ctrl-C), then run the same command again. An interrupted file
+      starts again from byte 0 on the next run; nothing is left half-registered.
+- [ ] Open each imported file in the gallery and check it opens.
+
+Then run it over the whole vault. After a run, check in the SQL editor (replace `<member>` and
+`<workspace>` with your member id and workspace id):
+
+```sql
+-- every imported files row has an object in storage (expect 0 rows)
+select f.storage_path from public.files f
+ where f.storage_path like '<member>/<workspace>/%'
+   and not exists (select 1 from storage.objects o
+                    where o.bucket_id = 'files' and o.name = f.storage_path);
+
+-- every object under your folder has a files row (expect 0 rows)
+select o.name from storage.objects o
+ where o.bucket_id = 'files' and o.name like '<member>/<workspace>/%'
+   and not exists (select 1 from public.files f where f.storage_path = o.name);
+
+-- every file is homed on a note (expect 0 rows)
+select id, storage_path from public.files
+ where workspace_id = '<workspace>' and note_id is null;
+```
+
+### Tidy: clutter, dates, deliverables, previews
+
+Needs the `gallery_tidy` migration on the project. LibreOffice (`/opt/homebrew/bin/soffice`, or
+`SOFFICE=<path>`) makes the PDF copies of Office files. Each command first with `--dry-run`:
+
+1. `pnpm import:files "<vault folder>" Main --backfill` gives files imported before this change
+   their vault path and modified date. Run it before `--prune`.
+2. `pnpm import:files "<vault folder>" Main --prune` lists your files whose type is on the skip
+   list (scripts, build files, archives, configs) by vault path, with their size and the notes
+   that lose a reference, then asks you to type `delete`. `--yes-delete` skips the question (no
+   terminal). It only offers files with a recorded vault path, so never a file you uploaded by
+   hand in the gallery or one an agent saved; a clutter file without a recorded path is counted
+   in a line telling you to run `--backfill` first. It covers the whole workspace, whatever the
+   folder argument (and `--include` / `--exclude`) say.
+3. `pnpm import:files "<vault folder>" Main --deliverables outputs` also imports the documents
+   under `outputs/` that no note mentions (`html htm pdf pptx ppt docx doc xlsx xls csv`,
+   leaving out `_source`, `_superseded`, `node_modules`, `dist`, `build`, `assets`), and makes
+   preview copies (an Office file's PDF, one self-contained page of a multi-file deck) under
+   `<member>/<workspace>/.previews/`. A failed preview is listed with its reason and tried again
+   on the next run.
+
+After a run, the checks above still hold, with `.previews/` left out of the second one, plus:
+
+```sql
+-- every preview_path has its object (expect 0 rows)
+select f.id, f.preview_path from public.files f
+ where f.workspace_id = '<workspace>' and f.preview_path is not null
+   and not exists (select 1 from storage.objects o
+                    where o.bucket_id = 'files' and o.name = f.preview_path);
+```
 
 ## Hosting and the connector
 
@@ -722,6 +799,16 @@ select hive_id, name, requested_at, purged_at from public.deleted_hives order by
 Run it in the SQL editor; the API roles cannot read that table. The hosted API ends a
 statement after 8 seconds. The steps are sized for that, but it has not been measured on a
 large real hive, so watch the first erase of one.
+
+## Mac app
+
+The Mac app (`desktop/`) needs no change on the server: it uses the existing sync key,
+`sync-session` and the `sync_*` functions. A release is built on a Mac with a Developer ID
+certificate and Apple notarizing credentials in the shell, with the site address, project URL
+and publishable key passed as `HIVE_SITE_URL`, `HIVE_SUPABASE_URL` and `HIVE_PUBLISHABLE_KEY`.
+`pnpm --filter @hive-mind/desktop release` signs, notarizes and publishes the universal `.dmg` and
+`.zip` and `latest-mac.yml` to this repo's GitHub releases; installed apps update from there. The
+steps are in `desktop/README.md`.
 
 ## What is proven, and what is not
 

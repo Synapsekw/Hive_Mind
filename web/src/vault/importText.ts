@@ -5,13 +5,13 @@ export const IMPORT = "Import a folder";
 /** The bar's one menu of the rare ways in, and the import's line in it. */
 export const ADD_NOTES = "Add notes";
 export const IMPORT_LINE =
-  "Markdown notes from your computer. Each arrives private.";
+  "Markdown notes from your computer. Private by default. Review existing paths first.";
 export const CLOSE = "Close";
 export const CHOOSE = "Choose a folder";
 export const CHOOSE_ANOTHER = "Choose another folder";
 export const FOLDER_INPUT = "Folder to import";
 export const INTRO =
-  "Choose a folder of markdown notes. Each note arrives private, at its path inside the folder. Other files are left out.";
+  "Choose a folder of markdown notes. New notes start private. Review folder rules before sharing. Other files are left out.";
 export const UNSUPPORTED =
   "This browser did not say where the files sit inside the folder, so the folder cannot be imported here. Try another browser.";
 export const NO_NOTES = "There are no markdown notes in that folder.";
@@ -46,7 +46,7 @@ export const HALTED =
 export const SKIPPED_PATHS = "Skipped: over 1 MB";
 export const FAILED_PATHS = "Failed";
 export const AGAIN =
-  "Importing the same folder into the same workspace again saves only what is missing or changed.";
+  "Import the folder again to review remaining paths. Existing notes stay as they are.";
 
 /** How many paths a list shows before "and N more". */
 export const SHOWN = 50;

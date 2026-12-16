@@ -15,6 +15,14 @@ import {
   REVOKE_INVITATION,
   REVOKE_ITEM,
   SEND_AGAIN,
+  SYNC_KEY_STEP,
+  SYNC_KEY_TITLE,
+  SYNC_MAKE,
+  SYNC_NEW_KEY_REVOKES,
+  SYNC_NONE,
+  SYNC_RUNS,
+  SYNC_REVOKE,
+  SYNC_TOO_BIG,
   envLine,
   foldedAgents,
   inviteNotice,
@@ -51,13 +59,14 @@ async function open(page: Page, query = "", strict = true) {
       throw new Error(`unexpected dialog: ${d.message()}`);
     });
   await page.goto(`/dev/settings${query}`, { waitUntil: "networkidle" });
+  await expect(page.locator("html")).toHaveAttribute("data-settings-ready", "");
   await expect(page.getByRole("main", { name: "Settings" })).toBeVisible();
 }
 
 /** Opens a Settings tab by its name (each name is followed by its count). */
 async function openTab(
   page: Page,
-  name: "Agents" | "Workspaces" | "Topics" | "People" | "Hive",
+  name: "Agents" | "Workspaces" | "Sync" | "Topics" | "People" | "Hive",
 ) {
   await page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 }
@@ -93,7 +102,10 @@ const connectForm = (page: Page) =>
 const connectDialog = (page: Page) =>
   page.getByRole("dialog", { name: CONNECT_TITLE });
 /** The agents that no longer work, folded under the active ones. */
-const fold = (page: Page) => section(page, "Agents").locator("details");
+const fold = (page: Page) =>
+  section(page, "Agents")
+    .locator("details")
+    .filter({ hasText: /revoked or expired agent/ });
 const foldSummary = (page: Page) => fold(page).locator("summary");
 const offRow = (page: Page, name: string) =>
   rows(page, "Revoked or expired agents").filter({ hasText: name });
@@ -187,6 +199,7 @@ test("the rail marks Settings; the tabs show with counts; Agents is open; revoke
   await expect(tablist.getByRole("tab")).toHaveText([
     "Agents 2",
     "Workspaces 2",
+    "Sync 1",
     `Topics ${DATA.topics.length}`,
     "People 5",
     "Hive",
@@ -381,7 +394,7 @@ test("the token dialog: shown once, not closed by Escape or a click outside; Cop
   await expect(field).toHaveAttribute("spellcheck", "false");
   await expect(box).toContainText("What to do with it");
   await expect(box).toContainText(envLine(TOKEN));
-  await expect(box).toContainText(MCP_COMMAND);
+  await expect(box).toContainText(MCP_COMMAND.split(" -- ")[1]!);
   await expect(box).toContainText(
     "Then give the agent the instruction file from docs/agent-integration.md, section 5.",
   );
@@ -835,7 +848,7 @@ test("inviting never adds a member; when the email could not be sent the notice 
   await expect(notice(page)).toHaveText(
     "Invitation saved, but the email could not be sent. Wait two minutes, then use Send again.",
   );
-  await expect(main(page)).not.toContainText("added");
+  await expect(main(page).getByRole("tabpanel")).not.toContainText("added");
 
   // Send again on that invitation sends it, and the notice that it was not sent goes.
   const mira = invitationRow(page, "Mira");
@@ -2584,6 +2597,7 @@ test("?tab=hive for a member opens Agents", async ({ page }) => {
     await expect(main(page).getByRole("tablist").getByRole("tab")).toHaveText([
       "Agents 2",
       "Workspaces 2",
+      "Sync 1",
       "People 3",
     ]);
     await expect(tabOf(page, "Agents")).toHaveAttribute(
@@ -2592,4 +2606,222 @@ test("?tab=hive for a member opens Agents", async ({ page }) => {
     );
     await expect(section(page, "Agents")).toBeVisible();
   }
+});
+
+// ---- Sync ----
+
+const syncRow = (page: Page, name: string) =>
+  rows(page, "Sync keys").filter({ hasText: name });
+const syncDialog = (page: Page) =>
+  page.getByRole("dialog", { name: SYNC_KEY_TITLE });
+
+test("the Sync tab has a row per workspace: the live key's last use, and No sync key where there is none", async ({
+  page,
+}) => {
+  await open(page, "?tab=sync");
+  await expect(tabOf(page, "Sync")).toHaveAttribute("aria-selected", "true");
+  await expect(rows(page, "Sync keys")).toHaveCount(2);
+  await expect(syncRow(page, MAIN.name)).toContainText(
+    "Last used 23 Nov, 11:00",
+  );
+  await expect(syncRow(page, DRA.name)).toContainText(SYNC_NONE);
+  // Three runs, newest first, counts only.
+  await expect(rows(page, SYNC_RUNS)).toHaveCount(3);
+  await expect(rows(page, SYNC_RUNS).nth(0)).toContainText(
+    "1 too big · 40 deletions held back",
+  );
+  await expect(rows(page, SYNC_RUNS).nth(2)).toContainText("stopped: offline");
+  // The latest run's too-big files.
+  await expect(
+    main(page).getByRole("heading", { name: SYNC_TOO_BIG }),
+  ).toBeVisible();
+  await expect(rows(page, SYNC_TOO_BIG)).toHaveText(["talks/keynote.key"]);
+  // Opening the tab and looking asked the server for nothing.
+  expect(await calls(page)).toEqual([]);
+});
+
+test("Make a sync key shows the key once with the setup command; Done closes it", async ({
+  page,
+}) => {
+  await open(page, "?tab=sync");
+  await pick(syncRow(page, DRA.name), SYNC_MAKE);
+  const dialog = syncDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Key")).toHaveValue(`hsync_${"0".repeat(64)}`);
+  await expect(dialog).toContainText(SYNC_KEY_STEP);
+  await expect(dialog).toContainText("node sync/src/cli.ts setup --url");
+  await expect(dialog).toContainText('--folder "<your vault folder>"');
+  // The key is in the field and nowhere else: no storage, address or history.
+  const keep = await stored(page);
+  expect(keep).not.toContain("hsync_");
+  // Escape does nothing; only Done closes it.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toHaveCount(0);
+  // The focus goes back to the row's menu button, not to the page.
+  await expect(moreButton(syncRow(page, DRA.name))).toBeFocused();
+  await expect(page.getByText("hsync_")).toHaveCount(0);
+  expect(await calls(page)).toEqual(
+    [["createSyncKey", [DRA.id]]].map(([name, args]) => ({ name, args })),
+  );
+  // Issuing a setup key alone never activates it.
+  await expect(syncRow(page, DRA.name)).toContainText(SYNC_NONE);
+  await expect(tabOf(page, "Sync")).toHaveText("Sync 1");
+});
+
+test("making a key over a live one asks first and says it revokes the current key", async ({
+  page,
+}) => {
+  await open(page, "?tab=sync");
+  const row = syncRow(page, MAIN.name);
+  await pick(row, SYNC_MAKE);
+  await expect(row).toContainText(SYNC_NEW_KEY_REVOKES);
+  expect(await calls(page)).toEqual([]);
+  await row.getByRole("button", { name: "Keep" }).click();
+  await expect(row).not.toContainText(SYNC_NEW_KEY_REVOKES);
+  await pick(row, SYNC_MAKE);
+  await page.waitForTimeout(600);
+  await row.getByRole("button", { name: "Make key" }).click();
+  await expect(syncDialog(page)).toBeVisible();
+});
+
+test("Revoke sync key asks, then revokes", async ({ page }) => {
+  await open(page, "?tab=sync");
+  const row = syncRow(page, MAIN.name);
+  await pick(row, SYNC_REVOKE);
+  await page.waitForTimeout(600);
+  await row.getByRole("button", { name: "Revoke", exact: true }).click();
+  await expect(row).toContainText(SYNC_NONE);
+  await expect(moreButton(row)).toBeFocused();
+  await expect(tabOf(page, "Sync")).toHaveText("Sync 0");
+  expect((await calls(page)).map((c) => c.name)).toEqual(["revokeSyncKey"]);
+});
+
+test("a refused sync key says so", async ({ page }) => {
+  await open(page, "?tab=sync&fail=1");
+  await pick(syncRow(page, DRA.name), SYNC_MAKE);
+  await expect(syncRow(page, DRA.name)).toContainText(FAILED);
+  await expect(syncDialog(page)).toHaveCount(0);
+  await expect(moreButton(syncRow(page, DRA.name))).toBeFocused();
+});
+
+test("deleting a workspace with a live sync key is refused in the sync key's words", async ({
+  page,
+}) => {
+  await open(page);
+  await openTab(page, "Workspaces");
+  const main = rows(page, "Workspaces").filter({ hasText: MAIN.name });
+  await askDelete(main);
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(main).toContainText(
+    "Revoke this workspace's sync key first (Settings → Sync).",
+  );
+  await expect(main).not.toContainText("agents first");
+});
+
+test("the too-big list names the workspace of the latest run", async ({
+  page,
+}) => {
+  await open(page, "?tab=sync");
+  await expect(
+    main(page).getByRole("heading", { name: SYNC_TOO_BIG }),
+  ).toContainText(MAIN.name);
+});
+
+test("Mac preview can be cancelled and an adoption needs an explicit choice", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      hiveDesktop: {
+        version: 2,
+        chooseFolder: async () => "~/Sample",
+        scan: async () => ({
+          manifest: [
+            { path: "Cloud.md", sha256: "a".repeat(64) },
+            { path: "new.md", sha256: "b".repeat(64) },
+          ],
+          excluded: [],
+          id: "preview",
+        }),
+        status: async () => ({
+          state: "idle",
+          folder: null,
+          workspaceId: null,
+          lastAt: null,
+          held: 0,
+          progress: null,
+        }),
+        onStatus: () => () => {},
+        syncNow: async () => {},
+        stop: async () => {},
+        confirmDeletes: async () => {},
+        saveKey: async () => "not-stored",
+      },
+    });
+  });
+  await open(page, "?tab=sync");
+  const preview = async () => {
+    await page.getByRole("button", { name: "Choose folder…" }).click();
+    await page.getByRole("button", { name: "Preview changes" }).click();
+    await expect(page.getByText("~/Sample → Main")).toBeVisible();
+    await expect(page.getByText("Workspace " + MAIN.id)).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", { name: /matching cloud/ }),
+    ).not.toBeChecked();
+  };
+  await preview();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(await calls(page)).toEqual([]);
+  await preview();
+  await page.getByRole("checkbox", { name: /matching cloud/ }).check();
+  await page
+    .getByRole("button", { name: "Replace connection and sync" })
+    .click();
+  await expect(
+    page.getByText(/previous connection was left in place/),
+  ).toBeVisible();
+  expect(await calls(page)).toEqual([
+    { name: "createSyncKey", args: [MAIN.id, "Cloud.md"] },
+  ]);
+});
+
+test("Mac folder change previews without restarting and an old Mac leaves its replacement active", async ({
+  page,
+}) => {
+  await page.addInitScript((workspaceId) => {
+    Object.assign(window, {
+      hiveDesktop: {
+        version: 2,
+        chooseFolder: async () => "~/Replacement",
+        scan: async () => ({ manifest: [], excluded: [], id: "preview" }),
+        status: async () => ({
+          state: "synced",
+          folder: "~/Old",
+          workspaceId,
+          keyId: "superseded",
+          lastAt: null,
+          held: 0,
+          progress: null,
+        }),
+        onStatus: () => () => {},
+        syncNow: async () => {},
+        stop: async () => {},
+        confirmDeletes: async () => {},
+        saveKey: async () => "ok",
+      },
+    });
+  }, MAIN.id);
+  await open(page, "?tab=sync");
+  await page.getByRole("button", { name: "Change folder" }).click();
+  await expect(page.getByText("~/Replacement → Main")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByText("~/Old")).toBeVisible();
+  const stop = page.getByRole("button", { name: "Stop syncing on this Mac" });
+  await stop.click();
+  await page.waitForTimeout(600);
+  await stop.click();
+  await expect(page.getByText(/Other connections are unchanged/)).toBeVisible();
+  expect(await calls(page)).toEqual([]);
 });

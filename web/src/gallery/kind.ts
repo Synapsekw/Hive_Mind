@@ -1,4 +1,4 @@
-// What a file is, for showing it. Mirrors public.file_kind in the file_links migration; both are
+// What a file is, for showing it. Mirrors public.file_kind after gallery_tidy; both are
 // tested against tests/fixtures/kind-cases.json. The loader reads the stored column; this is for
 // the fixture and the upload dialog's preview of what a file will be.
 import type { Kind } from "./types";
@@ -16,8 +16,13 @@ export const KIND_LABEL: Record<Kind, string> = {
   doc: "Documents",
   text: "Text",
   csv: "CSV",
+  web: "Web",
+  video: "Video",
+  audio: "Audio",
   other: "Other",
 };
+
+export const KINDS = Object.keys(KIND_LABEL) as Kind[];
 
 /** Kinds whose declared type must agree with the extension. */
 const CHECKED = new Map<string, [Kind, string[]]>([
@@ -31,12 +36,28 @@ const CHECKED = new Map<string, [Kind, string[]]>([
   ["md", ["text", ["text/markdown", "text/plain"]]],
   ["txt", ["text", ["text/markdown", "text/plain"]]],
   ["csv", ["csv", ["text/csv", "text/plain"]]],
+  // A page only when it was declared one: a browser upload of .html is stored as bytes
+  // (mime.ts), so it stays "other" and is only ever downloaded.
+  ["html", ["web", ["text/html"]]],
+  ["htm", ["web", ["text/html"]]],
 ]);
-/** Kinds only ever downloaded: the extension alone decides. */
+/** Kinds the extension alone decides. */
 const BY_NAME = new Map<string, Kind>([
   ["pptx", "slides"],
+  ["ppt", "slides"],
   ["xlsx", "sheet"],
+  ["xls", "sheet"],
   ["docx", "doc"],
+  ["doc", "doc"],
+  ["rtf", "doc"],
+  ["mp4", "video"],
+  ["mov", "video"],
+  ["webm", "video"],
+  ["m4v", "video"],
+  ["mp3", "audio"],
+  ["m4a", "audio"],
+  ["wav", "audio"],
+  ["ogg", "audio"],
 ]);
 
 function extension(name: string): string {
@@ -59,3 +80,12 @@ export function kindLabel(kind: Kind, name: string): string {
   const ext = extension(name);
   return /^[a-z0-9]{1,5}$/.test(ext) ? ext.toUpperCase() : "FILE";
 }
+
+/** The largest web page the viewer shows, original or copy. */
+export const WEB_VIEW_MAX = 60 * 1024 * 1024;
+/** Kinds whose preview is a PDF copy made at import. */
+export const OFFICE: ReadonlySet<Kind> = new Set<Kind>([
+  "slides",
+  "doc",
+  "sheet",
+]);

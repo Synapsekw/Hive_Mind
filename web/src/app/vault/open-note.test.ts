@@ -104,6 +104,14 @@ function world(opts: {
   };
 }
 
+it("scopes note bodies to the selected hive on an in-place open", async () => {
+  const t = stub(world({ note: [row(MINE)] }));
+  await openNoteIn(t.db, MINE);
+  expect(t.calls.find((c) => c.table === "notes")?.ops).toContainEqual([
+    "eq",
+    ["hive_id", HIVE],
+  ]);
+});
 describe("readOpenNote and toOpen", () => {
   it("answers missing when no row comes back", async () => {
     const t = stub(world({ note: [] }));

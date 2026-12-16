@@ -42,7 +42,7 @@ export type MapNode = {
   topics?: string[];
 };
 
-export type View = "rings" | "timeline" | "orbit";
+export type View = "rings" | "timeline";
 export type NodeKind = "root" | "hub" | "note" | "file" | "agent";
 
 export type ModelNode = {
@@ -97,3 +97,24 @@ export type Activity = {
 
 /** Agent-written notes and files per Timeline column and member, by created date. */
 export type AgentColumn = { column: number; member: string; count: number };
+
+/**
+ * The `map_writes` answer: write history of the notes the caller can read, from `note_versions`.
+ * A note the caller cannot read is in none of the three parts.
+ */
+export type MapWrites = {
+  /** Writes per note id in the last 24 hours. A note with none is absent. */
+  counts: Record<string, number>;
+  /** The newest writes, newest first, at most 50. `agent_id` only on the caller's own notes. */
+  recent: {
+    note_id: string;
+    at: string;
+    member_id: string;
+    by_agent: boolean;
+    agent_id: string | null;
+  }[];
+  /** Writes per note per UTC day (`YYYY-MM-DD`) over the last 28 days. */
+  days: { note_id: string; day: string; count: number }[];
+};
+
+export const EMPTY_WRITES: MapWrites = { counts: {}, recent: [], days: [] };

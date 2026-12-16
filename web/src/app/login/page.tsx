@@ -1,7 +1,6 @@
-import { Logo } from "../../brand/Logo";
+import { AccessFrame } from "./AccessFrame";
 import { LoginForm } from "./login-form";
 import { afterSignIn } from "./next";
-import styles from "./login.module.css";
 
 export default async function LoginPage({
   searchParams,
@@ -19,19 +18,12 @@ export default async function LoginPage({
   );
 
   return (
-    <main className={styles.page}>
-      <div className={styles.panel}>
-        <div className={styles.brand}>
-          <h1 className={styles.name}>
-            <Logo />
-          </h1>
-        </div>
-        <LoginForm
-          configured={configured}
-          linkExpired={linkExpired}
-          next={afterSignIn(next)}
-        />
-      </div>
-    </main>
+    <AccessFrame title="Sign in">
+      <LoginForm
+        configured={configured}
+        linkExpired={linkExpired}
+        next={afterSignIn(next)}
+      />
+    </AccessFrame>
   );
 }

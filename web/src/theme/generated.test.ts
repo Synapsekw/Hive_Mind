@@ -24,8 +24,9 @@ describe("generated files", () => {
     expect(out.indexOf(":root {")).toBeLessThan(
       out.indexOf('[data-theme="honey"] {'),
     );
-    expect(out.match(/\[data-theme="/g)).toHaveLength(8);
-    expect(out).toContain('[data-theme="paper"] {\n  color-scheme: light;');
+    expect(out.match(/\[data-theme="/g)).toHaveLength(7);
+    expect(out).not.toContain('data-theme="paper"');
+    expect(out.match(/--page:/g)).toHaveLength(1);
     expect(out).not.toMatch(/data-mode|data-reach|data-dots|data-scope/);
     expect(out).not.toMatch(/NaN|undefined/);
   });

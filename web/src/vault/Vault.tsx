@@ -1,4 +1,5 @@
 "use client";
+import { FindMemory } from "../shell/FindMemory";
 
 // The vault screen. The only state holder: the chosen folder, the open folders and the filter,
 // all client state that survives choosing a note. The tab comes from the URL. The open note
@@ -23,17 +24,17 @@ import { CONNECT, CONNECT_LINE } from "./connectText";
 import { Attach } from "./Attach";
 import { ATTACH, ATTACH_LINE } from "./attachText";
 import { Folders } from "./Folders";
-import { Import } from "./Import";
+import dynamic from "next/dynamic";
 import { IMPORT, IMPORT_LINE } from "./importText";
+import { Recovery } from "./Recovery";
 import { PanelDialog } from "./PanelDialog";
 import { folderMark } from "./marks";
 import { NoteList } from "./NoteList";
 import { noteOfClick, openFrom, reduceOpen } from "./openNote";
 import { Summary } from "./Summary";
-import { overview, sharedOverview } from "./overview";
+import { byOwner, overview, sharedOverview } from "./overview";
 import { Preview } from "./Preview";
 import { ScopePicker } from "./ScopePicker";
-import { useNarrow } from "./useNarrow";
 import {
   DELETE_FAILED,
   DELETED,
@@ -63,6 +64,11 @@ import type {
   VaultNote,
 } from "./types";
 import s from "./vault.module.css";
+import library from "./library.module.css";
+
+const Import = dynamic(() => import("./Import").then((m) => m.Import), {
+  loading: () => <p role="status">Loading import…</p>,
+});
 
 const ancestors = (path: string) => {
   const parts = path.split("/").slice(0, -1);
@@ -85,7 +91,6 @@ type Local = {
   scope: Scope;
   opened: Set<string>;
   q: string;
-  /** The left column: the folder tree or the topic list. */
   by: "folders" | "topics";
   /** The kinds open in the topic list. */
   kinds: Set<string>;
@@ -119,6 +124,26 @@ export function Vault({
   inbox?: number;
 }) {
   const base = usePathname();
+  const landing = useRef(served.open);
+  useEffect(() => {
+    const opened = landing.current;
+    if (base !== "/vault" || !opened || !("note" in opened)) return;
+    const mark = () => {
+      if (document.hidden || !landing.current) return;
+      landing.current = null;
+      void import("../lib/supabase/browser")
+        .then(async ({ createBrowserSupabase }) => {
+          await createBrowserSupabase().rpc("touch_memory", {
+            p_hive: served.hive.id,
+            p_note: opened.note.id,
+          });
+        })
+        .catch(() => {});
+    };
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [base, served.hive.id]);
   const router = useRouter();
   // Notes deleted here. They stay out even if a refresh is slow to drop them.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
@@ -157,6 +182,11 @@ export function Vault({
   const [panel, setPanel] = useState<"import" | "connect" | "attach" | null>(
     null,
   );
+  const [recovery, setRecovery] = useState<{
+    source: string | null;
+    workspace: string;
+  } | null>(null);
+  const recoveryRef = useRef<HTMLButtonElement>(null);
   const [panelBusy, setPanelBusy] = useState(false);
   // The workspace the connect and attach panels were opened on: they keep it, whatever tab is
   // opened meanwhile.
@@ -177,12 +207,7 @@ export function Vault({
     (addRef.current ?? filterRef.current)?.focus();
   }
   const main = useRef<HTMLElement>(null);
-  const narrow = useNarrow(main);
   const [picking, setPicking] = useState(false);
-  // The popover belongs to the narrow card: wide again, it is closed for good.
-  useEffect(() => {
-    if (!narrow) setPicking(false);
-  }, [narrow]);
   // Where the focus goes once a deleted note has left the page.
   const target = useRef<{ row: HTMLElement | null } | null>(null);
 
@@ -223,7 +248,10 @@ export function Vault({
     const id = noteOfClick(e, link, window.location);
     if (id === null) return;
     e.preventDefault();
-    if (id === shownId && !opening.pending) return;
+    if (id === shownId && !opening.pending) {
+      backToNotes.current?.focus();
+      return;
+    }
     void openNote(id, link.href);
   }
 
@@ -240,6 +268,16 @@ export function Vault({
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
   }, []);
+
+  // When the panes stack, opening a note from deep in the list must bring it
+  // into view. On desktop the return button is hidden and focus stays on the row.
+  const backToNotes = useRef<HTMLButtonElement>(null);
+  const lastShown = useRef(shownId);
+  useEffect(() => {
+    if (lastShown.current !== shownId || opening.failed)
+      backToNotes.current?.focus();
+    lastShown.current = shownId;
+  }, [shownId, opening.failed]);
 
   function dismiss() {
     // The button leaves the page: the focus goes to the open note's row, else as after a delete.
@@ -287,14 +325,18 @@ export function Vault({
 
   // The tab on screen when Delete was pressed.
   const shown = served.tab;
-  function deleteNote(id: string): Promise<boolean> {
+  function deleteNote(
+    id: string,
+    token: string,
+    keep: boolean,
+  ): Promise<boolean> {
     const pending = deleting.current.get(id);
     if (pending) return pending;
     const run = (async () => {
       setSaid(null);
       let ok = false;
       try {
-        ok = (await actions.deleteNote(id)).ok === true;
+        ok = (await actions.deleteNote(id, token, keep)).ok === true;
       } catch {
         ok = false;
       }
@@ -428,6 +470,7 @@ export function Vault({
   // A new tab starts from "All notes" with nothing filtered.
   if (local.tab !== tabKey) {
     setLocal(fresh(data, tabKey));
+    setPicking(false);
     // The connect and attach panels belong to the workspace they were opened on. A run goes on
     // to its counts.
     if ((panel === "connect" || panel === "attach") && !panelBusy)
@@ -478,8 +521,14 @@ export function Vault({
     data.workspaces.find((w) => w.id === wsId)?.name ??
     "";
 
-  const listed = notesIn(data.notes, scope, local.q);
-  const groups = shared ? byOwner(listed, data) : null;
+  const listed = useMemo(
+    () => notesIn(data.notes, scope, local.q),
+    [data.notes, scope, local.q],
+  );
+  const groups = useMemo(
+    () => (shared ? byOwner(listed, data.members) : null),
+    [shared, listed, data],
+  );
 
   const hrefWorkspace = (id: string) => `${base}?ws=${encodeURIComponent(id)}`;
   const hrefShared = `${base}?tab=shared`;
@@ -514,7 +563,11 @@ export function Vault({
 
   const scopeList = (
     <>
-      <div role="group" aria-label={SWITCH} className={`${s.tabs} ${s.switch}`}>
+      <div
+        role="group"
+        aria-label={SWITCH}
+        className={`${library.tabs} ${s.switch}`}
+      >
         {(
           [
             ["folders", BY_FOLDERS],
@@ -524,7 +577,7 @@ export function Vault({
           <button
             key={by}
             type="button"
-            className={s.tab}
+            className={library.tab}
             aria-pressed={local.by === by}
             onClick={() =>
               setLocal((l) =>
@@ -587,20 +640,14 @@ export function Vault({
   const header = (
     <div className={s.listHead}>
       <div className={s.listTitleRow}>
-        {narrow && !shared ? (
-          <h2 className={s.listTitlePick}>
-            <ScopePicker
-              title={title}
-              open={picking && narrow}
-              onOpenChange={setPicking}
-            >
-              {scopeList}
-            </ScopePicker>
-          </h2>
-        ) : (
+        {shared ? (
           <h2 className={s.listTitle} title={title}>
             {title}
           </h2>
+        ) : (
+          <ScopePicker title={title} open={picking} onOpenChange={setPicking}>
+            {scopeList}
+          </ScopePicker>
         )}
         <span className={s.listCount}>{count(listed.length)}</span>
       </div>
@@ -629,7 +676,7 @@ export function Vault({
   );
 
   return (
-    <div className={s.root}>
+    <div data-workspace="" className={s.root}>
       <Shell current="vault" inbox={inbox} />
       <main
         ref={main}
@@ -638,19 +685,19 @@ export function Vault({
         style={{ "--rise-delay": "0.08s" } as CSSProperties}
         onClickCapture={follow}
       >
-        <div className={s.bar}>
+        <div className={library.bar}>
           <Tabs
             data={data}
             hrefWorkspace={hrefWorkspace}
             hrefShared={hrefShared}
           />
-          <label className={s.filter}>
+          <label className={library.filter}>
             <span className={s.srOnly}>Filter notes</span>
             <input
               ref={filterRef}
               type="search"
-              className={s.search}
-              placeholder="Filter by title or path"
+              placeholder="Filter notes"
+              title="Filter by title or path"
               value={local.q}
               onChange={(e) => {
                 const q = e.currentTarget.value;
@@ -658,6 +705,37 @@ export function Vault({
               }}
             />
           </label>
+          {local.q.trim() && (
+            <FindMemory
+              q={local.q}
+              clear={() => setLocal((l) => ({ ...l, q: "" }))}
+            />
+          )}
+          {wsId && (
+            <button
+              ref={recoveryRef}
+              type="button"
+              className={`${s.quiet} ${s.archiveButton}`}
+              title="Recently deleted"
+              aria-label="Recently deleted"
+              onClick={() => setRecovery({ source: null, workspace: wsId })}
+            >
+              <svg
+                aria-hidden="true"
+                width="17"
+                height="17"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.5"
+              >
+                <path d="M2 3v5h5M2.6 8a7.5 7.5 0 1 1 .8 6M10 6v4l3 2" />
+              </svg>
+              <span>Recently deleted</span>
+            </button>
+          )}
           {importer && !shared && (
             <AddNotes
               buttonRef={addRef}
@@ -677,6 +755,17 @@ export function Vault({
             />
           )}
         </div>
+        {recovery && recovery.workspace === wsId && (
+          <Recovery
+            key={wsId}
+            {...recovery}
+            actions={actions}
+            onClose={() => {
+              setRecovery(null);
+              recoveryRef.current?.focus();
+            }}
+          />
+        )}
         {/* How the last delete or unlink went. The status element is always here, so it is announced. */}
         <div
           className={said ? s.said : s.srOnly}
@@ -728,12 +817,7 @@ export function Vault({
             />
           </PanelDialog>
         )}
-        <div
-          className={s.cols}
-          data-shared={shared || undefined}
-          data-narrow={(narrow && !shared) || undefined}
-        >
-          {!shared && !narrow && <div className={s.folders}>{scopeList}</div>}
+        <div className={s.cols}>
           <NoteList
             header={header}
             notes={listed}
@@ -747,12 +831,33 @@ export function Vault({
             more={more}
           />
           <Preview
+            back={
+              <button
+                type="button"
+                ref={backToNotes}
+                className={s.back}
+                onClick={() => {
+                  dismiss();
+                  void openNote(
+                    null,
+                    shared ? hrefShared : hrefWorkspace(wsId!),
+                  );
+                }}
+              >
+                <span aria-hidden="true">←</span> Back to notes
+              </button>
+            }
             data={data}
             pending={opening.pending}
             failed={opening.failed}
             onSave={actions.saveNote}
             onRelease={actions.release}
+            onReview={actions.reviewNote}
             onDelete={deleteNote}
+            onDeletePreview={actions.deletePreview}
+            onHistory={(source) => {
+              if (wsId) setRecovery({ source, workspace: wsId });
+            }}
             onUnlink={unlink}
             onRemoveTopic={removeTopic}
             onAddTopic={addTopic}
@@ -794,23 +899,4 @@ export function Vault({
       </main>
     </div>
   );
-}
-
-/** Owners by name; each owner's notes newest first. */
-function byOwner(notes: VaultNote[], data: VaultData) {
-  const name = (id: string) =>
-    data.members.find((m) => m.id === id)?.display_name ?? "Someone";
-  const map = new Map<string, VaultNote[]>();
-  for (const n of notes) {
-    const key = name(n.member_id);
-    map.set(key, [...(map.get(key) ?? []), n]);
-  }
-  return [...map.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([owner, list]) => ({
-      owner,
-      notes: [...list].sort((a, b) =>
-        a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0,
-      ),
-    }));
 }

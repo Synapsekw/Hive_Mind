@@ -108,6 +108,13 @@ export async function proxy(request: NextRequest) {
     return redirect(JOIN_AFTER_SIGN_IN);
   }
   if (!user && !isOpen) {
+    if (request.method === "GET" && pathname === "/vault") {
+      const note = request.nextUrl.searchParams.get("note");
+      if (note && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(note))
+        return redirect(
+          "/login?next=" + encodeURIComponent("/vault?note=" + note),
+        );
+    }
     return redirect(
       RETURNS.test(pathname)
         ? `/login?next=${encodeURIComponent(pathname + search)}`

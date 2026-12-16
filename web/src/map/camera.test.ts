@@ -6,7 +6,10 @@ import {
   keepView,
   K_MAX,
   K_MIN,
+  NO_INSET,
   pinchCam,
+  sameOnScreen,
+  sizeOf,
   toScreen,
   wheelFactor,
   zoomAt,
@@ -33,6 +36,11 @@ describe("camera", () => {
   });
   it("fits the world centred at 100%", () => {
     expect(fit(800, 608, 1000, 700)).toEqual({ k: 1, tx: 100, ty: 46 });
+  });
+  it("never frames closer than K_MAX, whatever floor it is given", () => {
+    const inset = { top: 40, right: 0, bottom: 200, left: 60 };
+    const c = frame([[500, 380]], 800, 608, 1000, 700, inset, 20);
+    expect(c.k).toBe(K_MAX);
   });
   it("frames no points as a plain fit", () => {
     expect(frame([], 800, 608, 1000, 700)).toEqual(fit(800, 608, 1000, 700));
@@ -149,5 +157,90 @@ describe("pinchCam", () => {
     expect(
       pinchCam({ k: 1, tx: 0, ty: 0 }, [5, 5], [5, 5], [5, 5], [50, 5]).k,
     ).toBe(1);
+  });
+});
+
+describe("insets", () => {
+  const inset = { top: 100, right: 0, bottom: 300, left: 200 };
+
+  it("fits the box into what the insets leave free, centred there", () => {
+    const z = sizeOf(1400, 1000, inset);
+    // Free area 1200 x 600: the box is height-bound, 600 / 760.
+    expect(z.h).toBeCloseTo(600);
+    expect(z.w).toBeCloseTo((1000 * 600) / 760);
+    const c = fit(z.w, z.h, z.sw, z.sh, inset);
+    expect(c.k).toBe(1);
+    expect(c.tx).toBeCloseTo(200 + (1200 - z.w) / 2);
+    expect(c.ty).toBeCloseTo(100);
+  });
+
+  it("is the old fit with no inset", () => {
+    const z = sizeOf(1000, 760);
+    expect(fit(z.w, z.h, z.sw, z.sh)).toEqual(
+      fit(z.w, z.h, z.sw, z.sh, NO_INSET),
+    );
+    expect(fit(z.w, z.h, z.sw, z.sh)).toEqual({ k: 1, tx: 0, ty: 0 });
+  });
+
+  it("keeps a fitted camera fitted when the insets change", () => {
+    const a = sizeOf(1400, 1000);
+    const b = sizeOf(1400, 1000, inset);
+    expect(keepView(fit(a.w, a.h, a.sw, a.sh), a, b)).toEqual(
+      fit(b.w, b.h, b.sw, b.sh, inset),
+    );
+  });
+
+  it("keeps the same map point at the centre of the free area when zoomed", () => {
+    const a = sizeOf(1400, 1000);
+    const b = sizeOf(1400, 1000, inset);
+    const c = zoomAt(fit(a.w, a.h, a.sw, a.sh), 2, 700, 500);
+    const d = keepView(c, a, b);
+    expect(d.k).toBeCloseTo(2);
+    // The box's centre was at the stage's centre; it is now at the free area's centre.
+    const [x, y] = toScreen(d, 500, 380, b.w, b.h);
+    expect(x).toBeCloseTo(200 + 600);
+    expect(y).toBeCloseTo(100 + 300);
+  });
+
+  it("frames points in the free area and never below the floor it is given", () => {
+    const z = sizeOf(1400, 1000, inset);
+    const wide: [number, number][] = [
+      [0, 0],
+      [1000, 760],
+    ];
+    expect(frame(wide, z.w, z.h, z.sw, z.sh, inset).k).toBe(1);
+    expect(frame(wide, z.w, z.h, z.sw, z.sh, inset, 1.8).k).toBe(1.8);
+    // A ceiling: a single point would come in to 3; it stops at the one given.
+    expect(frame([[500, 380]], z.w, z.h, z.sw, z.sh, inset).k).toBe(3);
+    expect(frame([[500, 380]], z.w, z.h, z.sw, z.sh, inset, 1.8, 2.4).k).toBe(
+      2.4,
+    );
+    const c = frame([[500, 380]], z.w, z.h, z.sw, z.sh, inset);
+    const [x, y] = toScreen(c, 500, 380, z.w, z.h);
+    expect(x).toBeCloseTo(800);
+    expect(y).toBeCloseTo(400);
+  });
+});
+
+describe("sameOnScreen", () => {
+  const a = sizeOf(1200, 800);
+  const b = sizeOf(1200, 800, { top: 0, right: 0, bottom: 0, left: 300 });
+  it("draws every map point where it was drawn before the box changed", () => {
+    const c: Cam = { k: 2.5, tx: -140, ty: 33 };
+    const to = sameOnScreen(c, a, b);
+    for (const [x, y] of [
+      [120, 80],
+      [900, 700],
+    ] as const) {
+      const [sx, sy] = toScreen(c, x, y, a.w, a.h);
+      const [ux, uy] = toScreen(to, x, y, b.w, b.h);
+      expect(ux).toBeCloseTo(sx);
+      expect(uy).toBeCloseTo(sy);
+    }
+  });
+  it("is the same camera when the box does not change size", () => {
+    const c: Cam = { k: 1.7, tx: 10, ty: -20 };
+    const same = sizeOf(1200, 800, { top: 0, right: 0, bottom: 0, left: 0 });
+    expect(sameOnScreen(c, a, same)).toEqual(c);
   });
 });

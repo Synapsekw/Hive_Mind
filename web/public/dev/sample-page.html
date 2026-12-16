@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sample deck</title>
+  </head>
+  <body data-result="pending">
+    <h1>Sample deck</h1>
+    <p id="slide">Slide 1</p>
+    <script>
+      const out = [];
+      try {
+        void parent.document.title;
+        out.push("parent:read");
+      } catch {
+        out.push("parent:blocked");
+      }
+      try {
+        void document.cookie;
+        out.push("cookie:read");
+      } catch {
+        out.push("cookie:blocked");
+      }
+      try {
+        void localStorage.length;
+        out.push("storage:read");
+      } catch {
+        out.push("storage:blocked");
+      }
+      document.getElementById("slide").textContent = "Slide 2";
+      document.body.dataset.result = out.join(",");
+    </script>
+  </body>
+</html>

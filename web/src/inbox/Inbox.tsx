@@ -88,8 +88,16 @@ export function Inbox({
   // When the decline question was last opened.
   const askedAt = useRef(0);
 
+  const released = useRef(new Map<string, string>());
+  const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
   const links = data.links.filter((l) => !gone.has(l.id));
-  const held = data.held.filter((h) => !gone.has(h.id));
+  // A later revision of the same note must reopen review.
+  const held = data.held.filter(
+    (h) => !gone.has(h.id) || released.current.get(h.id) !== h.updatedAt,
+  );
+  const replies = (data.waiting ?? []).filter(
+    (l) => !withdrawn.has(l.id) && !links.some((x) => x.id === l.id),
+  );
   // Only rows still in `data` are subtracted: after the refresh the server's totals already
   // leave them out, and they must not be taken off twice.
   const linksGone = data.links.length - links.length;
@@ -101,6 +109,7 @@ export function Inbox({
   const items: Entry[] = [
     ...links.map((l) => ({ kind: "link" as const, item: l })),
     ...held.map((h) => ({ kind: "held" as const, item: h })),
+    ...replies.map((item) => ({ kind: "waiting" as const, item })),
   ];
   // A collapsing row is never the current one, even before the selection has moved on.
   const current: Current =
@@ -110,11 +119,7 @@ export function Inbox({
   const currentId = current?.item.id ?? null;
   // Only ever the person's own note: `mine.id`, or the held note itself.
   const opening = useOpening(
-    current === null
-      ? null
-      : current.kind === "link"
-        ? current.item.mine.id
-        : current.item.id,
+    current && current.kind !== "held" ? current.item.mine.id : null,
     actions.noteOpening,
   );
 
@@ -163,14 +168,19 @@ export function Inbox({
   }
 
   async function act(id: string, run: () => Promise<Result>, done: string) {
-    if (running.current.has(id)) return;
+    if (running.current.has(id)) return false;
     running.current.add(id);
     setBusy((set) => withId(set, id));
     setFailed((set) => without(set, id));
     setSaid("");
     let ok = false;
     try {
-      ok = (await run()).ok === true;
+      const answer = await run();
+      ok = answer.ok === true;
+      if (answer.status === "proposed")
+        done = "Your answer is saved. Awaiting reply.";
+      if (answer.status === "accepted")
+        done = "Link active. You can unlink it in the vault.";
     } catch {
       ok = false;
     }
@@ -184,8 +194,10 @@ export function Inbox({
       // The row may be refused because it is no longer waiting (answered elsewhere): re-read,
       // so a row the server no longer lists leaves instead of failing for ever.
       router.refresh();
-      return;
+      return false;
     }
+    const revision = data.held.find((x) => x.id === id);
+    if (revision) released.current.set(id, revision.updatedAt);
     const next = nextAfter(id);
     // Move on only from the item answered; a person who has already picked another keeps it.
     setSelected((cur) => (cur === null || cur === id ? next : cur));
@@ -197,17 +209,23 @@ export function Inbox({
     const leave = () => {
       running.current.delete(id);
       setBusy((set) => without(set, id));
+      if (replies.some((l) => l.id === id))
+        setWithdrawn((set) => withId(set, id));
       setGone((set) => withId(set, id));
       setLeaving((set) => without(set, id));
       router.refresh();
     };
-    if (still) return leave();
+    if (still) {
+      leave();
+      return true;
+    }
     setLeaving((set) => withId(set, id));
     const timer = setTimeout(() => {
       timers.current.delete(timer);
       leave();
     }, LEAVE_MS);
     timers.current.add(timer);
+    return true;
   }
 
   function ask(id: string) {
@@ -242,11 +260,12 @@ export function Inbox({
 
   // Nothing loaded and nothing counted: one block instead of the columns.
   const empty =
-    data.links.length + data.held.length === 0 && inboxCount(data) === 0;
+    data.links.length + data.held.length + replies.length === 0 &&
+    inboxCount(data) === 0;
   const id = currentId ?? "";
 
   return (
-    <div className={s.root}>
+    <div data-workspace="" className={s.root}>
       <Shell current="inbox" inbox={waiting} />
       <main
         ref={card}
@@ -254,21 +273,9 @@ export function Inbox({
         className={`${s.panel} rise`}
         style={{ "--rise-delay": "0.08s" } as CSSProperties}
       >
-        <header className={s.bar}>
-          <h1 tabIndex={-1} className={s.title}>
-            Inbox
-            {waiting > 0 && (
-              <span className={s.titleCount}>
-                {waiting}
-                <span className={s.srOnly}> waiting</span>
-              </span>
-            )}
-          </h1>
-          {waiting > 0 && <p className={s.lede}>{ONLY_YOU}</p>}
-        </header>
         {empty ? (
           <div className={s.empty}>
-            <p className={s.emptyTitle}>{EMPTY_TITLE}</p>
+            <h1 className={s.emptyTitle}>{EMPTY_TITLE}</h1>
             <p className={s.emptyText}>{EMPTY_TEXT}</p>
             <Link href="/vault" className={s.secondary}>
               {OPEN_VAULT}
@@ -276,24 +283,43 @@ export function Inbox({
           </div>
         ) : (
           <div className={s.split} data-narrow={narrow || undefined}>
-            {(!narrow || !showing) && (
-              <InboxList
-                links={links}
-                held={held}
-                linksLeft={linksLeft}
-                heldLeft={heldLeft}
-                linksTotal={data.linksTotal}
-                heldTotal={data.heldTotal}
-                loadedLinks={data.links.length}
-                loadedHeld={data.held.length}
-                now={now}
-                selectedId={currentId}
-                leaving={leaving}
-                onSelect={select}
-              />
-            )}
+            <div className={narrow && showing ? s.srOnly : s.queue}>
+              <header className={s.bar}>
+                <h1 tabIndex={-1} className={s.title}>
+                  Inbox
+                  {waiting > 0 && (
+                    <span className={s.titleCount}>
+                      {waiting}
+                      <span className={s.srOnly}> waiting</span>
+                    </span>
+                  )}
+                </h1>
+                {waiting > 0 && <p className={s.lede}>{ONLY_YOU}</p>}
+              </header>
+              {(!narrow || !showing) && (
+                <InboxList
+                  links={links}
+                  replies={replies}
+                  repliesTotal={data.waitingTotal ?? replies.length}
+                  held={held}
+                  linksLeft={linksLeft}
+                  heldLeft={heldLeft}
+                  linksTotal={data.linksTotal}
+                  heldTotal={data.heldTotal}
+                  loadedLinks={data.links.length}
+                  loadedHeld={data.held.length}
+                  now={now}
+                  selectedId={currentId}
+                  leaving={leaving}
+                  onSelect={select}
+                />
+              )}
+            </div>
             {(!narrow || showing) && (
               <InboxDetail
+                key={
+                  current?.kind === "held" ? id + current.item.updatedAt : id
+                }
                 onBack={narrow ? back : undefined}
                 current={current}
                 opening={opening}
@@ -319,17 +345,27 @@ export function Inbox({
                   void act(
                     id,
                     () => actions.respondToLink(id, false),
-                    "Link declined.",
+                    current?.kind === "waiting"
+                      ? "Request withdrawn."
+                      : "Link declined.",
                   );
                 }}
-                onRelease={() =>
-                  act(id, () => actions.releaseNote(id), "Note released.")
+                loadReview={actions.reviewNote}
+                onRelease={(token) =>
+                  act(
+                    id,
+                    () => actions.releaseNote(id, token),
+                    "Note released.",
+                  )
                 }
               />
             )}
           </div>
         )}
-        <p aria-live="polite" className={s.srOnly}>
+        <p
+          aria-live="polite"
+          className={said && said !== FAILED ? s.answered : s.srOnly}
+        >
           {said}
         </p>
       </main>

@@ -1,9 +1,6 @@
 "use client";
 
-// In a narrow card the folder column folds into the list header: the title becomes a button that
-// opens a popover holding the Folders / Topics switch and the list (its children). Client state
-// only; the parent owns `open` so a choice made inside can close it. It closes like every popover
-// (useDismiss).
+// The list heading opens the folder and topic picker. Vault closes it on selection.
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useDismiss } from "../map/useDismiss";
 import s from "./vault.module.css";
@@ -46,24 +43,48 @@ export function ScopePicker({
 
   return (
     <div ref={root} className={s.scopePicker}>
-      <button
-        ref={button}
-        type="button"
-        className={s.scopeButton}
-        aria-label={`Choose folder or topic: ${title}`}
-        aria-expanded={open}
-        aria-controls={open ? `${id}-pop` : undefined}
-        onClick={() => onOpenChange(!open)}
-      >
-        <span className={s.scopeTitle} title={title}>
-          {title}
-        </span>
-        <span
-          aria-hidden="true"
-          className={s.addCaret}
-          data-open={open || undefined}
-        />
-      </button>
+      <h2 className={s.listTitlePick} aria-label={title}>
+        <button
+          ref={button}
+          type="button"
+          className={s.scopeButton}
+          aria-label={`Choose folder or topic: ${title}`}
+          aria-expanded={open}
+          aria-controls={open ? `${id}-pop` : undefined}
+          onClick={() => onOpenChange(!open)}
+        >
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          >
+            <path d="M1.5 4a1 1 0 0 1 1-1h3.7L8 5h5.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1Z" />
+          </svg>
+          <span className={s.scopeTitle} title={title}>
+            {title}
+          </span>
+          <svg
+            aria-hidden="true"
+            width="12"
+            height="12"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path
+              d={open ? "M3.5 10 8 5.5l4.5 4.5" : "M3.5 6l4.5 4.5L12.5 6"}
+            />
+          </svg>
+        </button>
+      </h2>
       {open && (
         <div
           id={`${id}-pop`}

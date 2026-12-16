@@ -17,7 +17,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { SESSION_HEADER, sessionKey } from "./session-key.js";
 import { signIn, type Session } from "./sign-in.js";
-import { done, fail, registerTools } from "./tools.js";
+import { done, fail, inConversation, registerTools } from "./tools.js";
 
 const env = (name: string): string => {
   const v = process.env[name];
@@ -121,6 +121,7 @@ server.tool(
   "hive_save_file",
   "Save a file you produced (PDF, document, spreadsheet, image) into the hive under outputs/<type>/<customer>/. The file must be inside the folder you are working in. It is private unless attached to a note the person has shared.",
   {
+    conversation_id: z.string().uuid().optional(),
     local_path: z
       .string()
       .min(1)
@@ -141,7 +142,15 @@ server.tool(
       .optional()
       .describe("Other notes in your workspace that mention this file"),
   },
-  async ({ local_path, type, customer, name, note_path, references }) => {
+  async ({
+    local_path,
+    type,
+    customer,
+    name,
+    note_path,
+    references,
+    conversation_id,
+  }) => {
     let root: string, file: string;
     try {
       root = await realpath(FILES_ROOT);
@@ -194,25 +203,28 @@ server.tool(
           : `Upload failed: ${up.error.message}`,
       );
 
-    const row = await s
-      .from("files")
-      .insert({
-        hive_id: me.hive_id,
-        member_id: me.member_id,
-        workspace_id: me.workspace_id,
-        note_id: noteId,
-        storage_path: storagePath,
-        name: parts[2],
-        mime,
-        size_bytes: info.size,
-      })
-      .select("id, session_id, sessions(title)")
-      .single();
+    const row = await inConversation(
+      s
+        .from("files")
+        .insert({
+          hive_id: me.hive_id,
+          member_id: me.member_id,
+          workspace_id: me.workspace_id,
+          note_id: noteId,
+          storage_path: storagePath,
+          name: parts[2],
+          mime,
+          size_bytes: info.size,
+        })
+        .select("id, session_id, sessions(title)")
+        .single(),
+      conversation_id?.toLowerCase(),
+    );
     if (row.error)
       return fail(
         `The file was uploaded to ${hivePath} but could not be recorded: ${row.error.message}`,
       );
-    const saved = row.data as { id: string };
+    const saved = row.data as { id: string; session_id: string };
     let refNote = "";
     for (const p of references ?? []) {
       const n = await s
@@ -233,7 +245,8 @@ server.tool(
     return done(
       `Saved ${hivePath}` +
         (note_path ? `, attached to ${note_path}.` : ".") +
-        " It belongs to your current session; close the session with hive_end_session when the work is done." +
+        ` session_id ${saved.session_id}.` +
+        (conversation_id ? ` conversation_id ${conversation_id}.` : "") +
         refNote,
     );
   },

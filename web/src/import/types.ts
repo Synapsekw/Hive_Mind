@@ -3,7 +3,18 @@
 import type { ImportNote } from "./plan";
 import type { AttachResult } from "../topics/types";
 
-export type Outcome = "created" | "updated" | "unchanged" | "failed";
+import type { Audience } from "../gallery/types";
+export type ImportChoice = "private" | "inherit" | "skip" | "copy";
+export type Decision = { choice: ImportChoice; stamp: string };
+export type Review = {
+  path: string;
+  status: "new" | "identical" | "conflict";
+  copy: string | null;
+  access: Audience;
+  stamp: string;
+};
+export type Outcome =
+  "skipped" | "changed" | "created" | "updated" | "unchanged" | "failed";
 
 /** One outcome per path of the batch, in the order sent; `ok: false` when the batch was refused. */
 export type BatchResult =
@@ -16,7 +27,14 @@ export type WorkspaceMade =
 export type ImportActions = {
   /** Bound to the shown hive on the server. */
   createWorkspace(name: string): Promise<WorkspaceMade>;
-  importBatch(workspaceId: string, notes: ImportNote[]): Promise<BatchResult>;
+  reviewBatch(
+    workspaceId: string,
+    notes: ImportNote[],
+  ): Promise<Review[] | null>;
+  importBatch(
+    workspaceId: string,
+    notes: (ImportNote & Partial<Decision>)[],
+  ): Promise<BatchResult>;
   /** One step of turning the workspace's wiki links into links, from the cursor `after`. */
   connect(workspaceId: string, after: string | null): Promise<ConnectResult>;
   /** One step of attaching the workspace's notes to the hive's topics, from the cursor `after`. */

@@ -8,16 +8,17 @@ import { FoldProvider } from "../shell/FoldProvider";
 import { HiveActionsProvider } from "../shell/HiveActions";
 import { LookProvider } from "../shell/LookProvider";
 import { FOLD_COOKIE, parseFold } from "../shell/fold";
-import { LOOK_COOKIE, parseLook, schemeOf } from "../theme/look";
+import { LOOK_COOKIE, parseLook } from "../theme/look";
 import { loadAccount, type Account } from "./account";
+import { HiveChange } from "../shell/HiveChange";
 import { cancelHiveDeletion, createHive, switchHive } from "./hives/actions";
 import "./globals.css";
 
 // Self-hosted variable fonts (latin, normal style), copied from @fontsource-variable/* with
 // their licences beside them. No request to a font service at build or run time.
-const inter = localFont({
-  src: "./fonts/inter-latin-wght-normal.woff2",
-  weight: "300 700",
+const geist = localFont({
+  src: "./fonts/geist-latin-wght-normal.woff2",
+  weight: "100 900",
   display: "swap",
   variable: "--font-sans",
 });
@@ -41,7 +42,7 @@ export default async function RootLayout({
   // The cookie is not trusted: only the checked theme id reaches the page.
   const jar = await cookies();
   const look = parseLook(jar.get(LOOK_COOKIE)?.value);
-  // Likewise which sides are folded, so the first paint has the right widths.
+  // Restore the map inspector preference before first paint.
   const fold = parseFold(jar.get(FOLD_COOKIE)?.value);
   // The signed-in member for the rail. /login and /dev/* have no session: null there, and a
   // failure never breaks a page.
@@ -54,9 +55,8 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${mono.variable}`}
+      className={`${geist.variable} ${mono.variable}`}
       data-theme={look.theme}
-      data-mode={schemeOf(look.theme)}
       data-rail={fold.rail}
       data-panel={fold.panel}
     >
@@ -69,6 +69,7 @@ export default async function RootLayout({
               >
                 {/* Draws nothing unless the hive on show is being deleted. */}
                 <ClosingBanner />
+                <HiveChange />
                 {children}
               </HiveActionsProvider>
             </AccountProvider>

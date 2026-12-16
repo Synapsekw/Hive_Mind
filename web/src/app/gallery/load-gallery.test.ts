@@ -30,6 +30,7 @@ const fid = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 function file(n: number, over: Record<string, unknown> = {}) {
+  const created = `2026-11-20T10:00:00.${String(999999 - n).padStart(6, "0")}+00:00`;
   return {
     id: fid(n),
     member_id: ME,
@@ -39,9 +40,12 @@ function file(n: number, over: Record<string, unknown> = {}) {
     name: `file-${n}.pdf`,
     mime: "application/pdf",
     size_bytes: 1000 + n,
-    created_at: `2026-11-20T10:00:00.${String(999999 - n).padStart(6, "0")}+00:00`,
+    created_at: created,
+    dated_at: created,
     kind: "pdf",
     session_id: null,
+    source_path: null,
+    preview_path: null,
     ...over,
   };
 }
@@ -91,6 +95,7 @@ function stub(
   opts: {
     user?: { id: string } | null;
     sign?: (paths: string[]) => unknown;
+    rpc?: (name: string) => Res;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -114,6 +119,7 @@ function stub(
       "or",
       "gte",
       "lt",
+      "like",
     ])
       chain[m] = (...args: unknown[]) => {
         // The read of the person's own oldest membership is filed apart from the hive's members.
@@ -161,9 +167,20 @@ function stub(
       return { createSignedUrls };
     }),
   };
+  const rpcCalls: { name: string; params: unknown }[] = [];
+  const rpc = vi.fn((name: string, params: unknown) => {
+    rpcCalls.push({ name, params });
+    made.push({ name: `rpc:${name}`, at: answered });
+    return Promise.resolve(opts.rpc ? opts.rpc(name) : ok([])).then((r) => {
+      answered += 1;
+      return r;
+    });
+  });
   return {
-    db: { from, auth, storage } as never,
+    db: { from, auth, storage, rpc } as never,
     calls,
+    rpc,
+    rpcCalls,
     from,
     getUser: auth.getUser,
     createSignedUrls,
@@ -283,6 +300,7 @@ describe("loadGallery: states", () => {
     expect(await loadGallery(t.db)).toEqual({
       state: "ok",
       data: {
+        hiveId: HIVE,
         files: [],
         sessions: [],
         folders: [],
@@ -291,6 +309,8 @@ describe("loadGallery: states", () => {
           { id: AHMED, name: "Ahmed" },
         ],
         memberships: [],
+        vaultFolders: [],
+        vaultCapped: false,
         next: null,
       },
     });
@@ -306,11 +326,11 @@ describe("loadGallery: the files query", () => {
     const [q] = table(t, "files");
     expect(table(t, "files")).toHaveLength(1);
     expect(args(q!, "select")).toEqual([
-      "id,member_id,workspace_id,note_id,storage_path,name,mime,size_bytes,created_at,kind,session_id",
+      "id,member_id,workspace_id,note_id,storage_path,name,mime,size_bytes,created_at,kind,session_id,vault_path,source_path,dated_at,preview_path",
     ]);
     expect(op(q!, "eq").map(([, a]) => a)).toEqual([["hive_id", HIVE]]);
     expect(op(q!, "order").map(([, a]) => a)).toEqual([
-      ["created_at", { ascending: false }],
+      ["dated_at", { ascending: false }],
       ["id", { ascending: false }],
     ]);
     expect(args(q!, "limit")).toEqual([201]);
@@ -355,7 +375,7 @@ describe("loadGallery: the files query", () => {
     expect(data.files).toHaveLength(200);
     expect(data.files[199]!.id).toBe(fid(200));
     expect(data.next).toEqual({
-      created_at: all[199]!.created_at,
+      at: all[199]!.dated_at,
       id: fid(200),
     });
   });
@@ -402,14 +422,43 @@ describe("loadGallery: a file", () => {
       // A PDF up to 5 MB is its own thumbnail.
       thumb: `https://signed/${file(1).storage_path}`,
       session_id: null,
+      fromVault: false,
       refs: [],
       folders: [],
+      date: file(1).dated_at,
+      vaultDir: null,
+      preview: null,
     });
     expect(data.files[1]).toMatchObject({ owner: "Ahmed", mine: false });
     expect(data.files[2]).toMatchObject({ owner: "", mine: false });
     expect(data.files[3]).toMatchObject({ size: 0, kind: "other" });
     // The stored kind is read, not worked out again; one the gallery does not know is "other".
     expect(data.files[4]).toMatchObject({ kind: "other" });
+  });
+
+  it("marks a file a vault sync keeps, and never passes the vault path on", async () => {
+    const data = await loaded(
+      stub(
+        world({
+          files: [
+            file(1, { vault_path: "decks/secret-plan/deck.html" }),
+            file(2, { vault_path: null }),
+            file(3),
+            file(4, { member_id: AHMED, vault_path: "theirs/deck.html" }),
+          ],
+        }),
+      ),
+    );
+    // A colleague's synced file is not marked.
+    expect(data.files.map((f) => f.fromVault)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    const json = JSON.stringify(data);
+    expect(json).not.toContain("vault_path");
+    expect(json).not.toContain("secret-plan");
   });
 
   it("never returns a storage path, a workspace or a member id", async () => {
@@ -441,6 +490,8 @@ describe("loadGallery: a file", () => {
       expect(Object.keys(f).sort()).toEqual(
         [
           "created_at",
+          "date",
+          "fromVault",
           "folders",
           "id",
           "kind",
@@ -449,11 +500,13 @@ describe("loadGallery: a file", () => {
           "note",
           "owner",
           "owner_id",
+          "preview",
           "refs",
           "session_id",
           "sharing",
           "size",
           "thumb",
+          "vaultDir",
         ].sort(),
       );
   });
@@ -475,7 +528,7 @@ describe("loadGallery: notes and sharing", () => {
     const [q] = table(t, "notes");
     expect(table(t, "notes")).toHaveLength(1);
     expect(args(q!, "select")).toEqual([
-      "id,title,member_id,effective:note_visibility",
+      "id,title,member_id,access:gallery_access",
     ]);
     expect(args(q!, "in")).toEqual(["id", [N1, N2]]);
   });
@@ -501,7 +554,18 @@ describe("loadGallery: notes and sharing", () => {
     expect(table(t, "notes")).toHaveLength(0);
   });
 
-  it("works out sharing from whose file it is and what the note's sharing is", async () => {
+  it("requires an owner audience and respects links even under a private rule", async () => {
+    const base = {
+      scope: "private",
+      readers: [],
+      held: false,
+      rule: null,
+      stamp: "c".repeat(32),
+    };
+    const linked = {
+      ...base,
+      readers: [{ id: AHMED, name: "Ahmed", linked: true }],
+    };
     const data = await loaded(
       stub(
         world({
@@ -512,28 +576,25 @@ describe("loadGallery: notes and sharing", () => {
             file(4, { note_id: N3 }),
             file(5, { note_id: GONE }),
             file(6, { member_id: AHMED, note_id: N2 }),
-            file(7, { member_id: AHMED, note_id: GONE }),
-            file(8, { member_id: AHMED }),
           ],
           notes: [
-            { id: N1, title: "Quiet", member_id: ME, effective: "private" },
-            { id: N2, title: "Team", member_id: ME, effective: "group" },
-            { id: N3, title: "Named", member_id: ME, effective: "members" },
+            { id: N1, title: "Quiet", access: base },
+            { id: N2, title: "Team", access: linked },
+            { id: N3, title: "No audience" },
           ],
         }),
       ),
     );
-    const got = data.files.map((f) => [f.sharing, f.note]);
-    expect(got).toEqual([
-      ["private", null],
-      ["private", { id: N1, title: "Quiet" }],
-      ["through-note", { id: N2, title: "Team" }],
-      ["through-note", { id: N3, title: "Named" }],
-      ["private", null],
-      ["shared-with-me", { id: N2, title: "Team" }],
-      ["shared-with-me", null],
-      ["shared-with-me", null],
+    expect(data.files.map((f) => f.sharing)).toEqual([
+      "private",
+      "private",
+      "through-note",
+      "unknown",
+      "unknown",
+      "shared-with-me",
     ]);
+    expect(data.files[2]!.note?.access).toEqual(linked);
+    expect(data.files[5]!.note?.access).toBeUndefined();
   });
 });
 
@@ -618,14 +679,14 @@ describe("loadGallery: thumbnails", () => {
 });
 
 describe("loadPage", () => {
-  const cursor = { created_at: "2026-11-20T10:00:00.000100+00:00", id: fid(9) };
+  const cursor = { at: "2026-11-20T10:00:00.000100+00:00", id: fid(9) };
 
   it("adds the keyset filter after the cursor and returns the page", async () => {
     const t = stub(world({ files: [image(10), file(11, { note_id: N2 })] }));
     const page = await loadPage(t.db, NO_FILTER, cursor);
     const [q] = table(t, "files");
     expect(args(q!, "or")).toEqual([
-      `created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`,
+      `dated_at.lt.${cursor.at},and(dated_at.eq.${cursor.at},id.lt.${cursor.id})`,
     ]);
     expect(op(q!, "eq").map(([, a]) => a)).toEqual([["hive_id", HIVE]]);
     expect(args(q!, "limit")).toEqual([201]);
@@ -646,7 +707,7 @@ describe("loadPage", () => {
     );
     expect(page!.files).toHaveLength(200);
     expect(page!.next).toEqual({
-      created_at: all[199]!.created_at,
+      at: all[199]!.dated_at,
       id: all[199]!.id,
     });
   });
@@ -696,7 +757,13 @@ describe("loadGallery: sessions, references and folders", () => {
     expect(data.memberships).toEqual([{ folder_id: F1, file_id: fid(1) }]);
     expect(t.waves()).toEqual([
       ["own"],
-      ["files", "gallery_folder_files", "gallery_folders", "members"],
+      [
+        "files",
+        "gallery_folder_files",
+        "gallery_folders",
+        "members",
+        "rpc:gallery_vault_folders",
+      ],
       ["file_references", "sessions", "storage"],
       ["notes"],
     ]);
@@ -738,7 +805,20 @@ describe("loadGallery: sessions, references and folders", () => {
       world({
         files: [file(1, { note_id: N1, session_id: S1 }), file(2)],
         sessions: [session(S1, { note_id: N1 })],
-        notes: [{ id: N1, title: "Acme", member_id: ME, effective: "group" }],
+        notes: [
+          {
+            id: N1,
+            title: "Acme",
+            member_id: ME,
+            access: {
+              scope: "group",
+              stamp: "e".repeat(32),
+              held: false,
+              readers: [],
+              rule: null,
+            },
+          },
+        ],
       }),
     );
     const data = await loaded(t);
@@ -937,7 +1017,20 @@ describe("loadGallery: sessions, references and folders", () => {
       world({
         fail: "file_references",
         files: [file(1, { note_id: N1 })],
-        notes: [{ id: N1, title: "Acme", member_id: ME, effective: "group" }],
+        notes: [
+          {
+            id: N1,
+            title: "Acme",
+            member_id: ME,
+            access: {
+              scope: "group",
+              stamp: "e".repeat(32),
+              held: false,
+              readers: [],
+              rule: null,
+            },
+          },
+        ],
       }),
     );
     const data = await loaded(t);
@@ -970,6 +1063,7 @@ describe("loadPage: server filters", () => {
         owner: AHMED,
         agent: null,
         folder: null,
+        vault: null,
         from: "2026-11-01T00:00:00.000Z",
         to: "2026-11-02T00:00:00.000Z",
       },
@@ -980,16 +1074,8 @@ describe("loadPage: server filters", () => {
     expect(ops).toContainEqual(["in", "kind", ["pdf", "slides"]]);
     expect(ops).toContainEqual(["eq", "session_id", S1]);
     expect(ops).toContainEqual(["eq", "member_id", AHMED]);
-    expect(ops).toContainEqual([
-      "gte",
-      "created_at",
-      "2026-11-01T00:00:00.000Z",
-    ]);
-    expect(ops).toContainEqual([
-      "lt",
-      "created_at",
-      "2026-11-02T00:00:00.000Z",
-    ]);
+    expect(ops).toContainEqual(["gte", "dated_at", "2026-11-01T00:00:00.000Z"]);
+    expect(ops).toContainEqual(["lt", "dated_at", "2026-11-02T00:00:00.000Z"]);
     expect(ops).toContainEqual(["eq", "hive_id", HIVE]);
     expect(args(q!, "limit")).toEqual([201]);
     expect(op(q!, "or")).toHaveLength(0);
@@ -1034,7 +1120,7 @@ describe("loadPage: server filters", () => {
     );
     const t = stub(world({ files: rowsIn }));
     const cursor = {
-      created_at: "2026-11-21T00:00:00.000000+00:00",
+      at: "2026-11-21T00:00:00.000000+00:00",
       id: fid(999),
     };
     const page = await loadPage(t.db, { ...NO_FILTER, folder: F2 }, cursor);
@@ -1052,7 +1138,7 @@ describe("loadPage: server filters", () => {
     expect(op(reads[0]!, "or")).toHaveLength(1);
     expect(page!.files).toHaveLength(200);
     expect(page!.next).toEqual({
-      created_at: file(200).created_at,
+      at: file(200).dated_at,
       id: fid(200),
     });
     // Each file is in the folder, even with its membership beyond the 5000 read.
@@ -1077,7 +1163,7 @@ describe("loadPage: server filters", () => {
   it("adds nothing for an empty filter, and the keyset with a cursor", async () => {
     const t = stub(world({ files: [] }));
     const cursor = {
-      created_at: "2026-11-20T10:00:00.000100+00:00",
+      at: "2026-11-20T10:00:00.000100+00:00",
       id: fid(9),
     };
     await loadPage(t.db, { ...NO_FILTER, kinds: ["csv"] }, cursor);
@@ -1087,7 +1173,7 @@ describe("loadPage: server filters", () => {
     expect(op(q!, "gte")).toHaveLength(0);
     expect(op(q!, "lt")).toHaveLength(0);
     expect(args(q!, "or")).toEqual([
-      `created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`,
+      `dated_at.lt.${cursor.at},and(dated_at.eq.${cursor.at},id.lt.${cursor.id})`,
     ]);
   });
 
@@ -1104,5 +1190,166 @@ describe("loadPage: server filters", () => {
     expect(page!.sessions.map((s) => s.id)).toEqual([S1]);
     expect(page!.files[0]!.folders).toEqual([F1]);
     expect(table(t, "gallery_folders")).toHaveLength(0);
+  });
+});
+
+describe("loadGallery: vault files and preview copies", () => {
+  it("dates a file by dated_at and says which vault folder it sits in, never its path", async () => {
+    const data = await loaded(
+      stub(
+        world({
+          files: [
+            file(1, {
+              source_path: "outputs/decks/Aldar/pitch.html",
+              dated_at: "2024-05-01T10:00:00+00:00",
+              name: "pitch.html",
+              mime: "text/html",
+              kind: "web",
+            }),
+            file(2, { source_path: "top.pdf" }),
+            file(3),
+          ],
+        }),
+      ),
+    );
+    expect(data.files.map((f) => [f.kind, f.date, f.vaultDir])).toEqual([
+      ["web", "2024-05-01T10:00:00+00:00", "outputs/decks/Aldar"],
+      ["pdf", file(2).dated_at, ""],
+      ["pdf", file(3).dated_at, null],
+    ]);
+    // The folder goes to the browser; the file's full vault path and the column do not.
+    expect(JSON.stringify(data)).not.toContain(
+      "outputs/decks/Aldar/pitch.html",
+    );
+    expect(JSON.stringify(data)).not.toContain("source_path");
+  });
+
+  it("reads the stored kinds web, video and audio", async () => {
+    const data = await loaded(
+      stub(
+        world({
+          files: [
+            file(1, { kind: "web" }),
+            file(2, { kind: "video" }),
+            file(3, { kind: "audio" }),
+          ],
+        }),
+      ),
+    );
+    expect(data.files.map((f) => f.kind)).toEqual(["web", "video", "audio"]);
+  });
+
+  it("signs an Office file's PDF copy as its thumbnail and says it has one, never the copy's path", async () => {
+    const copy = `${ME}/${W1}/.previews/${fid(1)}.pdf`;
+    const page = `${ME}/${W1}/.previews/${fid(2)}.html`;
+    const t = stub(
+      world({
+        files: [
+          deck(1, { size_bytes: 80 * 1024 * 1024, preview_path: copy }),
+          file(2, {
+            name: "d.html",
+            mime: "text/html",
+            kind: "web",
+            preview_path: page,
+          }),
+          deck(3),
+        ],
+      }),
+    );
+    const data = await loaded(t);
+    expect(data.files.map((f) => f.preview)).toEqual(["pdf", "html", null]);
+    expect(data.files[0]!.thumb).toBe(`https://signed/${copy}`);
+    expect(data.files[1]!.thumb).toBeNull();
+    expect(data.files[2]!.thumb).toBeNull();
+    expect(t.createSignedUrls.mock.calls[0]![0]).toEqual([copy]);
+    // Only the signed link carries the copy's key, as a thumbnail link carries a file's today.
+    for (const f of data.files)
+      expect(Object.keys(f)).not.toContain("preview_path");
+  });
+});
+
+describe("loadGallery: the Vault tree and the vault folder filter", () => {
+  it("asks for the folder counts once, in the second wave, and hands them over", async () => {
+    const t = stub(world({ files: [file(1)] }), {
+      rpc: () =>
+        ok([
+          { folder: "outputs", n: 3 },
+          { folder: "outputs/decks", n: "2" },
+          { folder: "", n: 1 },
+        ]),
+    });
+    const data = await loaded(t);
+    expect(t.rpc).toHaveBeenCalledTimes(1);
+    expect(t.rpc).toHaveBeenCalledWith("gallery_vault_folders", {
+      p_hive: HIVE,
+    });
+    expect(data.vaultFolders).toEqual([
+      { folder: "outputs", n: 3 },
+      { folder: "outputs/decks", n: 2 },
+    ]);
+    expect(data.vaultCapped).toBe(false);
+  });
+
+  it("says the tree is capped when the database answered its 1,000 folders, empty ones counted", async () => {
+    const answer = (count: number) => [
+      { folder: "", n: 1 },
+      ...Array.from({ length: count - 1 }, (_, i) => ({
+        folder: `f${i}`,
+        n: 1,
+      })),
+    ];
+    const full = await loaded(
+      stub(world({ files: [file(1)] }), { rpc: () => ok(answer(1000)) }),
+    );
+    expect(full.vaultFolders).toHaveLength(999);
+    expect(full.vaultCapped).toBe(true);
+    const short = await loaded(
+      stub(world({ files: [file(1)] }), { rpc: () => ok(answer(999)) }),
+    );
+    expect(short.vaultCapped).toBe(false);
+  });
+
+  it("a failed count costs the tree, not the page", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = stub(world({ files: [file(1)] }), {
+      rpc: () => ({
+        data: null,
+        error: { message: "boom", code: "XX000", details: "Secret" } as never,
+      }),
+    });
+    const data = await loaded(t);
+    expect(data.files).toHaveLength(1);
+    expect(data.vaultFolders).toEqual([]);
+    expect(data.vaultCapped).toBe(false);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Secret");
+  });
+
+  it("loadPage asks no counts and filters a vault folder by its escaped source_path prefix", async () => {
+    const t = stub(world({ files: [file(1)] }));
+    await loadPage(t.db, { ...NO_FILTER, vault: "sources/e&/a_b%c\\d" }, null);
+    const [q] = table(t, "files");
+    expect(op(q!, "like").map(([, a]) => a)).toEqual([
+      ["source_path", "sources/e&/a\\_b\\%c\\\\d/%"],
+    ]);
+    expect(op(q!, "eq").map(([, a]) => a)).toEqual([["hive_id", HIVE]]);
+    expect(t.rpc).not.toHaveBeenCalled();
+  });
+
+  it("sends only the folder part of source_path, never the file's own name in it", async () => {
+    const t = stub(
+      world({
+        files: [
+          file(1, {
+            source_path: "outputs/decks/secret-name.html",
+            vault_path: "x/y.html",
+          }),
+        ],
+      }),
+    );
+    const data = await loaded(t);
+    expect(data.files[0]!.vaultDir).toBe("outputs/decks");
+    const json = JSON.stringify(data);
+    expect(json).not.toContain("secret-name");
+    expect(json).not.toContain("x/y.html");
   });
 });

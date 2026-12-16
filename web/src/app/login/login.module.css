@@ -1,64 +1,103 @@
-/* Sign-in in Keystone glass: no rail, one frosted card centred on the wash, the same card as the
-   map's. Colours are tokens only, read with var(). */
-
+/* The standalone pages share one quiet ring, one glass surface and the same controls. */
 .page {
-  min-height: 100dvh;
+  position: relative;
   display: grid;
-  place-items: center;
-  padding: 24px 16px;
+  grid-template-columns: minmax(0, 360px);
+  justify-content: center;
+  align-items: center;
+  min-height: calc(100dvh - var(--closing-banner));
+  padding: 20px 14px;
+  overflow: clip;
+}
+
+.rim {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(640px, 92vmin, 820px);
+  pointer-events: none;
+}
+
+.arc {
+  opacity: 0.42;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.page:focus-within .arc {
+  opacity: 0.8;
+}
+
+@media (forced-colors: active), print {
+  .rim {
+    display: none;
+  }
 }
 
 .panel {
-  width: 100%;
-  max-width: 360px;
-  padding: 36px 32px 28px;
-  border: 1px solid var(--edge-card);
-  border-radius: 20px;
-  background: var(--glow), var(--glass);
-  box-shadow: var(--lift);
-  color: var(--fg);
+  position: relative;
+  padding: clamp(18px, 5vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%);
+  backdrop-filter: blur(var(--blur)) saturate(150%);
+  overflow-wrap: anywhere;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 28px;
+  margin: 0 0 20px;
 }
 
-.name {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.form {
+.form,
+.field,
+.request {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
+.field,
+.request {
   gap: 6px;
 }
 
 .label {
-  font-size: 12px;
-  color: var(--muted);
+  font:
+    500 12px/1.5 var(--font-mono),
+    monospace;
+  letter-spacing: 0.035em;
+  color: var(--fg2);
+}
+
+.input,
+.primary,
+.quiet {
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font: inherit;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
 }
 
 .input {
-  height: 36px;
-  padding: 0 12px;
+  width: 100%;
   border: 1px solid var(--line);
-  border-radius: 8px;
   background: var(--fill);
   color: var(--fg);
-  font: inherit;
-  transition: border-color 0.24s var(--ease);
+}
+
+@media (max-width: 600px) {
+  .input {
+    /* Keep the browser from zooming in on focus. */
+    font-size: 16px;
+  }
 }
 
 .input:hover,
@@ -66,69 +105,69 @@
   border-color: var(--line-hi);
 }
 
-.input:focus-visible,
-.primary:focus-visible,
-.quiet:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: 2px;
-}
-
 .primary,
 .quiet {
-  height: 36px;
-  border-radius: 8px;
-  font: inherit;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  text-decoration: none;
   cursor: pointer;
 }
 
 .primary {
-  margin-top: 8px;
   border: 0;
-  background: var(--grad);
+  background: var(--acc);
   color: var(--on-brand);
-  font-weight: 500;
-  transition: filter 0.24s var(--ease);
+  font-weight: 600;
 }
 
-.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+.primary:hover:enabled {
+  background: var(--active-fg);
 }
 
 .quiet {
   border: 1px solid var(--line);
   background: none;
   color: var(--fg2);
-  transition:
-    border-color 0.24s var(--ease),
-    color 0.24s var(--ease);
 }
 
 .quiet:hover:not(:disabled) {
   border-color: var(--line-hi);
+  background: var(--fill);
   color: var(--fg);
 }
 
 .primary:disabled,
 .quiet:disabled {
-  opacity: 0.5;
+  opacity: 0.55;
   cursor: default;
 }
 
-.status {
-  margin: 4px 0 0;
-  min-height: 21px;
-  text-align: center;
+.request p,
+.status,
+.hint {
+  margin: 0;
   font-size: 13px;
   color: var(--fg2);
 }
 
-/* The one line for a person who was invited: the status line's type, set apart by a rule. */
+.request strong {
+  color: var(--fg);
+}
+
+.decisions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+/* Keep live regions mounted for assistive tech without adding a blank row. */
+.status:empty {
+  position: absolute;
+}
+
 .hint {
-  margin: 8px 0 0;
   padding-top: 14px;
   border-top: 1px solid var(--line);
-  text-align: center;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--fg2);
+  color: var(--muted);
 }

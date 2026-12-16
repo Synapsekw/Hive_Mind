@@ -5,7 +5,7 @@
 // hive, which opens a small form in place. It follows the account menu: plain Tab order;
 // Escape, an outside press and focus leaving all close it. With nobody signed in (dev pages,
 // the no-hive notice) the rail shows its plain name instead. On a folded rail the button lies
-// over the mark, and pressing it unfolds the rail first, then opens the list.
+// over the mark and opens the list alongside it.
 import {
   useEffect,
   useId,
@@ -16,7 +16,8 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useAccount } from "./AccountContext";
-import { foldWide, useFold } from "./FoldProvider";
+import { announceHive } from "./HiveChange";
+import { useFold } from "./FoldProvider";
 import type { HiveActions } from "./HiveActions";
 import {
   BRAND,
@@ -173,7 +174,7 @@ export function HiveSwitcher({ actions }: { actions?: HiveActions | null }) {
   const button = useRef<HTMLButtonElement>(null);
   const newHive = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const { fold, openRail } = useFold();
+  const { fold } = useFold();
   const folded = fold.rail === "shut";
 
   const close = (refocus: boolean) => {
@@ -193,11 +194,6 @@ export function HiveSwitcher({ actions }: { actions?: HiveActions | null }) {
     document.addEventListener("pointerdown", down);
     return () => document.removeEventListener("pointerdown", down);
   }, [open]);
-
-  // Folding the rail closes the list: it hangs from the rail and would be a sliver.
-  useEffect(() => {
-    if (folded) close(false);
-  }, [folded]);
 
   if (!account) return <span className={s.brandName}>{BRAND}</span>;
 
@@ -232,7 +228,13 @@ export function HiveSwitcher({ actions }: { actions?: HiveActions | null }) {
     }
     // A full load, so the rail and the page both show the hive now chosen. Stays busy until
     // the page is replaced.
-    if (ok) return window.location.reload();
+    if (ok && !location.pathname.startsWith("/dev/")) announceHive(hive.id);
+    if (ok)
+      return window.location.replace(
+        window.location.pathname.startsWith("/dev/")
+          ? window.location.href
+          : window.location.pathname,
+      );
     busy.current = false;
     setSwitching(false);
     setSaid(FAILED);
@@ -248,14 +250,7 @@ export function HiveSwitcher({ actions }: { actions?: HiveActions | null }) {
         aria-controls={open ? `${id}-popover` : undefined}
         aria-label={hiveButtonLabel(account.hive)}
         title={folded ? account.hive : undefined}
-        onClick={() => {
-          // Narrow windows never fold, whatever the cookie says.
-          if (folded && foldWide()) {
-            openRail();
-            setOpen(true);
-          } else if (open) close(false);
-          else setOpen(true);
-        }}
+        onClick={() => (open ? close(false) : setOpen(true))}
       >
         <span aria-hidden="true" className={s.brandName}>
           {account.hive}
@@ -273,6 +268,11 @@ export function HiveSwitcher({ actions }: { actions?: HiveActions | null }) {
           data-popover=""
           className={`${s.menu} ${s.menuDown}`}
         >
+          {actions && (
+            <a className={s.menuItem} href="/join">
+              Invitations
+            </a>
+          )}
           {hives.map((hive) => (
             <button
               key={hive.id}

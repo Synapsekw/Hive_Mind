@@ -94,13 +94,13 @@ test("two invitations: each hive, who invited, and its own Join", async ({
   expect(await noScroll(page)).toBe(true);
   const cardEl = page.locator("main > div").first();
   expect(await cardEl.evaluate((e) => getComputedStyle(e).borderRadius)).toBe(
-    "20px",
+    "16px",
   );
   expect(
     await joins(page)
       .first()
       .evaluate((e) => getComputedStyle(e).borderRadius),
-  ).toBe("8px");
+  ).toBe("10px");
 });
 
 test("Join sends only the invitation's id and goes on to the map", async ({
@@ -142,7 +142,8 @@ test("a hive's name and an inviter's name are shown as text, never as markup or 
     invitedBy(by),
   );
   await expect(page.locator("main img")).toHaveCount(0);
-  await expect(page.locator("main a")).toHaveCount(0);
+  await expect(page.locator("main a")).toHaveCount(1);
+  await expect(page.locator("main a")).toHaveAttribute("href", "/?start=1");
   // Neither name is anywhere in an attribute.
   const inAttribute = await page.evaluate(() =>
     [...document.querySelectorAll("main *")].some((el) =>
@@ -342,9 +343,12 @@ test("the keyboard reaches each Join in turn, with a visible ring, and Enter joi
   await expect(joins(page).nth(1)).toBeFocused();
   expect((await ring(page))[0]).not.toBe("none");
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: /Skip for now/ })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: SIGN_OUT })).toBeFocused();
   expect((await ring(page))[0]).not.toBe("none");
   expect((await ring(page))[1]).not.toBe("0px");
+  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
   await page.waitForURL(/state=joined/);
@@ -417,7 +421,7 @@ test("the password step: heading, the optional line, two labelled fields, Save a
   expect(await noScroll(page)).toBe(true);
   const cardEl = page.locator("main > div").first();
   expect(await cardEl.evaluate((e) => getComputedStyle(e).borderRadius)).toBe(
-    "20px",
+    "16px",
   );
 });
 

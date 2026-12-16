@@ -3,7 +3,7 @@
 // a renderer that blurs hundreds of dots one by one. The name ends in map-perf.spec.ts: it runs
 // in the perf project, alone.
 import { expect, test } from "@playwright/test";
-import { framesOf, openBig } from "./frames";
+import { framesFor, openBig } from "./frames";
 
 test.use({
   deviceScaleFactor: 2,
@@ -33,7 +33,9 @@ test("hovering the biggest hub at 5,000 items stays smooth", async ({
       best = j;
     }
   }
-  const { f, p95, longest } = await framesOf(page, () =>
+  // In Rings a hot hub is drawn at once (no pulses, no glide): every frame for a second from
+  // the focus, then the canvas must be at rest.
+  const { f, p95, longest } = await framesFor(page, () =>
     hubs.nth(best).focus(),
   );
   expect(f.length).toBeGreaterThan(10);

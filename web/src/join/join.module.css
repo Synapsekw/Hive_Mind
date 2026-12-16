@@ -1,10 +1,17 @@
 /* The Join page's own few rules, inside the sign-in card (login.module.css carries the card, the
    buttons and the status line). Colours are tokens only, read with var(). */
 
-.heading {
+.heading,
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+}
+
+.lead {
   margin: 0;
   font-size: 13px;
-  font-weight: 500;
   color: var(--fg2);
 }
 
@@ -19,8 +26,8 @@
 .item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 0;
+  gap: 14px;
+  padding: 14px 0;
   border-top: 1px solid var(--line);
 }
 
@@ -50,24 +57,18 @@
   color: var(--muted);
 }
 
-/* Join sits beside the hive's name: the card's primary button, without its top margin. */
-.item .join {
-  flex: none;
-  margin-top: 0;
-  padding: 0 16px;
+.item:last-child {
+  padding-bottom: 0;
 }
 
-/* A link drawn as the card's quiet button. */
-.link {
-  display: grid;
-  place-items: center;
-  text-decoration: none;
+.item .join {
+  flex: none;
+  min-width: 66px;
 }
 
 /* Who is signed in, under the list: the hint line's type, with a way out for someone else. */
 .account {
   margin: 0;
-  text-align: center;
   font-size: 12px;
   line-height: 1.5;
   color: var(--muted);
@@ -88,7 +89,7 @@
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
-  transition: color 0.24s var(--ease);
+  transition: color var(--dur-fast) var(--ease);
 }
 
 .signOut:hover {
@@ -106,7 +107,7 @@
   margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--line-hi);
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--fg);
@@ -116,36 +117,7 @@
 /* One line on the list after Continue replaced another person's session. */
 .switched {
   margin: 0;
-  text-align: center;
   font-size: 13px;
   line-height: 1.5;
   color: var(--fg);
-}
-
-/* The password step's heading and its one line, under the brand row. */
-.title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--fg);
-}
-
-.lead {
-  margin: 0 0 4px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--fg2);
-}
-
-/* "Stay signed in as <address>": the card's quiet button as a link whose text may wrap. */
-.stay {
-  display: block;
-  height: auto;
-  min-height: 36px;
-  padding: 8px 12px;
-  text-align: center;
-  line-height: 1.4;
-  text-decoration: none;
-  overflow-wrap: anywhere;
 }

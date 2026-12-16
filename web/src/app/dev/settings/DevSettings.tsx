@@ -63,6 +63,7 @@ const WAIT = 150;
 const SLOW_WAIT = 1200;
 /** Not a real token: the database has never seen it. */
 const DEV_TOKEN = "hive_devtoken0000000000000000000000000000";
+const DEV_SYNC_KEY = `hsync_${"0".repeat(64)}`;
 
 const wait = (ms = WAIT) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -107,6 +108,10 @@ export function DevSettings({
   useEffect(() => {
     const stored = sessionStorage.getItem(CLOSING);
     if (stored !== null) setClosing(stored === "1");
+    document.documentElement.dataset.settingsReady = "";
+    return () => {
+      delete document.documentElement.dataset.settingsReady;
+    };
   }, []);
 
   const cancelHiveDeletion = async () => {
@@ -150,6 +155,50 @@ export function DevSettings({
         ...d,
         agents: d.agents.map((a) =>
           a.id === id ? { ...a, status: "revoked" } : a,
+        ),
+      }));
+      return { ok: true };
+    },
+    syncInventory: async (workspaceId) => {
+      const workspace = data.workspaces.find((w) => w.id === workspaceId);
+      if (!workspace || fail) return null;
+      return {
+        workspaceId,
+        name: workspace.name,
+        keyId: null,
+        activeId:
+          data.syncKeys.find(
+            (k) => k.workspaceId === workspaceId && k.status === "active",
+          )?.id ?? null,
+        items: [
+          {
+            path: "Cloud.md",
+            sha256: null,
+            managed: false,
+            id: idOf("d", 14),
+            version: 1,
+            generated: false,
+            home: null,
+            retained: false,
+          },
+        ],
+      };
+    },
+    createSyncKey: async (workspaceId, _expected, adopt = []) => {
+      record("createSyncKey", [workspaceId, ...adopt.map((item) => item.path)]);
+      await wait(slow ? SLOW_WAIT : WAIT);
+      if (fail) return { ok: false };
+      // A generated key is a draft until the helper confirms local setup.
+      return { ok: true, token: DEV_SYNC_KEY };
+    },
+    revokeSyncKey: async (id) => {
+      record("revokeSyncKey", [id]);
+      await wait();
+      if (fail) return { ok: false };
+      setData((d) => ({
+        ...d,
+        syncKeys: d.syncKeys.map((k) =>
+          k.id === id ? { ...k, status: "revoked" } : k,
         ),
       }));
       return { ok: true };
@@ -211,7 +260,10 @@ export function DevSettings({
       if (fail) return { ok: false, reason: "failed" };
       // As the database answers: a workspace with an agent still in use stays.
       if (
-        data.agents.some((a) => a.workspaceId === id && a.status === "active")
+        data.agents.some(
+          (a) => a.workspaceId === id && a.status === "active",
+        ) ||
+        data.syncKeys.some((k) => k.workspaceId === id && k.status === "active")
       )
         return { ok: false, reason: "agents" };
       setData((d) => ({

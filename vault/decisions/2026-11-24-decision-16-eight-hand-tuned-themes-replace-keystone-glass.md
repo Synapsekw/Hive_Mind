@@ -1,13 +1,15 @@
 ---
 type: adr
 date: 2026-11-24
-status: accepted
+status: superseded
 tags: [decision, ui, design]
 related:
   - "[[2026-11-22-decision-13-keystone-glass-look-with-themes]]"
 ---
 
 # Decision 16: eight hand-tuned themes replace the Keystone glass look
+
+Superseded by [[2026-12-15-decision-17-one-glass-look-with-accent-themes]].
 
 ## Decision
 

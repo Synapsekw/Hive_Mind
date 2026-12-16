@@ -11,6 +11,7 @@ export type VaultNote = {
   title: string;
   updated_at: string;
   by_agent: boolean;
+  fromVault: boolean; // kept by a vault sync: its words and path are the vault's
   visibility: Visibility | null;
   shared_with: string[];
   quarantined: boolean;
@@ -62,16 +63,55 @@ export type SharePreview = {
 export type Result = { ok: true } | { ok: false };
 export type TopicChange =
   { ok: true } | { ok: false; reason: "full" | "failed" };
-export type VaultActions = {
+export type DeletePlan = {
+  id: string;
+  path: string;
+  title: string;
+  token: string;
+  versions: number;
+  references: number;
+  files: import("../inbox/review").ReviewFile[];
+  links: { name: string; status: "accepted" | "proposed" }[];
+};
+export type ArchivedNote = {
+  id: string;
+  latest: number;
+  title: string;
+  expires: string;
+};
+export type HistoryEntry = {
+  proposed: import("../inbox/review").Revision & { held: boolean };
+  previous: import("../inbox/review").Revision | null;
+  newer: number | null;
+};
+export type RecoveryActions = {
+  deletePreview(id: string): Promise<DeletePlan | null>;
+  recentlyDeleted(
+    workspace: string,
+    after: ArchivedNote | null,
+  ): Promise<ArchivedNote[] | null>;
+  history(
+    id: string,
+    archived: boolean,
+    version: number | null,
+  ): Promise<HistoryEntry | null>;
+  restore(
+    id: string,
+    archived: boolean,
+    version: number,
+  ): Promise<string | null>;
+};
+export type VaultActions = RecoveryActions & {
   saveNote(noteId: string, choice: Choice): Promise<Result>;
   saveFolder(
     workspaceId: string,
     path: string,
     choice: Choice,
   ): Promise<Result>;
-  release(noteId: string): Promise<Result>;
-  /** Removes the note for good. Only its owner, as a person, is allowed to. */
-  deleteNote(noteId: string): Promise<Result>;
+  reviewNote: import("../inbox/review").GetReview;
+  release(noteId: string, token: string): Promise<Result>;
+  /** A manual, owner-confirmed delete can retain text for 30 days. */
+  deleteNote(noteId: string, token: string, keep: boolean): Promise<Result>;
   /** Ends an accepted link. The database decides whether the caller may. */
   unlink(linkId: string): Promise<Result>;
   /** Takes a topic off a note. The database decides whether the caller may. */

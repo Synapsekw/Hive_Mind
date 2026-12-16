@@ -6,6 +6,7 @@
 // Only the connect form keeps state of its own: what is being typed into it.
 import { useId, useRef, useState } from "react";
 import { PanelDialog } from "../vault/PanelDialog";
+import { ConnectionGuide, RemoteGuide } from "./ConnectionGuide";
 import { RowMenu } from "./RowMenu";
 import type { Open } from "./Settings";
 import {
@@ -73,6 +74,7 @@ export function AgentsTab({
     <AgentRow
       key={a.id}
       agent={a}
+      hive={data.currentHive}
       workspace={workspaceName(a.workspaceId)}
       now={now}
       busy={busy === a.id}
@@ -163,6 +165,7 @@ export function AgentsTab({
 }
 
 function AgentRow({
+  hive,
   agent,
   workspace,
   now,
@@ -174,6 +177,7 @@ function AgentRow({
   onRevoke,
 }: {
   agent: Agent;
+  hive?: string;
   workspace: string | null;
   now: number;
   busy: boolean;
@@ -207,6 +211,7 @@ function AgentRow({
             <span key={i}>{part}</span>
           ))}
         </p>
+        {active && hive && <ConnectionGuide agent={agent} hive={hive} />}
       </div>
       {active && (
         <div className={s.side}>
@@ -331,6 +336,8 @@ function ConnectForm({
       }}
     >
       <h2 className={s.dialogTitle}>{CONNECT_TITLE}</h2>
+      <RemoteGuide />
+      <h3 className={s.label}>Local token setup</h3>
       <div className={s.fields}>
         <div className={s.field}>
           <label htmlFor={`${id}-name`} className={s.fieldLabel}>

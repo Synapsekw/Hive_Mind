@@ -98,6 +98,10 @@ const main = (page: Page) => page.getByRole("main", { name: "Gallery" });
 const cards = (page: Page) => main(page).locator("[data-file]");
 const card = (page: Page, f: GalleryFile) =>
   main(page).getByRole("button", { name: new RegExp(`^${escaped(f.name)}`) });
+const browse = (page: Page) =>
+  main(page).getByRole("button", { name: /^Browse files/ });
+const filtersButton = (page: Page) =>
+  main(page).getByRole("button", { name: /^Filters/ });
 const scope = (page: Page, name: string) =>
   page
     .getByRole("group", { name: "Scope" })
@@ -123,8 +127,8 @@ const shownIds = (page: Page) =>
     all.map((el) => (el as HTMLElement).dataset.file),
   );
 
-// The default look, and the light theme, which differs the most from it.
-const LOOKS = [undefined, "paper"] as const;
+// The default look and one other accent theme.
+const LOOKS = [undefined, "abyss"] as const;
 const named = (look: string | undefined) => (look ? ` (${look})` : "");
 
 test("the rail marks Gallery as the current page", async ({ page }) => {
@@ -149,7 +153,10 @@ test("by session: one group per session, newest first, No session last", async (
   await expect(sections).toHaveCount(groups.length);
   for (const [i, g] of groups.entries()) {
     const section = sections.nth(i);
-    const title = g.session?.title ?? "No session";
+    const title =
+      g.session === "vault"
+        ? "From your vault"
+        : (g.session?.title ?? "No session");
     await expect(section.getByRole("heading", { level: 3 })).toHaveText(title);
     await expect(
       section
@@ -159,7 +166,7 @@ test("by session: one group per session, newest first, No session last", async (
     await expect(section).toContainText(
       `${g.files.length} ${g.files.length === 1 ? "file" : "files"}`,
     );
-    if (!g.session) continue;
+    if (!g.session || g.session === "vault") continue;
     await expect(section).toContainText(g.session.agent);
     await expect(section).toContainText(spanText(g.session, NOW));
     const link = section.getByRole("link", { name: "Session note" });
@@ -174,11 +181,84 @@ test("by session: one group per session, newest first, No session last", async (
   expect(groups.at(-1)!.session).toBeNull();
 });
 
+test("the file picker opens over the grid and dismisses with Escape, Tab or a press outside", async ({
+  page,
+}) => {
+  await open(page, "?view=grid");
+  const picker = browse(page);
+  await expect(folders(page)).toBeHidden();
+  await expect(panel(page)).toBeHidden();
+  await expect(picker).toHaveAccessibleName(/All files/);
+  await expect(picker).toContainText(String(COUNTS.all));
+  const first = cards(page).first();
+  expect(
+    (await first.boundingBox())!.x - (await main(page).boundingBox())!.x,
+  ).toBeLessThan(12);
+  // Measure layout independently of the page's entrance animation.
+  const position = () =>
+    first.evaluate((card) => {
+      const { x, y, width } = card.getBoundingClientRect();
+      const main = card.closest("main")!.getBoundingClientRect();
+      return [
+        Math.round(x - main.x),
+        Math.round(y - main.y),
+        Math.round(width),
+      ];
+    });
+  const before = await position();
+  await picker.press("Enter");
+  await expect(scope(page, "All files")).toBeFocused();
+  expect(await position()).toEqual(before);
+  await page.keyboard.press("Escape");
+  await expect(folders(page)).toBeHidden();
+  await expect(picker).toBeFocused();
+  await picker.click();
+  await filterBox(page).click();
+  await expect(folders(page)).toBeHidden();
+  await expect(filterBox(page)).toBeFocused();
+  await picker.click();
+  await page.getByRole("button", { name: "New folder" }).press("Tab");
+  await expect(folders(page)).toBeHidden();
+  await expect(view(page, "By session")).toBeFocused();
+});
+
+test("the current scope label fits alongside the toolbar controls", async ({
+  page,
+}) => {
+  await open(page);
+  for (const width of [320, 360, 700, 860, 1100]) {
+    await page.setViewportSize({ width, height: 740 });
+    const labelFits = await browse(page).evaluate((button) => {
+      const label = button.querySelector("span")!;
+      return label.clientWidth > 0 && label.clientWidth >= label.scrollWidth;
+    });
+    expect(labelFits, `All files fits at ${width}px`).toBe(true);
+  }
+});
+
+test("filters collapse without losing the active choices", async ({ page }) => {
+  await open(page);
+  const requests = watch(page);
+  await expect(chip(page, "Type")).toBeHidden();
+  await filtersButton(page).click();
+  await chip(page, "Type").click();
+  await page.getByRole("checkbox", { name: "PDF" }).check();
+  await page.keyboard.press("Escape");
+  await filtersButton(page).click();
+  await expect(chip(page, "Type")).toBeHidden();
+  await expect(filtersButton(page)).toContainText("1");
+  await expect(cards(page)).toHaveCount(shownBy({ kinds: ["pdf"] }).length);
+  await filtersButton(page).click();
+  await expect(chip(page, "Type: PDF")).toBeVisible();
+  expect(requests()).toEqual([]);
+});
+
 test("scopes, folders, the view switch and the name filter make no request", async ({
   page,
 }) => {
   await open(page);
   const requests = watch(page);
+  await browse(page).click();
   await expect(scope(page, "All files")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -194,14 +274,20 @@ test("scopes, folders, the view switch and the name filter make no request", asy
   await expect(cards(page)).toHaveCount(COUNTS.shared);
   await expect(card(page, SHEET)).toBeVisible();
   await expect(card(page, DECK)).toHaveCount(0);
+  await browse(page).click();
   await scope(page, "Mine").click();
   await expect(cards(page)).toHaveCount(COUNTS.mine);
 
   // Folders count the loaded files in each.
+  await browse(page).click();
   await expect(folder(page, "Harbour")).toHaveText(/0$/);
   await expect(folder(page, "Proposals")).toHaveText(/1$/);
   await expect(folder(page, "Inspiration")).toHaveText(/2$/);
   await folder(page, "Inspiration").click();
+  await expect(folders(page)).toBeHidden();
+  await expect(browse(page)).toBeFocused();
+  await expect(browse(page)).toHaveAccessibleName(/Inspiration/);
+  await browse(page).click();
   await expect(folder(page, "Inspiration")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -236,6 +322,7 @@ test("filter chips: Type, Date, Session, Agent and Owner, with × and Clear all"
   await open(page);
   const requests = watch(page);
 
+  await filtersButton(page).click();
   await chip(page, "Type").click();
   const types = page.getByRole("group", { name: "Type" });
   await types.getByRole("checkbox", { name: "PDF" }).check();
@@ -316,6 +403,7 @@ test("filter chips: Type, Date, Session, Agent and Owner, with × and Clear all"
 
 test("a date range filters by two days", async ({ page }) => {
   await open(page);
+  await filtersButton(page).click();
   await chip(page, "Date").click();
   const date = page.getByRole("group", { name: "Date" });
   await date.getByRole("radio", { name: "Range" }).check();
@@ -333,6 +421,7 @@ test("the address carries the filters and a reload restores them", async ({
 }) => {
   await open(page);
   await view(page, "Grid").click();
+  await filtersButton(page).click();
   await chip(page, "Type").click();
   await page
     .getByRole("group", { name: "Type" })
@@ -342,14 +431,17 @@ test("the address carries the filters and a reload restores them", async ({
   await expect(page).toHaveURL(/\/dev\/gallery\?view=grid&kinds=pdf$/);
   await page.reload({ waitUntil: "networkidle" });
   await expect(view(page, "Grid")).toHaveAttribute("aria-pressed", "true");
+  await filtersButton(page).click();
   await expect(chip(page, "Type: PDF")).toBeVisible();
   await expect(cards(page)).toHaveCount(shownBy({ kinds: ["pdf"] }).length);
 
   await filterBox(page).fill("proposal");
   await expect(page).toHaveURL(/kinds=pdf&q=proposal$/);
+  await browse(page).click();
   await folder(page, "Proposals").click();
   await expect(page).toHaveURL(new RegExp(`folder=${PROPOSALS.id}`));
   await page.reload({ waitUntil: "networkidle" });
+  await browse(page).click();
   await expect(folder(page, "Proposals")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -362,6 +454,7 @@ test("with more files on the server, a chip asks the server once after a pause",
   page,
 }) => {
   await open(page, "?more=1");
+  await filtersButton(page).click();
   await chip(page, "Type").click();
   const types = page.getByRole("group", { name: "Type" });
   await types.getByRole("checkbox", { name: "PDF" }).check();
@@ -396,7 +489,7 @@ test("Load more appends the older files and then goes away", async ({
   await more.click();
   await expect(cards(page)).toHaveCount(COUNTS.all + MORE.files.length);
   await expect(more).toHaveCount(0);
-  await expect(scope(page, "All files")).toContainText(
+  await expect(browse(page)).toContainText(
     String(COUNTS.all + MORE.files.length),
   );
   expect(await calls(page, "loadPage")).toEqual([
@@ -454,9 +547,7 @@ test("selecting a card opens the panel with what is known about the file", async
   await expect(p).toContainText(metaLine(PROPOSAL, NOW));
   for (const name of ["Open", "Download", "Add to folder", "Delete"])
     await expect(p.getByRole("button", { name, exact: true })).toBeVisible();
-  await expect(p).toContainText(
-    "Whoever can read “Harbour Logistics proposal”.",
-  );
+  await expect(p).toContainText("Everyone in this hive.");
   await expect(
     p.getByRole("link", { name: "Northwind renewal" }),
   ).toHaveAttribute("href", `/vault?note=${PROPOSAL.refs[0]!.id}`);
@@ -489,6 +580,29 @@ test("a colleague's file offers neither Delete nor Change home note", async ({
   await expect(
     p.getByRole("button", { name: "Change home note" }),
   ).toBeVisible();
+});
+
+test("a file the vault keeps says so in place of Change home note", async ({
+  page,
+}) => {
+  await open(page);
+  const kept = DATA.files.filter((f) => f.fromVault && f.mine);
+  const theirs = DATA.files.find((f) => f.fromVault && !f.mine)!;
+  expect(kept.length).toBe(2);
+  expect(kept.some((f) => f.name.endsWith(".html"))).toBe(true);
+  const group = main(page).getByRole("region", { name: "From your vault" });
+  await expect(group.locator("[data-file]")).toHaveCount(2);
+  await card(page, kept[0]!).click();
+  const p = panel(page);
+  await expect(p).toContainText("Home note set by your vault");
+  await expect(p.getByRole("button", { name: "Change home note" })).toHaveCount(
+    0,
+  );
+  await expect(p.getByRole("button", { name: "Delete" })).toBeVisible();
+  // A colleague's file is no vault's: no marker, and not in the group.
+  await expect(group.locator("[data-file]")).toHaveCount(2);
+  await card(page, theirs).click();
+  await expect(p).not.toContainText("Home note set by your vault");
 });
 
 test("Enter or a double-click on a selected card opens the viewer", async ({
@@ -563,6 +677,7 @@ test("Delete asks first, in place; confirming removes the card", async ({
   await expect(card(page, DECK)).toHaveCount(0);
   await expect(panel(page)).toHaveCount(0);
   await expect(cards(page)).toHaveCount(COUNTS.all - 1);
+  await browse(page).click();
   await expect(scope(page, "Mine")).toContainText(String(COUNTS.mine - 1));
   expect(await calls(page, "deleteFile")).toEqual([
     { name: "deleteFile", args: [DECK.id] },
@@ -591,12 +706,13 @@ test("Add to folder toggles the file in and out of a folder", async ({
     choices.getByRole("checkbox", { name: "Harbour / Proposals" }),
   ).toBeChecked();
   await choices.getByRole("checkbox", { name: "Inspiration" }).check();
-  await expect(folder(page, "Inspiration")).toHaveText(/3$/);
   await choices
     .getByRole("checkbox", { name: "Harbour / Proposals" })
     .uncheck();
-  await expect(folder(page, "Proposals")).toHaveText(/0$/);
   await page.keyboard.press("Escape");
+  await browse(page).click();
+  await expect(folder(page, "Inspiration")).toHaveText(/3$/);
+  await expect(folder(page, "Proposals")).toHaveText(/0$/);
   const mine = p.getByRole("region", { name: "In my folders" });
   await expect(mine).toContainText("Inspiration");
   await expect(mine).not.toContainText("Proposals");
@@ -606,17 +722,31 @@ test("Add to folder toggles the file in and out of a folder", async ({
   ]);
 });
 
-test("dragging a card onto a folder adds it there", async ({ page }) => {
-  await open(page);
-  await expect(folder(page, "Inspiration")).toHaveText(/2$/);
-  await card(page, PROPOSAL).dragTo(folder(page, "Inspiration"));
-  await expect(folder(page, "Inspiration")).toHaveText(/3$/);
-  expect(await calls(page, "addToFolder")).toEqual([
-    { name: "addToFolder", args: [INSPIRATION.id, [PROPOSAL.id]] },
-  ]);
-  await folder(page, "Inspiration").click();
-  await expect(card(page, PROPOSAL)).toBeVisible();
-});
+for (const width of [1280, 360])
+  test(`dragging a card reveals the folders and adds it there at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await open(page, "?view=grid");
+    await expect(folders(page)).toBeHidden();
+    const source = card(page, PROPOSAL);
+    await source.hover();
+    const box = (await source.boundingBox())!;
+    await page.mouse.down();
+    await page.mouse.move(box.x + 5, box.y + 5, { steps: 4 });
+    const target = folder(page, "Inspiration");
+    await expect(target).toHaveText(/2$/);
+    await target.hover();
+    await page.mouse.up();
+    await expect(folders(page)).toBeHidden();
+    await browse(page).click();
+    await expect(folder(page, "Inspiration")).toHaveText(/3$/);
+    expect(await calls(page, "addToFolder")).toEqual([
+      { name: "addToFolder", args: [INSPIRATION.id, [PROPOSAL.id]] },
+    ]);
+    await folder(page, "Inspiration").click();
+    await expect(card(page, PROPOSAL)).toBeVisible();
+  });
 
 test("Change home note picks one of my notes, or none", async ({ page }) => {
   await open(page);
@@ -624,6 +754,8 @@ test("Change home note picks one of my notes, or none", async ({ page }) => {
   const p = panel(page);
   await p.getByRole("button", { name: "Change home note" }).click();
   const find = p.getByRole("combobox", { name: "Find a note" });
+  // The toolbar folder selector has a width cap. The note search needs its entire field.
+  expect((await find.boundingBox())!.width).toBeGreaterThan(180);
   await find.pressSequentially("site", { delay: 30 });
   const option = p.getByRole("option", { name: /^Site visit, 18 November/ });
   await expect(option).toBeVisible();
@@ -633,6 +765,7 @@ test("Change home note picks one of my notes, or none", async ({ page }) => {
   ]);
   await find.press("ArrowDown");
   await find.press("Enter");
+  await p.getByRole("button", { name: "Move and share" }).click();
   await expect(p).toContainText(
     "Changed. Sharing now follows “Site visit, 18 November”.",
   );
@@ -642,11 +775,54 @@ test("Change home note picks one of my notes, or none", async ({ page }) => {
 
   await p.getByRole("button", { name: "Change home note" }).click();
   await p.getByRole("option", { name: "No home note (only you)" }).click();
+  await p.getByRole("button", { name: "Confirm change" }).click();
   expect((await calls(page, "setHome")).at(-1)).toEqual({
     name: "setHome",
     args: [SOW.id, null],
   });
   await expect(p).toContainText("Changed. It has no home note now.");
+});
+
+test("typing a new home query clears stale hits and requires review before sharing", async ({
+  page,
+}) => {
+  await open(page);
+  await card(page, SOW).click();
+  const p = panel(page);
+  await p.getByRole("button", { name: "Change home note" }).click();
+  const find = p.getByRole("combobox", { name: "Find a note" });
+  await find.fill("site");
+  await expect(p.getByRole("option", { name: /^Site visit/ })).toBeVisible();
+  await find.press("ArrowDown");
+  await find.fill("harbour");
+  await find.press("Enter");
+  await expect(p.getByRole("option", { name: /^Site visit/ })).toHaveCount(0);
+  await expect(p.getByRole("option", { name: /^Harbour/ })).toBeVisible();
+  expect(await calls(page, "setHome")).toHaveLength(0);
+  await find.press("Enter");
+  await expect(p).toContainText("Everyone in this hive");
+  expect(await calls(page, "setHome")).toHaveLength(0);
+  await p.getByRole("button", { name: "Move and share" }).click();
+  await expect(p).toContainText("Changed.");
+  await p.getByRole("button", { name: "Close details" }).click();
+  await card(page, SOW).click();
+  await expect(p).toContainText("Everyone in this hive");
+});
+
+test("a failed move retires the old audience until a refresh", async ({
+  page,
+}) => {
+  await open(page, "?fail=1");
+  await card(page, PROPOSAL).click();
+  const p = panel(page);
+  const change = p.getByRole("button", { name: "Change home note" });
+  await change.click();
+  await p.getByRole("option", { name: "No home note (only you)" }).click();
+  await p.getByRole("button", { name: "Confirm change" }).click();
+  await expect(p.getByRole("alert")).toContainText("Couldn't verify");
+  await expect(p).toContainText("Access unavailable");
+  await expect(p).not.toContainText("Everyone in this hive");
+  await expect(change).toBeDisabled();
 });
 
 test("a single letter does not search", async ({ page }) => {
@@ -662,6 +838,7 @@ test("folders: create, sub-folder, rename and delete, all in the page", async ({
   page,
 }) => {
   await open(page);
+  await browse(page).click();
   const side = folders(page);
   // Escape cancels a new folder without asking anything.
   await page.getByRole("button", { name: "New folder" }).click();
@@ -676,6 +853,10 @@ test("folders: create, sub-folder, rename and delete, all in the page", async ({
   await page.getByRole("textbox", { name: "Folder name" }).fill("Clients");
   await page.keyboard.press("Enter");
   await expect(folder(page, "Clients")).toHaveText(/0$/);
+  await expect(page.getByRole("button", { name: "New folder" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(browse(page)).toBeFocused();
+  await browse(page).click();
 
   // Only a top-level folder can hold sub-folders.
   await side.getByRole("button", { name: "More for Proposals" }).click();
@@ -698,6 +879,7 @@ test("folders: create, sub-folder, rename and delete, all in the page", async ({
   await expect(folder(page, "Moodboard")).toHaveText(/2$/);
 
   await folder(page, "Moodboard").click();
+  await browse(page).click();
   await side.getByRole("button", { name: "More for Moodboard" }).click();
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(side).toContainText(FOLDER_QUESTION);
@@ -736,7 +918,7 @@ test("uploading two files shows their progress and adds them under an upload gro
   const dialog = uploader(page);
   await expect(dialog).toBeVisible();
   // The browser's own type is not what is sent: the PUT declares mimeFor(stored name). Two
-  // files of one name are stored under distinct names, and those are what finishUpload gets.
+  // files of one name get distinct slots and retain their exact names.
   await dialog.getByLabel("Choose files").setInputFiles([
     {
       name: "report.pdf",
@@ -755,11 +937,11 @@ test("uploading two files shows their progress and adds them under an upload gro
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("report.pdf");
   await expect(rows.nth(0)).toContainText("2 KB");
-  await expect(dialog).toContainText("Uploads (private)");
+  await expect(dialog).toContainText("No home note · Only you");
   await dialog.getByRole("button", { name: "Upload 2 files" }).click();
   await expect(rows.nth(0)).toContainText("Uploaded");
   await expect(rows.nth(1)).toContainText("Uploaded");
-  await expect(rows.nth(1)).toContainText("report (2).pdf");
+  await expect(rows.nth(1)).toContainText("report.pdf");
   await expect
     .poll(async () => (await calls(page, "endUpload")).length)
     .toBe(1);
@@ -786,10 +968,10 @@ test("uploading two files shows their progress and adds them under an upload gro
   ]);
   expect(
     puts.map((p) => new URL(p.url).searchParams.get("name")).sort(),
-  ).toEqual(["report (2).pdf", "report.pdf"]);
-  expect(
-    (await calls(page, "finishUpload")).map((c) => c.args[1]).sort(),
-  ).toEqual(["report (2).pdf", "report.pdf"]);
+  ).toEqual(["report.pdf", "report.pdf"]);
+  const finishes = await calls(page, "finishUpload");
+  expect(new Set(finishes.map((c) => c.args[1])).size).toBe(2);
+  expect(finishes.map((c) => c.args[2])).toEqual(["report.pdf", "report.pdf"]);
 
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(uploader(page)).toHaveCount(0);
@@ -811,13 +993,15 @@ test("an upload can go to a chosen note and folder", async ({ page }) => {
       { name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") },
     ]);
   await dialog.getByRole("button", { name: "Change home note" }).click();
-  await dialog.getByRole("combobox", { name: "Find a note" }).fill("harbour");
+  const find = dialog.getByRole("combobox", { name: "Find a note" });
+  expect((await find.boundingBox())!.width).toBeGreaterThan(180);
+  await find.fill("harbour");
   await dialog
     .getByRole("option", { name: /^Harbour Logistics proposal/ })
     .click();
   await expect(dialog).toContainText("Harbour Logistics proposal");
   await dialog.getByLabel("Folder").selectOption({ label: "Inspiration" });
-  await dialog.getByRole("button", { name: "Upload 1 file" }).click();
+  await dialog.getByRole("button", { name: "Upload and share" }).click();
   await expect(dialog.getByRole("listitem")).toContainText("Uploaded");
   const [start] = await calls(page, "startUpload");
   expect(start!.args[0]).toMatchObject({
@@ -825,6 +1009,7 @@ test("an upload can go to a chosen note and folder", async ({ page }) => {
     folderId: INSPIRATION.id,
   });
   await dialog.getByRole("button", { name: "Done" }).click();
+  await browse(page).click();
   await expect(folder(page, "Inspiration")).toHaveText(/3$/);
 });
 
@@ -939,6 +1124,7 @@ test("with older files on the server, a folder asks the server for that folder",
   await open(page, "?more=1");
   const older = MORE.files.find((f) => f.name === "Quarterly report Q3.pdf")!;
   expect(older.folders).toEqual([HARBOUR.id]);
+  await browse(page).click();
   await folder(page, "Harbour").click();
   await expect(
     main(page).getByRole("button", { name: /^Quarterly report Q3\.pdf/ }),
@@ -968,7 +1154,7 @@ const after200 = (ids: GalleryFile[]) => {
       b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
   );
   const last = sorted[199]!;
-  return { created_at: last.created_at, id: last.id };
+  return { at: last.created_at, id: last.id };
 };
 
 test("a filtered answer of more than 200 files pages with Load more", async ({
@@ -976,6 +1162,7 @@ test("a filtered answer of more than 200 files pages with Load more", async ({
 }) => {
   await open(page, "?more=1&many=1");
   await view(page, "Grid").click();
+  await filtersButton(page).click();
   await chip(page, "Type").click();
   await page
     .getByRole("group", { name: "Type" })
@@ -1009,6 +1196,7 @@ test("the Agent chip and a large folder ask the server, and both page", async ({
 }) => {
   await open(page, "?more=1&many=1");
   await view(page, "Grid").click();
+  await browse(page).click();
   await folder(page, "Inspiration").click();
   const inspiration = SERVER.filter((f) => f.folders.includes(INSPIRATION.id));
   await expect(cards(page)).toHaveCount(200);
@@ -1077,11 +1265,13 @@ test("clearing a server filter drops its answer and its error", async ({
   // A refused answer says so; clearing the filter clears the message.
   await open(page, "?more=1&fail=1&kinds=pdf");
   await expect(banner).toBeVisible();
+  await filtersButton(page).click();
   await clearType.click();
   await expect(banner).toHaveCount(0);
   // An answer still on its way when the filter is cleared is not applied.
   await open(page, "?more=1&fail=1&slowpage=1&kinds=pdf");
   await expect.poll(async () => (await calls(page, "loadPage")).length).toBe(1);
+  await filtersButton(page).click();
   await clearType.click();
   await page.waitForTimeout(1800);
   await expect(banner).toHaveCount(0);
@@ -1161,9 +1351,6 @@ for (const look of LOOKS)
         let box: Element | null = first;
         while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY))
           box = box.parentElement;
-        const side = document
-          .querySelector('[aria-label="Gallery sidebar"]')!
-          .getBoundingClientRect();
         const aside = document
           .querySelector('[aria-label="File details"]')!
           .getBoundingClientRect();
@@ -1176,7 +1363,7 @@ for (const look of LOOKS)
           scrolls: !!box && box !== root && box.scrollHeight > box.clientHeight,
           inside: !!box && document.querySelector("main")!.contains(box),
           sideways: !!box && box.scrollWidth > box.clientWidth,
-          side: Math.round(side.width),
+          filesLeft: box!.getBoundingClientRect().left - main.left,
           panel: Math.round(aside.width),
           panelInside: aside.right <= main.right && aside.bottom <= main.bottom,
         };
@@ -1187,24 +1374,10 @@ for (const look of LOOKS)
       expect(fit.scrolls).toBe(true);
       expect(fit.inside).toBe(true);
       expect(fit.sideways).toBe(false);
-      expect(fit.side).toBe(200);
+      expect(fit.filesLeft).toBeLessThan(10);
       expect(fit.panel).toBe(260);
       expect(fit.panelInside).toBe(true);
     });
-
-test("the panel has its own surface and dark text in light mode", async ({
-  page,
-  context,
-}) => {
-  await setLook(context, "paper");
-  await open(page);
-  await card(page, DECK).click();
-  const look = await panel(page).evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return { color: cs.color };
-  });
-  expect(look.color).not.toBe("rgb(255, 255, 255)");
-});
 
 test("the keyboard reaches every control in order, each with a visible outline", async ({
   page,
@@ -1225,7 +1398,8 @@ test("the keyboard reaches every control in order, each with a visible outline",
           cs.outlineStyle !== "none" && Number.parseFloat(cs.outlineWidth) >= 2,
       };
     });
-  await scope(page, "All files").focus();
+  await filtersButton(page).click();
+  await browse(page).press("Enter");
   const newest = [...DATA.files].sort((a, b) =>
     b.created_at.localeCompare(a.created_at),
   );
@@ -1243,6 +1417,7 @@ test("the keyboard reaches every control in order, each with a visible outline",
     /^By session$/,
     /^Grid$/,
     /^Filter by name$/,
+    /^Filters$/,
     /^Upload$/,
     /^Type/,
     /^Date/,
@@ -1276,4 +1451,52 @@ test("the keyboard reaches every control in order, each with a visible outline",
     "Delete",
     "Change home note",
   ]);
+});
+
+test("failed signing recovers a missing object and a failed batch close stays visible", async ({
+  page,
+}) => {
+  await open(page, "?failsign=1&failclose=1");
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  const dialog = uploader(page);
+  await dialog.getByLabel("Choose files").setInputFiles([
+    {
+      name: "文档.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("a"),
+    },
+  ]);
+  await dialog.getByRole("button", { name: "Upload 1 file" }).click();
+  await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Session close pending",
+  );
+  expect(await calls(page, "startUpload")).toHaveLength(1);
+  await dialog.getByRole("button", { name: "Retry close" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await calls(page, "endUpload")).toHaveLength(2);
+  await expect(main(page).getByRole("button", { name: /^文档/ })).toHaveCount(
+    1,
+  );
+});
+
+test("a delayed earlier home query cannot replace the latest touch selection", async ({
+  page,
+}) => {
+  await open(page);
+  await card(page, SOW).click();
+  const p = panel(page);
+  await p.getByRole("button", { name: "Change home note" }).click();
+  const find = p.getByRole("combobox");
+  await find.fill("slow");
+  await expect
+    .poll(async () => (await calls(page, "findMyNotes")).length)
+    .toBe(1);
+  await find.fill("site");
+  const option = p.getByRole("option", { name: /^Site visit/ });
+  await expect(option).toBeVisible();
+  await page.waitForTimeout(980);
+  await option.click();
+  await expect(p.getByRole("button", { name: "Move and share" })).toBeVisible();
+  expect(await calls(page, "setHome")).toEqual([]);
 });

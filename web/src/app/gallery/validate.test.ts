@@ -20,19 +20,19 @@ describe("isUuid", () => {
 describe("cleanCursor", () => {
   it("accepts a timestamp and a uuid, and returns a fresh object with only those keys", () => {
     const raw = {
-      created_at: "2026-11-20T10:00:00.000Z",
+      at: "2026-11-20T10:00:00.000Z",
       id: ID,
       storage_path: "x",
     };
     const out = cleanCursor(raw);
-    expect(out).toEqual({ created_at: "2026-11-20T10:00:00.000Z", id: ID });
+    expect(out).toEqual({ at: "2026-11-20T10:00:00.000Z", id: ID });
     expect(out).not.toBe(raw);
-    expect(Object.keys(out!).sort()).toEqual(["created_at", "id"]);
+    expect(Object.keys(out!).sort()).toEqual(["at", "id"]);
   });
 
   it("keeps the timestamp exactly as the database wrote it", () => {
-    const created_at = "2026-11-20T10:00:00.123456+00:00";
-    expect(cleanCursor({ created_at, id: ID })).toEqual({ created_at, id: ID });
+    const at = "2026-11-20T10:00:00.123456+00:00";
+    expect(cleanCursor({ at, id: ID })).toEqual({ at, id: ID });
   });
 
   it("refuses anything that is not an object with both keys", () => {
@@ -44,20 +44,18 @@ describe("cleanCursor", () => {
       [],
       {},
       { id: ID },
-      { created_at: "2026-11-20T10:00:00.000Z" },
+      { at: "2026-11-20T10:00:00.000Z" },
     ])
       expect(cleanCursor(bad)).toBeNull();
   });
 
   it("refuses an id that is not a uuid", () => {
     for (const id of ["nope", 7, null, `${ID})`])
-      expect(
-        cleanCursor({ created_at: "2026-11-20T10:00:00.000Z", id }),
-      ).toBeNull();
+      expect(cleanCursor({ at: "2026-11-20T10:00:00.000Z", id })).toBeNull();
   });
 
-  it("refuses a created_at that is not a date, is too long, or could break out of the filter", () => {
-    for (const created_at of [
+  it("refuses an `at` that is not a date, is too long, or could break out of the filter", () => {
+    for (const at of [
       "x",
       "",
       7,
@@ -69,7 +67,7 @@ describe("cleanCursor", () => {
       '"2026-11-20T10:00:00.000Z"',
       `2026-11-20T10:00:00.${"0".repeat(40)}Z`,
     ])
-      expect(cleanCursor({ created_at, id: ID })).toBeNull();
+      expect(cleanCursor({ at, id: ID })).toBeNull();
   });
 });
 
@@ -81,6 +79,7 @@ describe("cleanServerFilter", () => {
     owner: null,
     agent: null,
     folder: null,
+    vault: null,
     from: null,
     to: null,
   };
@@ -89,6 +88,40 @@ describe("cleanServerFilter", () => {
     const out = cleanServerFilter({ ...base, extra: "x" });
     expect(out).toEqual(base);
     expect(Object.keys(out!).sort()).toEqual(Object.keys(base).sort());
+  });
+
+  it("takes a clean vault folder, refuses a dirty one or one beside a gallery folder", () => {
+    const { vault: _vault, ...noVault } = base;
+    expect(cleanServerFilter(noVault)).toMatchObject({ vault: null });
+    expect(cleanServerFilter(base)).toMatchObject({ vault: null });
+    expect(
+      cleanServerFilter({ ...base, vault: "outputs/decks" }),
+    ).toMatchObject({ vault: "outputs/decks", folder: null });
+    expect(
+      cleanServerFilter({ ...base, vault: "sources/e&/a_b%c" }),
+    ).toMatchObject({ vault: "sources/e&/a_b%c" });
+    for (const bad of [
+      "../x",
+      "a/../b",
+      "/x",
+      "x/",
+      "a//b",
+      "a/*",
+      "a\\b",
+      "x".repeat(1025),
+      "",
+      7,
+      true,
+      ["a"],
+      { folder: "a" },
+    ])
+      expect(cleanServerFilter({ ...base, vault: bad })).toBeNull();
+    expect(
+      cleanServerFilter({ ...base, vault: "x".repeat(1024) }),
+    ).toMatchObject({ vault: "x".repeat(1024) });
+    expect(
+      cleanServerFilter({ ...base, vault: "outputs", folder: S }),
+    ).toBeNull();
   });
 
   it("keeps every filter, de-duplicating kinds and writing instants in ISO form", () => {
@@ -108,6 +141,7 @@ describe("cleanServerFilter", () => {
       owner: ID,
       agent: "Mac Claude",
       folder: S,
+      vault: null,
       from: "2026-11-01T00:00:00.000Z",
       to: "2026-11-02T00:00:00.000Z",
     });

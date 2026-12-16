@@ -4,13 +4,30 @@
 import type React from "react";
 
 export type Kind =
-  "image" | "pdf" | "slides" | "sheet" | "doc" | "text" | "csv" | "other";
+  | "image"
+  | "pdf"
+  | "slides"
+  | "sheet"
+  | "doc"
+  | "text"
+  | "csv"
+  | "web"
+  | "audio"
+  | "video"
+  | "other";
 export type Scope = "all" | "mine" | "shared";
 export type View = "session" | "grid";
 export type DatePreset = "any" | "today" | "week" | "month" | "range";
-export type Sharing = "private" | "through-note" | "shared-with-me";
+export type Sharing = "unknown" | "private" | "through-note" | "shared-with-me";
 
-export type NoteRef = { id: string; title: string };
+export type Audience = {
+  scope: "private" | "group" | "members";
+  readers: { id: string; name: string; linked: boolean }[];
+  held: boolean;
+  rule: string | null;
+  stamp: string;
+};
+export type NoteRef = { id: string; title: string; access?: Audience };
 
 export type GalleryFile = {
   id: string;
@@ -25,8 +42,18 @@ export type GalleryFile = {
   sharing: Sharing;
   thumb: string | null; // signed link: images ≤ 2 MB, PDFs ≤ 5 MB
   session_id: string | null;
+  fromVault: boolean; // kept by a vault sync; its path never leaves the server
   refs: NoteRef[]; // notes that reference it and the caller may read
   folders: string[]; // ids of the caller's folders holding it
+  /** The date the gallery shows and sorts by: a vault file's modified date on disk, else when it
+   * was saved (files.dated_at). Absent on older shapes: read it through `dateOf`. */
+  date?: string;
+  /** The vault folder an imported file sits in ("outputs/decks/Aldar", "" at the vault's top);
+   * null or absent for a file that did not come from a vault import. */
+  vaultDir?: string | null;
+  /** What its preview copy is, when the import made one. The copy's place never leaves the
+   * server. */
+  preview?: "pdf" | "html" | null;
 };
 
 export type GallerySession = {
@@ -68,41 +95,68 @@ export type ServerFilter = {
   agent: string | null;
   /** One of the caller's gallery folders: the files it holds, however many. */
   folder: string | null;
+  /** A folder of the vault ("outputs/decks"): the files imported from it or below it. */
+  vault: string | null;
   from: string | null; // ISO instant, inclusive
   to: string | null; // ISO instant, exclusive
 };
 
-export type Cursor = { created_at: string; id: string };
+/** Where the next page starts: the last file's `dated_at`, exactly as the database wrote it. */
+export type Cursor = { at: string; id: string };
+/** A folder of the vault and how many readable files sit at or below it. */
+export type VaultFolderCount = { folder: string; n: number };
+/** A link the viewer may show; `copy` says it is the preview copy, not the file itself. */
+export type OpenLink = { url: string; kind: Kind; copy?: "pdf" | "html" };
 export type GalleryPage = {
   files: GalleryFile[];
   sessions: GallerySession[];
   next: Cursor | null;
 };
 export type GalleryData = GalleryPage & {
+  hiveId: string;
   folders: GalleryFolder[];
   members: { id: string; name: string }[];
   /** Every folder membership of the caller (up to 5000), including files not loaded yet, so a
    * folder's server filter can name all of its files. */
   memberships: { folder_id: string; file_id: string }[];
+  vaultFolders?: VaultFolderCount[];
+  /** The database answered as many folders as it gives: the tree may be missing some. */
+  vaultCapped?: boolean;
 };
 export type Result = { ok: true } | { ok: false };
-export type NoteChoice = { id: string; title: string; path: string };
+export type NoteChoice = NoteRef & { path: string };
+export type MoveResult = { ok: true; note: NoteRef | null } | { ok: false };
+export type Slot = { id: string; name: string; url: string | null };
 export type UploadStart = {
   batch: string;
-  /** One per file, in order: the name it is stored under (pass it to finishUpload) and its
-   * signed upload link; null when the link could not be signed. */
-  slots: ({ name: string; url: string } | null)[];
+  noteId: string | null;
+  slots: Slot[];
+};
+export type UploadFinish =
+  | { state: "recorded"; file: GalleryFile }
+  | { state: "missing"; url: string }
+  | { state: "retry" | "changed" | "invalid" };
+export type UploadRequest = {
+  files: { name: string; size: number }[];
+  noteId: string | null;
+  stamp?: string;
+  folderId: string | null;
 };
 
 export type GalleryActions = {
-  openFile(id: string): Promise<{ url: string; kind: Kind } | null>;
+  openFile(id: string): Promise<OpenLink | null>;
   downloadFile(id: string): Promise<{ url: string } | null>;
   deleteFile(id: string): Promise<Result>;
   loadPage(
     filter: ServerFilter,
     cursor: Cursor | null,
   ): Promise<GalleryPage | null>;
-  setHome(fileId: string, noteId: string | null): Promise<Result>;
+  setHome(
+    fileId: string,
+    noteId: string | null,
+    before: string | null,
+    after: string | null,
+  ): Promise<MoveResult>;
   findMyNotes(query: string): Promise<NoteChoice[]>;
   createFolder(
     name: string,
@@ -112,19 +166,14 @@ export type GalleryActions = {
   deleteFolder(id: string): Promise<Result>;
   addToFolder(folderId: string, fileIds: string[]): Promise<Result>;
   removeFromFolder(folderId: string, fileId: string): Promise<Result>;
-  startUpload(req: {
-    files: { name: string; size: number }[];
-    noteId: string | null; // null: the person's private Uploads note
-    folderId: string | null;
-  }): Promise<(UploadStart & { noteId: string }) | null>; // noteId: the resolved home note
-  // The screen passes the batch's home note and folder again; the server re-checks them.
+  startUpload(req: UploadRequest): Promise<UploadStart | null>;
   finishUpload(
     batch: string,
-    name: string, // the slot's name
-    noteId: string,
+    slotId: string,
+    name: string,
     folderId: string | null,
-  ): Promise<GalleryFile | null>;
-  endUpload(batch: string, noteId: string): Promise<Result>;
+  ): Promise<UploadFinish>;
+  endUpload(batch: string, noteId: string | null): Promise<Result>;
 };
 
 export type ViewerProps = {
