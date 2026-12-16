@@ -215,6 +215,12 @@ describe("proxy: the Join page", () => {
 });
 
 describe("proxy: everything else is as before", () => {
+  it("returns a signed-out reader to the linked note", async () => {
+    const path = "/vault?note=00000000-0000-4000-8000-000000000111";
+    expect(to(await visit(path))).toBe(
+      ORIGIN + "/login?next=" + encodeURIComponent(path),
+    );
+  });
   it("sends other pages to a plain sign-in", async () => {
     expect(to(await visit("/vault?x=1"))).toBe(`${ORIGIN}/login`);
   });

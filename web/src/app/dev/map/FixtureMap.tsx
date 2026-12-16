@@ -69,5 +69,40 @@ export function FixtureMap({
     }, 4500);
     return () => clearInterval(timer);
   }, [live]);
-  return <HiveMap {...data} inbox={inbox} demo />;
+  const p = data.payload,
+    writing = data.writes.recent[0],
+    reading = p.nodes.find(
+      (n) =>
+        n.kind === "note" &&
+        !n.locked &&
+        n.id !== writing?.note_id &&
+        n.topic !== p.nodes.find((w) => w.id === writing?.note_id)?.topic,
+    );
+  const sampleActivity = live
+    ? [
+        {
+          member: writing?.member_id,
+          agent: writing?.agent_id,
+          note: writing?.note_id,
+          kind: "write",
+          age: 1,
+        },
+        {
+          member: p.members[2]?.id,
+          agent: null,
+          note: reading?.id,
+          kind: "read",
+          age: 0,
+        },
+        { member: p.members[1]?.id, agent: null, kind: "present" },
+        {
+          member: p.agents[3]?.member_id,
+          agent: p.agents[3]?.id,
+          kind: "present",
+        },
+      ]
+    : undefined;
+  return (
+    <HiveMap {...data} inbox={inbox} sampleActivity={sampleActivity} demo />
+  );
 }

@@ -7,6 +7,8 @@ import type { MapPayload, MapWrites } from "./types";
 export type AgentMark = { arcs: number; phase: number; spin: number };
 type Trail = { agentId: string; noteId: string; t0: number };
 export type RingSignals = {
+  actors?: import("./activity").MemoryActor[];
+  focus?: string;
   live: Map<string, AgentMark>;
   trails: Trail[];
   member?: string;

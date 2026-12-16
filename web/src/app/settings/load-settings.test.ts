@@ -649,7 +649,7 @@ describe("loadSettings", () => {
     await loadSettings(t.db, NOW);
     const agents = t.of("agents");
     expect(args(agents, "select")).toEqual([
-      "id, member_id, workspace_id, name, provider, trust_tier, expires_at, revoked_at, last_used_at, created_at",
+      "id, member_id, workspace_id, name, provider, trust_tier, expires_at, revoked_at, last_used_at, verified_at, created_at",
     ]);
     expect(String(args(agents, "select")![0])).not.toContain("token");
     // Active agents first, then newest: the cap can only cut off old revoked ones.

@@ -1,4 +1,5 @@
 "use client";
+import { FindMemory } from "../shell/FindMemory";
 
 // The vault screen. The only state holder: the chosen folder, the open folders and the filter,
 // all client state that survives choosing a note. The tab comes from the URL. The open note
@@ -122,6 +123,26 @@ export function Vault({
   inbox?: number;
 }) {
   const base = usePathname();
+  const landing = useRef(served.open);
+  useEffect(() => {
+    const opened = landing.current;
+    if (base !== "/vault" || !opened || !("note" in opened)) return;
+    const mark = () => {
+      if (document.hidden || !landing.current) return;
+      landing.current = null;
+      void import("../lib/supabase/browser")
+        .then(async ({ createBrowserSupabase }) => {
+          await createBrowserSupabase().rpc("touch_memory", {
+            p_hive: served.hive.id,
+            p_note: opened.note.id,
+          });
+        })
+        .catch(() => {});
+    };
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [base, served.hive.id]);
   const router = useRouter();
   // Notes deleted here. They stay out even if a refresh is slow to drop them.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
@@ -673,6 +694,12 @@ export function Vault({
               }}
             />
           </label>
+          {local.q.trim() && (
+            <FindMemory
+              q={local.q}
+              clear={() => setLocal((l) => ({ ...l, q: "" }))}
+            />
+          )}
           {importer && !shared && (
             <AddNotes
               buttonRef={addRef}

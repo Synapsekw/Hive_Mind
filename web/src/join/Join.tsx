@@ -262,6 +262,9 @@ function Waiting({
         {message}
       </p>
       <p className={card.hint}>{CHECK}</p>
+      <a className={card.quiet} href="/?start=1">
+        Skip for now · Open or start my own hive
+      </a>
       <Account email={email} switched={switched} />
     </div>
   );

@@ -33,6 +33,7 @@ export type Agent = {
   createdAt: string;
   lastUsedAt: string | null;
   status: AgentStatus;
+  verifiedAt?: string;
 };
 
 /** A sync key: which workspace it keeps in a vault folder, and when it was last used. */
@@ -82,6 +83,7 @@ export type Invitation = {
 };
 
 export type SettingsData = {
+  currentHive?: string;
   hiveName: string;
   isOwner: boolean;
   workspaces: Workspace[];

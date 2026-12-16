@@ -52,7 +52,7 @@ export default async function SettingsPage({
   }
   return (
     <Settings
-      data={result.data}
+      data={{ ...result.data, currentHive: result.hiveId }}
       now={now}
       tab={tabFromParam(asked, result.data.isOwner)}
       inbox={inbox}

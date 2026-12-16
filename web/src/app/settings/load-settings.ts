@@ -43,7 +43,7 @@ type Res = { data: unknown; error: { code?: string; message: string } | null };
 
 /** The columns `authenticated` may read. `token_hash` is not granted: naming it fails the query. */
 const AGENT_COLUMNS =
-  "id, member_id, workspace_id, name, provider, trust_tier, expires_at, revoked_at, last_used_at, created_at";
+  "id, member_id, workspace_id, name, provider, trust_tier, expires_at, revoked_at, last_used_at, verified_at, created_at";
 const MAX_AGENTS = 200;
 const MAX_INVITATIONS = 100;
 const MAX_TOPICS = 2000;
@@ -168,6 +168,7 @@ const toAgent =
       workspaceId: workspace_id,
       createdAt: created_at,
       lastUsedAt: last_used_at,
+      ...(str(v.verified_at) ? { verifiedAt: v.verified_at } : {}),
       status: agentStatus(revoked_at, expires_at, now),
     };
   };
@@ -360,14 +361,19 @@ export async function loadSettings(db: Db, now: number): Promise<SettingsLoad> {
   ];
   if (bad.some(Boolean)) return ERROR;
 
-  const rows = all(membersRes.data, toMember);
+  const rows = all(
+    Array.isArray(membersRes.data)
+      ? membersRes.data.filter((m) => !row(m) || m.user_id !== null)
+      : membersRes.data,
+    toMember,
+  );
   const workspaces = all(workspacesRes.data, toWorkspace);
   const everyAgent = all(agentsRes.data, toAgent(now));
   const invitations = all(invitationsRes.data, toInvitation);
   const topics = all(topicsRes.data, toTopic);
   const everyKey = some(syncKeysRes.data, toSyncKey);
   if (
-    !rows ||
+    !rows?.length ||
     !workspaces ||
     !everyAgent ||
     !invitations ||

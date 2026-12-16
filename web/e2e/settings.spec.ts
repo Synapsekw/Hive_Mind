@@ -59,6 +59,7 @@ async function open(page: Page, query = "", strict = true) {
       throw new Error(`unexpected dialog: ${d.message()}`);
     });
   await page.goto(`/dev/settings${query}`, { waitUntil: "networkidle" });
+  await expect(page.locator("html")).toHaveAttribute("data-settings-ready", "");
   await expect(page.getByRole("main", { name: "Settings" })).toBeVisible();
 }
 
@@ -390,7 +391,7 @@ test("the token dialog: shown once, not closed by Escape or a click outside; Cop
   await expect(field).toHaveAttribute("spellcheck", "false");
   await expect(box).toContainText("What to do with it");
   await expect(box).toContainText(envLine(TOKEN));
-  await expect(box).toContainText(MCP_COMMAND);
+  await expect(box).toContainText(MCP_COMMAND.split(" -- ")[1]!);
   await expect(box).toContainText(
     "Then give the agent the instruction file from docs/agent-integration.md, section 5.",
   );

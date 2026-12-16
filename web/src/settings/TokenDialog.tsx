@@ -32,11 +32,13 @@ const BY_HAND = "Select the token and copy it by hand.";
 export function TokenDialog({
   token,
   agentName,
+  provider,
   variant = "agent",
   onDone,
 }: {
   token: string;
   agentName: string;
+  provider?: string;
   /** What the secret is for: an agent's token, or a workspace's sync key. */
   variant?: "agent" | "sync";
   onDone: () => void;
@@ -181,8 +183,8 @@ export function TokenDialog({
             <ol className={s.steps}>
               <li>
                 <p className={s.step}>
-                  For Claude Code, put this line in the <code>.env</code> file
-                  of your Hive_Mind folder:
+                  For local use, put this line in your Hive_Mind{" "}
+                  <code>.env</code> file. Keep it out of source control.
                 </p>
                 <pre className={s.code}>
                   <code>{envLine(token)}</code>
@@ -190,10 +192,23 @@ export function TokenDialog({
               </li>
               <li>
                 <p className={s.step}>
-                  Add the server once, with your own path:
+                  {provider === "Codex CLI"
+                    ? "Register the local server in Codex CLI with your own path."
+                    : provider === "Claude Code"
+                      ? "Add the local server to Claude Code with your own path."
+                      : "Use this Node command in your local MCP configuration. Hosted apps use the remote connector instead."}
                 </p>
                 <pre className={s.code}>
-                  <code>{MCP_COMMAND}</code>
+                  <code>
+                    {provider === "Codex CLI"
+                      ? MCP_COMMAND.replace(
+                          "claude mcp add --scope user",
+                          "codex mcp add",
+                        )
+                      : provider === "Claude Code"
+                        ? MCP_COMMAND
+                        : MCP_COMMAND.split(" -- ")[1]}
+                  </code>
                 </pre>
               </li>
               <li>

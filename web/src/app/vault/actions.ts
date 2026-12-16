@@ -53,7 +53,15 @@ async function withSession<T>(
  * of reloading the page.
  */
 export async function openNote(id: string): Promise<OpenAnswer> {
-  return withSession<OpenAnswer>({ ok: false }, (db) => openNoteIn(db, id));
+  return withSession<OpenAnswer>({ ok: false }, async (db) => {
+    return openNoteIn(db, id, async (hive) => {
+      try {
+        await db.rpc("touch_memory", { p_hive: hive, p_note: id });
+      } catch {
+        /* Activity is optional. */
+      }
+    });
+  });
 }
 
 export async function saveNote(

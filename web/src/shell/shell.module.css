@@ -104,6 +104,15 @@
 .agentsHead {
   height: 28px;
 }
+.agentsHead {
+  min-height: 44px;
+  position: relative;
+}
+.agentsHead::after {
+  content: "";
+  position: absolute;
+  inset: 0 -5px;
+}
 .fold > svg {
   flex: none;
   margin-inline: 9px;

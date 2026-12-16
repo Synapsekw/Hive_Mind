@@ -13,21 +13,36 @@ export function Refresher() {
   busy.current = pending;
   useEffect(() => {
     let last = Date.now();
-    const refresh = () => {
+    const refresh = (gap = MIN_GAP_MS) => {
       const t = Date.now();
-      if (document.hidden || busy.current || t - last < MIN_GAP_MS) return;
+      if (document.hidden || busy.current || t - last < gap) return;
       last = t;
       transition(() => router.refresh());
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();
     };
-    const timer = window.setInterval(refresh, MIN_GAP_MS);
-    window.addEventListener("focus", refresh);
+    let pendingWrite: ReturnType<typeof setTimeout> | undefined;
+    const changed = () => {
+      if (pendingWrite) return;
+      pendingWrite = setTimeout(
+        () => {
+          pendingWrite = undefined;
+          refresh(0);
+        },
+        Math.max(300, 4000 - (Date.now() - last)),
+      );
+    };
+    const normal = () => refresh();
+    const timer = window.setInterval(normal, MIN_GAP_MS);
+    window.addEventListener("hive-memory-write", changed);
+    window.addEventListener("focus", normal);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
+      clearTimeout(pendingWrite);
+      window.removeEventListener("hive-memory-write", changed);
+      window.removeEventListener("focus", normal);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [router, transition]);

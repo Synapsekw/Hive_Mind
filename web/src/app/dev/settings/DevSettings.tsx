@@ -108,6 +108,10 @@ export function DevSettings({
   useEffect(() => {
     const stored = sessionStorage.getItem(CLOSING);
     if (stored !== null) setClosing(stored === "1");
+    document.documentElement.dataset.settingsReady = "";
+    return () => {
+      delete document.documentElement.dataset.settingsReady;
+    };
   }, []);
 
   const cancelHiveDeletion = async () => {

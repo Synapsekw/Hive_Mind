@@ -181,6 +181,7 @@ describe("loadMap", () => {
       state: "ok",
       payload,
       writes: EMPTY_WRITES,
+      historyUnavailable: true,
     });
     expect(spy).toHaveBeenCalledWith(
       "map_writes failed",

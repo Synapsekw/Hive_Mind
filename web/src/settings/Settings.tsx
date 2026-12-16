@@ -120,6 +120,7 @@ export function Settings({
     token: string;
     name: string;
     variant: "agent" | "sync";
+    provider?: string;
     /** The workspace a sync key was made for, where the focus returns. */
     workspaceId?: string;
   } | null>(null);
@@ -286,7 +287,12 @@ export function Settings({
       return false;
     }
     setOpen(null);
-    setFresh({ token: answer.token, name: input.name, variant: "agent" });
+    setFresh({
+      token: answer.token,
+      name: input.name,
+      variant: "agent",
+      provider: input.provider,
+    });
     return true;
   }
 
@@ -419,7 +425,7 @@ export function Settings({
       sync && fresh?.workspaceId
         ? { row: fresh.workspaceId, pick: "revoke" }
         : { button: "connect" };
-    setSaid(sync ? SYNC_MADE_SAID : "Agent connected.");
+    setSaid(sync ? SYNC_MADE_SAID : "Token created. Waiting for verification.");
     if (!held.current) {
       router.refresh();
       return;
@@ -778,6 +784,7 @@ export function Settings({
         <TokenDialog
           token={fresh.token}
           agentName={fresh.name}
+          provider={fresh.provider}
           variant={fresh.variant}
           onDone={done}
         />

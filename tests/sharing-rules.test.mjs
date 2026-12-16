@@ -5325,6 +5325,7 @@ test("an app pass reads and writes nothing", async () => {
   // and a visitor alike, before row-level security is asked.
   const serverOnly = {
     deleted_hives: "name",
+    memory_pulses: "member_id",
     sync_manifest: "path",
     sync_orphans: "storage_path",
   };
@@ -5525,6 +5526,17 @@ test("every function refuses an app pass except connector_login", async () => {
     await as(kai, `select * from public.create_sync_key($1)`, [ws.kai])
   )[0];
   const calls = {
+    touch_memory: ["select public.touch_memory($1)", [ca.hive], true],
+    memory_activity: [
+      "select public.memory_activity((select id from public.members where user_id=auth.uid() and hive_id=$1))",
+      [ca.hive],
+      true,
+    ],
+    find_memory: [
+      "select * from public.find_memory($1,'sample')",
+      [ca.hive],
+      true,
+    ],
     my_member_ids: [`select id from public.my_member_ids() as id`],
     my_hive_ids: [`select id from public.my_hive_ids() as id`],
     is_hive_owner: [`select public.is_hive_owner($1)`, [ca.hive]],
@@ -5621,9 +5633,9 @@ test("every function refuses an app pass except connector_login", async () => {
 
   // Made for an agent: a person is refused for another reason, so the proof
   // for an app pass is its own check below.
-  const forAgents = ["session_end"];
+  const forAgents = ["session_end", "verify_memory_client"];
   // Made for a person: an app pass is refused before any file is looked up.
-  const forPeople = ["file_set_home"];
+  const forPeople = ["file_set_home", "manage_membership"];
 
   const known = [
     ...pure,
@@ -5702,6 +5714,11 @@ test("every function refuses an app pass except connector_login", async () => {
     );
   }
 
+  for (const sql of [
+    "select public.verify_memory_client()",
+    "select public.manage_membership(gen_random_uuid(),gen_random_uuid(),'leave')",
+  ])
+    assert.match((await trial(pass, sql)).error?.message ?? "", APP_REFUSED);
   const homed = await trial(
     pass,
     `select public.file_set_home(gen_random_uuid(), null)`,
@@ -7022,6 +7039,7 @@ const HD_OPEN = [
   "gallery_folder_files", // rows go with their folder or file; the insert trigger refuses a closing hive
   "gallery_folders", // rows go with their member; the insert trigger refuses a closing hive
   "hives",
+  "memory_pulses",
   "notifications",
   "sessions", // written only by the session functions, none of which writes a note into a closing hive
   "sync_keys", // made and revoked only by a person's own functions; goes with its workspace
@@ -11856,4 +11874,174 @@ test("your own note in another hive is not in this hive's answer", async () => {
   )[0].id;
   assert.equal((await writes(person("dani"), second)).counts[id], 1);
   assert.ok(!JSON.stringify(await writes(person("dani"))).includes(id));
+});
+
+test("memory search pages across notes and files without exposing hidden matches", async () => {
+  const [n] = await addNote("dani", "Findme Delivery", { visibility: "group" });
+  await addNote("dani", "Findme Private");
+  const file = (
+    await as(
+      person("dani"),
+      "insert into public.files(hive_id,member_id,workspace_id,note_id,storage_path,name) values ($1,$2,$3,$4,$5,'Findme.pdf') returning id",
+      [
+        hive,
+        members.dani,
+        ws.dani,
+        n.id,
+        members.dani + "/" + ws.dani + "/outputs/report/test/findme.pdf",
+      ],
+    )
+  )[0];
+  const query = (who, after = null) =>
+    as(person(who), "select * from public.find_memory($1,'findme',$2)", [
+      hive,
+      after,
+    ]);
+  const rows = await query("ahmed");
+  assert.deepEqual(rows.map((x) => x.id).sort(), [n.id, file.id].sort());
+  assert.equal((await query("ahmed", rows[0].id)).length, 1);
+  assert.equal((await query("outsider")).length, 0);
+});
+
+test("member departure cuts off the member and tools in only this hive and respects withdrawal", async () => {
+  const manage = (h, actor, member, op, withdraw = false) =>
+    as(actor, "select public.manage_membership($1,$2,$3,$4)", [
+      h.id,
+      member,
+      op,
+      withdraw,
+    ]);
+  for (const withdraw of [false, true]) {
+    const h = await hdHive();
+    const other = await startHive(h.member, "Another home " + h.tag);
+    const [key] = await as(
+      h.member,
+      "select * from public.create_sync_key($1)",
+      [h.memberSpace],
+    );
+    const check = async (actor, table, id) =>
+      (await as(actor, "select id from public." + table + " where id=$1", [id]))
+        .length;
+    assert.equal(await check(h.member, "files", h.file), 1);
+    assert.equal(await check(h.owner, "notes", h.memberNote2), 1);
+    await assert.rejects(
+      manage(h, h.owner, h.ownerMember, "leave"),
+      /ownership/,
+    );
+    await assert.rejects(
+      manage(h, h.memberAgent, h.memberMember, "leave"),
+      /person/,
+    );
+    await assert.rejects(manage(h, h.member, h.ownerMember, "remove"), /owner/);
+    await assert.rejects(
+      as(h.member, "select public.verify_memory_client()"),
+      /agent/,
+    );
+    await as(h.memberAgent, "select public.verify_memory_client()");
+    assert.ok(
+      (
+        await as(
+          h.member,
+          "select verified_at from public.agents where id=$1",
+          [h.memberAgentId],
+        )
+      )[0].verified_at,
+    );
+    if (withdraw) await manage(h, h.member, h.memberMember, "leave", true);
+    else await manage(h, h.owner, h.memberMember, "remove");
+    assert.equal(
+      await check(h.owner, "notes", h.memberNote2),
+      withdraw ? 0 : 1,
+    );
+    assert.equal(await check(h.member, "files", h.file), 0);
+    assert.equal(await check(h.member, "notes", h.ownerNote), 0);
+    assert.equal(await check(h.memberAgent, "notes", h.agentNote), 0);
+    assert.equal(await check(h.heldAgent, "notes", h.heldNote), 0);
+    assert.equal(await check(h.member, "hives", other), 1);
+    await assert.rejects(
+      as(null, "select * from public.agent_login($1)", [h.memberToken]),
+      /revoked/,
+    );
+    await db.exec("reset role");
+    assert.ok(
+      (
+        await db.query("select revoked_at from public.sync_keys where id=$1", [
+          key.key_id,
+        ])
+      ).rows[0].revoked_at,
+    );
+  }
+  const h = await hdHive();
+  await manage(h, h.owner, h.memberMember, "transfer");
+  assert.equal(
+    (await as(h.member, "select public.is_hive_owner($1) as ok", [h.id]))[0].ok,
+    true,
+  );
+  await assert.rejects(manage(h, h.owner, h.memberMember, "remove"), /owner/);
+  await manage(h, h.owner, h.ownerMember, "leave");
+});
+
+test("memory activity distinguishes reads, writes, presence and hidden notes", async () => {
+  const snapshot = async (name) =>
+    (
+      await as(person(name), "select public.memory_activity($1) as result", [
+        members[name],
+      ])
+    )[0].result;
+  const [n] = await addNote("dani", "Activity test", { visibility: "group" });
+  const [hidden] = await addNote("sara", "No activity leaks");
+  const seen = (rows, id) => rows.find((r) => r.member === id);
+  assert.equal(seen(await snapshot("ahmed"), members.dani).kind, "write");
+  assert.equal(seen(await snapshot("ahmed"), members.sara)?.note ?? null, null);
+  await as(person("ahmed"), "select public.touch_memory($1,$2)", [hive, n.id]);
+  const first = seen(await snapshot("dani"), members.ahmed);
+  assert.equal(first.kind, "read");
+  assert.equal(first.note, n.id);
+  await as(
+    person("dani"),
+    "update public.notes set visibility='private' where id=$1",
+    [n.id],
+  );
+  assert.equal(seen(await snapshot("dani"), members.ahmed).note, null);
+  await assert.rejects(
+    as(person("outsider"), "select public.memory_activity($1)", [
+      members.ahmed,
+    ]),
+  );
+  await as(person("ahmed"), "select public.touch_memory($1,$2)", [
+    hive,
+    hidden.id,
+  ]);
+  assert.equal(seen(await snapshot("ahmed"), members.ahmed).note, null);
+  const made = (
+    await as(
+      person("dani"),
+      "select * from public.create_agent($1,'My agent','claude')",
+      [ws.dani],
+    )
+  )[0];
+  const agent = {
+    ...person("dani"),
+    agent_id: made.agent_id,
+    workspace_id: ws.dani,
+    trust_tier: "vendor",
+  };
+  await as(agent, "select public.touch_memory($1,$2)", [hive, n.id]);
+  assert.equal(
+    (await snapshot("dani")).find((r) => r.agent === made.agent_id).kind,
+    "read",
+  );
+  assert.equal(
+    (await snapshot("ahmed")).find((r) => r.agent === made.agent_id)?.note ??
+      null,
+    null,
+  );
+  await assert.rejects(
+    as(agent, "select public.memory_activity($1)", [members.dani]),
+  );
+  await as(person("dani"), "select public.revoke_agent($1)", [made.agent_id]);
+  assert.equal(
+    (await snapshot("dani")).some((r) => r.agent === made.agent_id),
+    false,
+  );
 });

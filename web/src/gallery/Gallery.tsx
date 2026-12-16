@@ -1,4 +1,5 @@
 "use client";
+import { FindMemory } from "../shell/FindMemory";
 
 // The gallery screen and its only state holder: the loaded files, sessions, folders and which
 // files each folder holds, the filters (backed by the address), the selected file, the open
@@ -488,7 +489,9 @@ export function Gallery({
   else if (shown.length === 0)
     empty = (
       <>
-        No files match these filters.{" "}
+        {next
+          ? "No matches in loaded files. Load more to keep looking."
+          : "No files match these filters."}{" "}
         <button
           type="button"
           className={s.textButton}
@@ -593,6 +596,7 @@ export function Gallery({
                   onChange={(e) => change({ q: e.currentTarget.value })}
                 />
               </div>
+              <FindMemory q={filters.q} clear={() => change({ q: "" })} />
               <button
                 type="button"
                 className={s.filterToggle}

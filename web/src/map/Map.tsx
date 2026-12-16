@@ -1,4 +1,5 @@
 "use client";
+import { FindMemory } from "../shell/FindMemory";
 
 // Both views share the current grouping, filters and stable note keys.
 import {
@@ -14,6 +15,7 @@ import { activity, agentStatus, buildModel } from "./graph";
 import { HistoryView } from "./HistoryView";
 import { WheelReader } from "./WheelReader";
 import { wheelItems } from "./wheel";
+import { useMemoryActivity } from "./useMemoryActivity";
 import { useRingSignals } from "./ringSignals";
 import { agoWords } from "./ago";
 import { rimLayout, type RimLayout } from "./rim";
@@ -100,7 +102,10 @@ export function HiveMap({
   now,
   inbox,
   writes = EMPTY_WRITES,
+  historyUnavailable,
+  initialNote,
   demo = false,
+  sampleActivity,
 }: {
   payload: MapPayload;
   now: number;
@@ -108,7 +113,10 @@ export function HiveMap({
   inbox?: number;
   /** The write history (`map_writes`): spikes, the hot notes, the feed and the freshness grid. */
   writes?: MapWrites;
+  historyUnavailable?: boolean;
+  initialNote?: string;
   demo?: boolean;
+  sampleActivity?: unknown;
 }) {
   // A single map. Expand its controls in place for search, filtering and precise camera tools.
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -141,7 +149,21 @@ export function HiveMap({
   const [focusDot, setFocusDot] = useState<number | null>(null);
   // What the filter bar or the detail rail points at; null = nothing.
   const [preview, setPreview] = useState<Preview | null>(null);
-  const signals = useRingSignals(payload, writes, now);
+  const recentSignals = useRingSignals(payload, writes, now);
+  const [focusedActor, setFocusedActor] = useState<string>();
+  const actors = useMemoryActivity(payload, sampleActivity, !demo);
+  const signals = useMemo(
+    () => ({
+      ...recentSignals,
+      live: demo && !sampleActivity ? recentSignals.live : new Map(),
+      trails: demo && !actors.length ? recentSignals.trails : [],
+      actors,
+      focus: actors.some((a) => a.id === focusedActor)
+        ? focusedActor
+        : undefined,
+    }),
+    [actors, recentSignals, focusedActor, sampleActivity, demo],
+  );
   const [browseKey, setBrowseKey] = useState<string | null>(null);
   const [historyDay, setHistoryDay] = useState<string>();
   const [expanded, setExpanded] = useState(false);
@@ -301,11 +323,13 @@ export function HiveMap({
             // The caller's own agents carry their name; a colleague's is "<member>, <provider>".
             name: info?.name || n.title,
             status,
-            connected: status === "connected",
+            connected: demo
+              ? status === "connected"
+              : actors.some((a) => a.agent === n.id),
             lastUsedAt: lastUsed.get(n.id!) ?? null,
           };
         }),
-    [model, agentInfo, lastUsed],
+    [model, agentInfo, lastUsed, actors, demo],
   );
   // The Agents panel: the same agents as the rail.
   const agentLines: AgentLine[] = useMemo(
@@ -656,6 +680,139 @@ export function HiveMap({
     cameraRef.current?.fitView();
   };
 
+  const member = payload.members.find((m) => m.is_me)?.id;
+  const [readKey, setReadKey] = useState<string | null>(null);
+  const [resultIndex, setResultIndex] = useState(0);
+  const restoreOnce = useRef(false);
+  useLayoutEffect(() => {
+    if (restoreOnce.current || !member) return;
+    restoreOnce.current = true;
+    const pinned =
+      initialNote &&
+      model.nodes.find(
+        (n) => n.kind === "note" && n.id === initialNote && !n.locked,
+      );
+    if (pinned && !window.history.state?.hmWheel) {
+      const key = nodeKey(model, pinned.i);
+      setReadKey(key);
+      setBrowseKey(key);
+      const frame = requestAnimationFrame(() => enterRef.current(pinned.i));
+      return () => {
+        cancelAnimationFrame(frame);
+        restoreOnce.current = false;
+      };
+    }
+    const state = window.history.state?.hmWheel;
+    if (!state || state.member !== member || state.path !== location.pathname)
+      return;
+    const { current, reading } = state;
+    if (
+      current &&
+      !model.nodes.some((n) => nodeKey(model, n.i) === current && !n.locked)
+    )
+      return;
+    setQ(state.q);
+    setMemberIds(state.members);
+    setTopicNames(state.names);
+    setKinds(state.kinds);
+    setArrange(state.arrange);
+    setPickedKind(state.kind);
+    setBrowseKey(current);
+    setReadKey(reading);
+    setView(state.view);
+    if (state.view === "rings" && state.zoomed) {
+      const frame = requestAnimationFrame(() =>
+        requestAnimationFrame(() => zoomRef.current()),
+      );
+      return () => {
+        cancelAnimationFrame(frame);
+        restoreOnce.current = false;
+      };
+    }
+  }, [member]);
+  useEffect(() => {
+    if (!member || q !== dq) return;
+    const state = {
+      member,
+      path: location.pathname,
+      current: currentKey,
+      reading: zoomed ? readKey : null,
+      q,
+      names: topicNames,
+      kinds,
+      members: memberIds,
+      arrange,
+      kind: pickedKind,
+      view,
+      zoomed,
+    };
+    const remember = () => {
+      if (location.pathname === state.path)
+        window.history.replaceState(
+          { ...window.history.state, hmWheel: state },
+          "",
+          location.href,
+        );
+    };
+    const leave = (ev: MouseEvent) => {
+      if ((ev.target as Element)?.closest?.("a[href]")) remember();
+    };
+    document.addEventListener("click", leave, true);
+    window.addEventListener("pagehide", remember);
+    return () => {
+      document.removeEventListener("click", leave, true);
+      window.removeEventListener("pagehide", remember);
+    };
+  }, [
+    member,
+    currentKey,
+    readKey,
+    q,
+    dq,
+    topicNames,
+    kinds,
+    memberIds,
+    arrange,
+    pickedKind,
+    view,
+    zoomed,
+  ]);
+  const resetSearch = () => {
+    setTopicNames([]);
+    setKinds([]);
+    setMemberIds([]);
+    setQ("");
+    setSelKey(null);
+    setResultIndex(0);
+  };
+  const openMatch = (index: number) => {
+    if (!items[index]) return;
+    const n = items[index].i;
+    setReadKey(nodeKey(model, n));
+    setToolsOpen(false);
+    showNote(n);
+  };
+  const activeResult = Math.min(resultIndex, Math.max(0, items.length - 1));
+  const searchKeys = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      (e.target as Element).id !== "hv-search" ||
+      !q.trim() ||
+      e.nativeEvent.isComposing
+    )
+      return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (q === dq) openMatch(activeResult);
+    }
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
+      e.preventDefault();
+      setResultIndex(
+        (activeResult + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
+          items.length,
+      );
+    }
+  };
+
   const filter =
     <T,>(set: (v: T) => void) =>
     (v: T) => {
@@ -772,6 +929,7 @@ export function HiveMap({
   return (
     <div
       ref={rootRef}
+      onKeyDownCapture={searchKeys}
       className={s.root}
       data-map-shell=""
       data-full={full ? "" : undefined}
@@ -824,7 +982,10 @@ export function HiveMap({
               members={members}
               onMembers={filter(setMemberIds)}
               q={q}
-              onQ={filter(setQ)}
+              onQ={filter((v: string) => {
+                setQ(v);
+                setResultIndex(0);
+              })}
               onClearSearch={() => filter(setQ)("")}
               counts={counts}
               truncated={model.truncated}
@@ -851,6 +1012,7 @@ export function HiveMap({
         {view === "timeline" ? (
           <div className={s.altView} data-view="timeline">
             <HistoryView
+              unavailable={historyUnavailable}
               model={model}
               writes={writes}
               now={now}
@@ -892,6 +1054,59 @@ export function HiveMap({
                 onFit={cancelZoom}
                 onUserCamera={cancelZoom}
               />
+              {!zoomed && (!items.length || (!full && !!query)) && (
+                <section
+                  className={s.results}
+                  data-map-overlay=""
+                  aria-label="Map results"
+                >
+                  {items.length > 0 ? (
+                    <>
+                      <strong>{items.length} matches</strong>
+                      {items
+                        .slice(
+                          Math.max(0, activeResult - 2),
+                          Math.max(0, activeResult - 2) + 5,
+                        )
+                        .map((item) => {
+                          const n = model.nodes[item.i];
+                          return (
+                            <button
+                              key={item.i}
+                              data-current={
+                                item.i === items[activeResult]?.i || undefined
+                              }
+                              type="button"
+                              onClick={() => openMatch(byIndex.get(item.i)!)}
+                            >
+                              {n.title}
+                              <small>
+                                {n.kind} · {n.folder}
+                              </small>
+                            </button>
+                          );
+                        })}
+                    </>
+                  ) : (
+                    <strong role="status">
+                      {query || kinds.length || topics.length || members.length
+                        ? "No matching readable items"
+                        : "No readable notes yet"}
+                    </strong>
+                  )}
+                  {query || kinds.length || topics.length || members.length ? (
+                    <button type="button" onClick={resetSearch}>
+                      Clear map filters
+                    </button>
+                  ) : (
+                    <>
+                      <a href="/settings?tab=agents">Connect an agent</a>
+                      <a href="/vault">Add notes</a>
+                    </>
+                  )}
+                  {query && <FindMemory q={query} clear={resetSearch} />}
+                </section>
+              )}
               {zoomed ? (
                 <WheelReader
                   full={full}
@@ -900,6 +1115,8 @@ export function HiveMap({
                   now={now}
                   camera={cameraRef}
                   onChoose={choose}
+                  opened={readKey}
+                  setOpened={setReadKey}
                   group={GROUP_NAME[arrange]}
                   expanded={expanded}
                   onExpand={() => setExpanded((v) => !v)}
@@ -920,8 +1137,23 @@ export function HiveMap({
                             ? counts.shown + " of "
                             : ""}
                           {counts.total} items{" "}
-                          {lastWrite > 0 && (
-                            <>· Last write {agoWords(now - lastWrite)}</>
+                          {historyUnavailable ? (
+                            <button
+                              type="button"
+                              onClick={() => location.reload()}
+                            >
+                              History unavailable · Retry
+                            </button>
+                          ) : (
+                            lastWrite > 0 && (
+                              <>
+                                ·{" "}
+                                {writes.recent.length
+                                  ? "Last write"
+                                  : "Last change"}{" "}
+                                {agoWords(now - lastWrite)}
+                              </>
+                            )
                           )}
                         </div>
                       </div>
@@ -953,13 +1185,52 @@ export function HiveMap({
                             </svg>
                           </button>
                         </>
-                      ) : (
-                        <span className={s.hint}>
-                          No readable items in this view
-                        </span>
-                      )}
+                      ) : null}
                     </>
                   )}
+                </div>
+              )}
+              {full && items.length > 0 && !zoomed && actors.length > 0 && (
+                <div
+                  className={s.participants}
+                  aria-label="Memory activity"
+                  data-map-overlay=""
+                >
+                  {actors.map((a) => (
+                    <button
+                      type="button"
+                      key={a.id}
+                      data-memory={a.kind}
+                      data-slot={a.slot}
+                      aria-pressed={a.id === focusedActor}
+                      onClick={() =>
+                        setFocusedActor(
+                          focusedActor === a.id ? undefined : a.id,
+                        )
+                      }
+                      title={
+                        a.name +
+                        (a.agent ? " · " + a.owner + "’s agent" : "") +
+                        (a.note ? " · " + a.title : "")
+                      }
+                    >
+                      <strong>
+                        <span aria-hidden="true">{a.agent ? "✧" : "●"}</span>{" "}
+                        {a.name}
+                      </strong>
+                      {a.agent && <small>{a.owner}’s agent</small>}
+                      <span>
+                        {a.kind === "write"
+                          ? "✎ Wrote"
+                          : a.kind === "read"
+                            ? "◉ Read"
+                            : a.agent
+                              ? "Active"
+                              : "On the map"}
+                      </span>
+                      {a.note && <small>{a.title}</small>}
+                    </button>
+                  ))}
                 </div>
               )}
               {recent?.hot && (!zoomed || full) && (

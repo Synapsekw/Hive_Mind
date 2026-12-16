@@ -1,0 +1,84 @@
+.go,
+.panel button {
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--fg);
+  border-radius: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.panel {
+  padding: 0 24px 22px;
+  width: min(92vw, 690px);
+  max-height: 80dvh;
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: 20px;
+  border: 1px solid var(--line-hi);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.panel::backdrop {
+  background: color-mix(in srgb, var(--bg) 76%, transparent);
+  backdrop-filter: blur(8px);
+}
+.bar {
+  display: flex;
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  padding: 17px 0;
+  justify-content: space-between;
+  align-items: center;
+  z-index: 2;
+}
+.panel h2 {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  margin: 5px 0 22px;
+}
+.panel article {
+  min-height: 230px;
+  line-height: 1.62;
+}
+.panel a,
+.panel button:hover,
+.go {
+  color: var(--acc);
+}
+.panel .hit {
+  display: grid;
+  text-align: left;
+  width: 100%;
+  border-radius: 0;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  grid-template-columns: 60px 1fr;
+  gap: 4px 6px;
+  white-space: normal;
+  padding: 13px 4px;
+}
+.hit span,
+.hit small,
+.panel p[role="status"] {
+  color: var(--fg2);
+  font-size: 12px;
+}
+.hit small {
+  grid-column: 2;
+}
+.panel p {
+  margin: 12px 0;
+}
+@media (max-width: 660px) {
+  .go {
+    font-size: 12px;
+    padding: 7px;
+  }
+}

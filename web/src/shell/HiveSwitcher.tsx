@@ -227,7 +227,12 @@ export function HiveSwitcher({ actions }: { actions?: HiveActions | null }) {
     }
     // A full load, so the rail and the page both show the hive now chosen. Stays busy until
     // the page is replaced.
-    if (ok) return window.location.reload();
+    if (ok)
+      return window.location.replace(
+        window.location.pathname.startsWith("/dev/")
+          ? window.location.href
+          : window.location.pathname,
+      );
     busy.current = false;
     setSwitching(false);
     setSaid(FAILED);
@@ -261,6 +266,11 @@ export function HiveSwitcher({ actions }: { actions?: HiveActions | null }) {
           data-popover=""
           className={`${s.menu} ${s.menuDown}`}
         >
+          {actions && (
+            <a className={s.menuItem} href="/join">
+              Invitations
+            </a>
+          )}
           {hives.map((hive) => (
             <button
               key={hive.id}
