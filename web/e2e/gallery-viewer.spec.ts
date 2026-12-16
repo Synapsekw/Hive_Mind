@@ -19,9 +19,8 @@ const card = (page: Page, f: GalleryFile) =>
   page
     .getByRole("main", { name: "Gallery" })
     .getByRole("button", { name: new RegExp(`^${escaped(f.name)}`) });
-/** Selects the card, then opens it: Enter on a selected card opens the viewer. */
+/** Enter opens the file from its cover. */
 async function view(page: Page, f: GalleryFile) {
-  await card(page, f).click();
   await card(page, f).press("Enter");
 }
 const viewer = (page: Page, f?: GalleryFile) =>

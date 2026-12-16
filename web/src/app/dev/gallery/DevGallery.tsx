@@ -63,6 +63,7 @@ export function DevGallery({
   many,
   slowPage,
   vault,
+  indexing,
 }: {
   data: GalleryData;
   now: number;
@@ -74,11 +75,12 @@ export function DevGallery({
   many: boolean;
   slowPage: boolean;
   vault: boolean;
+  indexing: boolean;
 }) {
   const everything = (): GalleryFile[] => [
     ...(vault ? fixtureVault(now).files : []),
     ...fixtureGallery(now).files,
-    ...fixtureMore(now).files,
+    ...(data.next ? fixtureMore(now).files : []),
     ...(many ? fixtureArchive(now) : []),
   ];
   const find = (id: string): GalleryFile | undefined =>
@@ -112,7 +114,29 @@ export function DevGallery({
   const closeRefused = useRef(false);
   const finishRefused = useRef(false);
 
+  const index = useRef(new Map<string, string>()).current;
   const actions: GalleryActions = {
+    indexPage: indexing
+      ? async () => {
+          const file = data.files.find(
+            (f) => f.mine && f.name === "meeting-notes.md",
+          );
+          return {
+            files:
+              !file || index.has(file.id)
+                ? []
+                : [{ ...file, indexVersion: file.id }],
+            next: null,
+          };
+        }
+      : undefined,
+    saveIndex: indexing
+      ? async (id, value) => {
+          record("saveIndex", [id, value.status]);
+          if (!fail) index.set(id, value.text);
+          return ok();
+        }
+      : undefined,
     openFile: async (id) => {
       record("openFile", [id]);
       return openSample(find(id), { fail, mislabel });
@@ -121,6 +145,7 @@ export function DevGallery({
       record("downloadFile", [id]);
       const file = find(id);
       if (fail || !file) return null;
+      if (indexing && file.kind === "text") return { url: "/dev/sample.md" };
       return { url: `data:text/plain,${encodeURIComponent(file.name)}` };
     },
     deleteFile: async (id) => {
@@ -131,7 +156,17 @@ export function DevGallery({
       record("loadPage", [filter, cursor]);
       if (slowPage) await new Promise((go) => setTimeout(go, 1500));
       if (fail) return null;
-      return answerPage(everything(), data.sessions, filter, cursor, now);
+      const library = everything().map((f) => ({
+        ...(data.files.find((x) => x.id === f.id) ?? f),
+        excerpt: index.get(f.id),
+        ...(f.name === "Archive 247.pdf"
+          ? {
+              excerpt: "Survey of the breakwater near the eastern quay.",
+              textStatus: "ready" as const,
+            }
+          : {}),
+      }));
+      return answerPage(library, data.sessions, filter, cursor, now);
     },
     setHome: async (fileId, noteId) => {
       record("setHome", [fileId, noteId]);

@@ -2,7 +2,7 @@
 
 // Scopes, the vault's own folders (a tree with counts, see VaultTree) and personal folders are
 // available on demand. Dragging a card also reveals the drop targets, without moving the grid or
-// stealing focus. Choosing a scope or a folder is a filter, so it loads nothing.
+// stealing focus. Choosing a folder can ask for matches beyond the first page.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DRAG_TYPE } from "./FileCard";
 import { Caret, More } from "./icons";
@@ -22,6 +22,8 @@ type Tree = { folder: GalleryFolder; children: GalleryFolder[] }[];
 
 type BrowseProps = {
   dragging: boolean;
+  more?: boolean;
+  results?: string;
   counts: Record<Scope, number>;
   scope: Scope;
   folder: string | null;
@@ -179,12 +181,14 @@ export function BrowseFiles(props: BrowseProps) {
     : vaultNode
       ? vaultNode.name
       : SCOPES.find((x) => x.key === scope)?.label;
-  const count = folder
+  const loaded = folder
     ? (folderCounts.get(folder.id) ?? 0)
     : vaultNode
       ? vaultNode.n
       : counts[scope];
 
+  const count =
+    props.results ?? `${loaded}${props.more && !vaultNode ? "+" : ""}`;
   return (
     <div
       ref={pop.wrap}
@@ -368,7 +372,10 @@ function FileChoices(props: BrowseProps & { collapse(): void }) {
             }}
           >
             <span className={s.rowName}>{x.label}</span>{" "}
-            <span className={s.count}>{counts[x.key]}</span>
+            <span className={s.count}>
+              {counts[x.key]}
+              {props.more ? "+" : ""}
+            </span>
           </button>
         ))}
       </div>

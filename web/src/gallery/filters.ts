@@ -1,8 +1,7 @@
 // The gallery's filter model. Pure: chips, scope, folder and view are client state backed by the
-// URL, and over the loaded files they make no request. `needsServer` says when the loaded set
-// cannot answer (more exist and a server-side filter is on). The folder filter is either one of
+// URL. A complete set of metadata can answer all but content searches. The folder is one of
 // the person's own folders (its id) or a folder of the vault (`vault:<path>`).
-import { KINDS, OFFICE, PDF_VIEW_MAX } from "./kind";
+import { extension, KINDS, OFFICE, PDF_VIEW_MAX } from "./kind";
 import type {
   DatePreset,
   Filters,
@@ -15,10 +14,9 @@ import type {
   View,
 } from "./types";
 
-const VIEWS: View[] = ["session", "grid"];
+const VIEWS: View[] = ["session", "grid", "focus", "list"];
 const SCOPES: Scope[] = ["all", "mine", "shared"];
 const DATES: DatePreset[] = ["any", "today", "week", "month", "range"];
-const DAY = 86_400_000;
 // Ids are uuids in the database; the filter model only needs a safe token (tests use short ids).
 const ID = /^[0-9A-Za-z_-]{1,64}$/;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -28,7 +26,7 @@ const YMD = /^\d{4}-\d{2}-\d{2}$/;
 export const dateOf = (f: GalleryFile): string => f.date ?? f.created_at;
 
 export const DEFAULT_FILTERS: Filters = {
-  view: "session",
+  view: "grid",
   scope: "all",
   folder: null,
   kinds: [],
@@ -93,11 +91,29 @@ const folderParam = (v: string | null): string | null => {
 /** The filters an address names; `defaultView` is the page's own first view. */
 export function fromQuery(
   p: URLSearchParams,
-  defaultView: View = "session",
+  defaultView: View = "grid",
 ): Filters {
   const kinds = (p.get("kinds") ?? "")
     .split(",")
     .filter((k): k is Kind => (KINDS as string[]).includes(k));
+  const extensions = [
+    ...new Set(
+      (p.get("ext") ?? "")
+        .toLowerCase()
+        .split(",")
+        .filter((x) => /^[a-z0-9]{1,16}$/.test(x)),
+    ),
+  ].slice(0, 64);
+  const searchIn = pick(
+    p.get("in"),
+    ["all", "name", "content"] as const,
+    "all",
+  );
+  const sort = pick(
+    p.get("sort"),
+    ["latest", "oldest", "name", "folder"] as const,
+    "latest",
+  );
   let date = pick(p.get("date"), DATES, "any");
   const from = p.get("from"),
     to = p.get("to");
@@ -110,10 +126,13 @@ export function fromQuery(
     from <= to;
   if (date === "range" && !range) date = "any";
   return {
+    ...(extensions.length ? { extensions } : {}),
+    ...(searchIn !== "all" ? { searchIn } : {}),
+    ...(sort !== "latest" ? { sort } : {}),
     view: pick(p.get("view"), VIEWS, defaultView),
     scope: pick(p.get("scope"), SCOPES, "all"),
     folder: folderParam(p.get("folder")),
-    kinds,
+    kinds: [...new Set(kinds)],
     date,
     from: range ? from : null,
     to: range ? to : null,
@@ -125,7 +144,7 @@ export function fromQuery(
 }
 
 /** The address of these filters; the page's own first view is left out. */
-export function toQuery(f: Filters, defaultView: View = "session"): string {
+export function toQuery(f: Filters, defaultView: View = "grid"): string {
   const p = new URLSearchParams();
   if (f.view !== defaultView) p.set("view", f.view);
   if (f.scope !== "all") p.set("scope", f.scope);
@@ -140,28 +159,36 @@ export function toQuery(f: Filters, defaultView: View = "session"): string {
   if (f.agent) p.set("agent", f.agent);
   if (f.owner) p.set("owner", f.owner);
   if (f.q) p.set("q", f.q);
+  if (f.extensions?.length) p.set("ext", f.extensions.join(","));
+  if (f.searchIn && f.searchIn !== "all") p.set("in", f.searchIn);
+  if (f.sort && f.sort !== "latest") p.set("sort", f.sort);
   return p.toString();
 }
 
-const startOfDay = (t: number) => Math.floor(t / DAY) * DAY;
+// Calendar boundaries can be 23 or 25 hours apart.
+function midnight(t: number, offset = 0) {
+  const day = new Date(t);
+  day.setDate(day.getDate() + offset);
+  return day.setHours(0, 0, 0, 0);
+}
 
 export function dateBounds(
   f: Filters,
   now: number,
 ): { from: number; to: number } | null {
-  const end = startOfDay(now) + DAY;
+  const end = midnight(now, 1);
   switch (f.date) {
     case "today":
-      return { from: end - DAY, to: end };
+      return { from: midnight(now), to: end };
     case "week":
-      return { from: end - 7 * DAY, to: end };
+      return { from: midnight(now, -6), to: end };
     case "month":
-      return { from: end - 30 * DAY, to: end };
+      return { from: midnight(now, -29), to: end };
     case "range":
       return f.from && f.to
         ? {
-            from: Date.parse(`${f.from}T00:00:00Z`),
-            to: Date.parse(`${f.to}T00:00:00Z`) + DAY,
+            from: Date.parse(`${f.from}T00:00:00`),
+            to: midnight(Date.parse(`${f.to}T00:00:00`), 1),
           }
         : null;
     default:
@@ -185,6 +212,8 @@ export function applyFilters(
     if (f.scope === "shared" && x.mine) return false;
     if (inFolder && !inFolder.has(x.id)) return false;
     if (vault !== null && !inVault(x, vault)) return false;
+    if (f.extensions?.length && !f.extensions.includes(extension(x.name)))
+      return false;
     if (f.kinds.length && !f.kinds.includes(x.kind)) return false;
     if (bounds) {
       const t = Date.parse(dateOf(x));
@@ -197,8 +226,23 @@ export function applyFilters(
     )
       return false;
     if (f.owner && x.owner_id !== f.owner) return false;
-    if (needle && !x.name.normalize().toLowerCase().includes(needle))
-      return false;
+    if (needle) {
+      const values =
+        f.searchIn === "name"
+          ? [x.name]
+          : f.searchIn === "content"
+            ? [x.excerpt]
+            : [
+                x.name,
+                x.excerpt,
+                x.owner,
+                x.vaultDir,
+                x.session_id && sessions.get(x.session_id)?.agent,
+              ];
+      return values.some((value) =>
+        value?.normalize().toLowerCase().includes(needle),
+      );
+    }
     return true;
   });
 }
@@ -237,8 +281,13 @@ export function groupBySession(
 }
 
 export function needsServer(f: Filters, complete: boolean): boolean {
+  if (f.q.trim() && f.searchIn !== "name") return true;
   if (complete) return false;
   return (
+    !!f.q.trim() ||
+    f.scope !== "all" ||
+    !!f.extensions?.length ||
+    (!!f.sort && f.sort !== "latest") ||
     f.kinds.length > 0 ||
     f.date !== "any" ||
     !!f.session ||
@@ -248,11 +297,22 @@ export function needsServer(f: Filters, complete: boolean): boolean {
   );
 }
 
-/** Every filter `needsServer` counts, as the server applies it (scope and name stay here). */
+/** Every filter `needsServer` counts, as the server applies it. */
 export function toServerFilter(f: Filters, now: number): ServerFilter {
   const b = dateBounds(f, now);
   const vault = vaultOf(f.folder);
   return {
+    ...(f.scope !== "all" ? { scope: f.scope } : {}),
+    ...(f.q.trim()
+      ? {
+          q: f.q.trim().normalize(),
+          ...(f.searchIn && f.searchIn !== "all"
+            ? { searchIn: f.searchIn }
+            : {}),
+        }
+      : {}),
+    ...(f.extensions?.length ? { extensions: f.extensions } : {}),
+    ...(f.sort && f.sort !== "latest" ? { sort: f.sort } : {}),
     kinds: f.kinds,
     session: f.session,
     owner: f.owner,
@@ -321,4 +381,30 @@ export function byVaultFolder(files: GalleryFile[]): FolderSection[] {
           sensitivity: "base",
         }),
     );
+}
+
+export function sortFiles(
+  files: GalleryFile[],
+  sort: Filters["sort"],
+  folders: GalleryFolder[] = [],
+) {
+  const names = new Map(folders.map((f) => [f.id, f.name]));
+  function key(f: GalleryFile) {
+    return (
+      sort === "folder"
+        ? (f.folders
+            .flatMap((id) => names.get(id)?.toLowerCase() ?? [])
+            .sort()[0] ??
+          f.vaultDir ??
+          "")
+        : f.name
+    ).toLowerCase();
+  }
+  return [...files].sort((a, b) => {
+    if (sort === "name" || sort === "folder")
+      return key(a).localeCompare(key(b)) || a.id.localeCompare(b.id);
+    const byDate =
+      Date.parse(dateOf(a)) - Date.parse(dateOf(b)) || a.id.localeCompare(b.id);
+    return sort === "oldest" ? byDate : -byDate;
+  });
 }

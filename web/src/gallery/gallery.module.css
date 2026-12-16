@@ -41,7 +41,6 @@
 
 .groupMeta,
 .label,
-.badge,
 .sheetLabel,
 .factHead {
   font-family: var(--font-mono), monospace;
@@ -84,11 +83,11 @@
 .folderPicker {
   position: relative;
   min-width: 0;
-  max-width: min(28%, 300px);
+  max-width: min(22%, 300px);
+  margin-right: auto;
 }
 
-.browse,
-.filterToggle {
+.browse {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -116,25 +115,23 @@
   transform: rotate(180deg);
 }
 
-.filterToggle {
-  flex: none;
-  font-size: 13px;
-  border-color: var(--line);
-  color: var(--fg2);
+.browse {
+  font-size: clamp(16px, 1.55cqi, 20px);
+  padding-inline: 2px;
+  letter-spacing: -0.03em;
+  font-weight: 500;
 }
-
-.browse:hover,
-.browse[aria-expanded="true"],
-.filterToggle:hover,
-.filterToggle[aria-expanded="true"] {
+.browse .count {
+  font-family: var(--font-mono), monospace;
   background: var(--fill);
-  color: var(--fg);
+  padding: 3px 6px;
+  border-radius: 6px;
+  letter-spacing: 0;
 }
-
-.filterToggle span {
-  color: var(--acc);
+.browse:hover,
+.browse[aria-expanded="true"] {
+  background: var(--fill);
 }
-
 .choices {
   position: absolute;
   z-index: 2;
@@ -166,67 +163,21 @@
   top: 8px;
 }
 
-@container (width < 745px) {
-  .center .toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      "picker views views"
-      "search filters upload";
-  }
-
+@container (width < 855px) {
   .folderPicker {
     grid-area: picker;
-    max-width: none;
-  }
-
-  .views {
-    grid-area: views;
-    justify-self: end;
-  }
-
-  .center .fileSearch {
-    grid-area: search;
-    margin-left: 0;
-    max-width: none;
-  }
-
-  .filterToggle {
-    grid-area: filters;
-    justify-self: end;
-  }
-
-  .center .primary {
-    grid-area: upload;
-    justify-self: end;
+    max-width: 100%;
   }
 }
-
-@container (width <= 440px) {
-  .center .toolbar {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "picker upload"
-      "views filters"
-      "search search";
-  }
-
-  .views {
-    justify-self: start;
-  }
-
+@container (width < 440px) {
   .browse {
-    gap: 6px;
-    padding-inline: 4px;
+    gap: 5px;
+    padding-inline: 0;
   }
-}
-
-@container (width < 270px) {
-  .filterToggle svg {
+  .browse svg:first-child {
     display: none;
   }
 }
-
 .rows,
 .folders {
   display: flex;
@@ -407,8 +358,7 @@
 
 /* ---- Popovers: a folder's menu, a chip's list, Add to folder ---- */
 
-.menuWrap,
-.chipWrap {
+.menuWrap {
   position: relative;
   flex: none;
 }
@@ -492,24 +442,6 @@
   display: none;
 }
 
-.range {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px 8px 4px;
-  border-top: 1px solid var(--line);
-}
-
-.range label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.range input,
 .select {
   height: 30px;
   padding: 0 8px;
@@ -521,94 +453,6 @@
   color-scheme: inherit;
 }
 
-/* ---- Filter chips ---- */
-
-.chips {
-  position: relative;
-  container-type: inline-size;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.chipWrap {
-  max-width: 100%;
-}
-
-.chipWrap .popover {
-  width: max-content;
-  max-width: min(320px, 100cqi);
-}
-
-.chipWrap .popItem {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-@container (width < 660px) {
-  .chipWrap {
-    position: static;
-  }
-  .chipWrap .popover {
-    width: min(100%, 320px);
-  }
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  height: 34px;
-  max-width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  transition: border-color 0.18s var(--ease);
-}
-
-.chip:hover {
-  border-color: var(--line-hi);
-}
-
-.chip[data-on] {
-  border-color: var(--acc);
-  background: var(--sel);
-}
-
-.chipButton,
-.chipClear {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 100%;
-  border: 0;
-  background: none;
-  color: var(--fg2);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.chipButton {
-  min-width: 0;
-  max-width: 220px;
-  padding: 0 8px 0 10px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.chip[data-on] .chipButton {
-  color: var(--active-fg);
-  font-weight: 500;
-  padding-right: 2px;
-}
-
-.chipClear {
-  padding: 0 8px 0 4px;
-  color: var(--active-fg);
-}
-
-.clearAll,
 .textButton {
   height: 28px;
   padding: 0 6px;
@@ -620,7 +464,6 @@
   cursor: pointer;
 }
 
-.clearAll:hover,
 .textButton:hover {
   text-decoration: underline;
 }
@@ -640,6 +483,7 @@
   position: relative;
   margin: 0 -5px;
   padding: 6px 5px 8px;
+  min-width: 0;
 }
 
 .stream {
@@ -798,18 +642,6 @@
   grid-area: 1 / 1;
 }
 
-.thumb {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform var(--dur-slow) var(--ease);
-}
-
-.card:hover .thumb {
-  transform: scale(1.03);
-}
-
 .sheet {
   position: relative;
   flex: none;
@@ -847,35 +679,6 @@
   height: 14px;
   border-bottom-left-radius: 4px;
   background: var(--line-hi);
-}
-
-/* The type on a tile that has a picture: small and quiet, bottom-left. */
-.badge {
-  align-self: end;
-  justify-self: start;
-  margin: 0 0 6px 6px;
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  color: var(--fg);
-  font-size: 10px;
-  line-height: 1.2;
-  pointer-events: none;
-}
-
-.sheetLabel,
-.label {
-  font-size: 11px;
-  font-weight: 400;
-}
-
-.sheetLabel {
-  color: var(--fg);
-  line-height: 1;
-}
-
-.label {
-  color: var(--muted);
 }
 
 .name {
@@ -1689,7 +1492,6 @@ button.twisty:hover {
   .search,
   .card,
   .rowButton,
-  .chip,
   .primary,
   .secondary,
   .quiet,
@@ -1706,8 +1508,7 @@ button.twisty:hover {
   }
 
   .card:hover,
-  .primary:hover,
-  .card:hover .thumb {
+  .primary:hover {
     transform: none;
   }
 }
@@ -1716,8 +1517,7 @@ button.twisty:hover {
    backgrounds are overridden, and the sharing dots keep their three shapes. */
 @media (forced-colors: active) {
   .rowButton[aria-pressed="true"],
-  .card[aria-pressed="true"],
-  .chip[data-on] {
+  .card[aria-pressed="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
@@ -1733,5 +1533,53 @@ button.twisty:hover {
 
   .mark[data-sharing="shared-with-me"] {
     background-image: linear-gradient(90deg, CanvasText 50%, transparent 50%);
+  }
+}
+
+.scroller[data-view="focus"] {
+  display: flex;
+  flex-direction: column;
+}
+.scroller[data-view="focus"] > :first-child:not(.foot) {
+  flex: 1;
+  min-height: 0;
+}
+.scroller[data-view="focus"] .foot {
+  padding: 4px;
+  flex: none;
+}
+@media (width < 1100px) or (height < 560px) {
+  .scroller[data-view="focus"] {
+    height: max(500px, calc(100dvh - 200px));
+  }
+}
+.sessionDetails {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--fg);
+  background: var(--pop);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.indexProgress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--fg2);
+}
+
+@container (width < 305px) {
+  .browse .count {
+    display: none;
+  }
+  .browse {
+    font-size: 15px;
   }
 }

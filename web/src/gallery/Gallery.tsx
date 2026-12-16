@@ -1,22 +1,9 @@
 "use client";
-import { FindMemory } from "../shell/FindMemory";
-
-// The gallery screen and its only state holder: the loaded files, sessions, folders and which
-// files each folder holds, the filters (backed by the address), the selected file, the open
-// viewer and an upload in progress. Children get values and callbacks.
-//
-// Scopes, chips, folders, the view switch and selecting a card are client state over the loaded
-// files: no request. Only when more files exist than are loaded and a server-side filter is on
-// (`needsServer`) is the server asked, once per change after a 250 ms pause; an answer to an
-// earlier change, or one arriving after the server filter is gone, is dropped. A server answer
-// pages like the unfiltered list: "Load more" asks for the same filter after its last file.
-// A vault folder whose whole answer is in (asked without kinds or dates, no next page) answers
-// its type chips, date chips, name search and sort here, with no further request.
-//
-// The first view is the grid by vault folder (outputs first) when the hive has vault files, the
-// session view otherwise; files are shown and sorted by their own date, newest first. Every write
-// goes through `actions`; the database decides what it may do, and the screen changes only when
-// the server agrees.
+// One collection and one set of filters across all layouts. A completed metadata
+// page can answer local refinements. Indexed text always goes through the database.
+import { GalleryBrowser } from "./GalleryBrowser";
+import { useIndexing } from "./useIndexing";
+import { extension } from "./kind";
 import {
   useEffect,
   useCallback,
@@ -27,16 +14,13 @@ import {
   type ReactNode,
 } from "react";
 import { Shell } from "../shell/Shell";
-import { useSlidingPill } from "../shell/useSlidingPill";
-import pillCss from "../shell/SlidingPill.module.css";
 import { AddToFolder } from "./AddToFolder";
 import { DRAG_TYPE, FileCard } from "./FileCard";
 import { Facts, FilePanel } from "./FilePanel";
-import { countChips, FilterBar } from "./FilterBar";
+import { FilterBar } from "./FilterBar";
 import {
   applyFilters,
-  byVaultFolder,
-  dateOf,
+  sortFiles,
   DEFAULT_FILTERS,
   folderTree,
   groupBySession,
@@ -49,13 +33,7 @@ import {
 } from "./filters";
 import { SessionStream } from "./SessionStream";
 import { BrowseFiles } from "./BrowseFiles";
-import {
-  filesLabel,
-  filesText,
-  homeSharing,
-  sectionTitle,
-  uploadTitle,
-} from "./text";
+import { homeSharing, uploadTitle } from "./text";
 import type {
   Cursor,
   Filters,
@@ -73,13 +51,8 @@ import { useGalleryUrl } from "./useGalleryUrl";
 import { vaultTree } from "./vault-tree";
 import { Viewer } from "./Viewer";
 import s from "./gallery.module.css";
-import library from "../vault/library.module.css";
 
 const PAUSE = 250;
-const VIEWS: { key: View; label: string }[] = [
-  { key: "session", label: "By session" },
-  { key: "grid", label: "Grid" },
-];
 const EMPTY = new Set<string>();
 
 type Memberships = Map<string, Set<string>>;
@@ -112,13 +85,9 @@ function merge(list: GalleryFile[], more: GalleryFile[]): GalleryFile[] {
   return [...list, ...more.filter((f) => !have.has(f.id))];
 }
 
-/** By the file's own date (a vault file's date on disk), newest first. */
-const newestFirst = (a: GalleryFile, b: GalleryFile) =>
-  dateOf(b).localeCompare(dateOf(a)) || b.id.localeCompare(a.id);
-
 export function Gallery({
   data,
-  now,
+  now: initialNow,
   actions,
   inbox,
   viewable = canView,
@@ -131,6 +100,23 @@ export function Gallery({
   /** Which files open in the viewer (the dev page can open every file). */
   viewable?: (f: GalleryFile) => boolean;
 }) {
+  const [clock, setClock] = useState<number | null>(null);
+  const now = clock ?? initialNow;
+  useEffect(() => {
+    // Preserve the fixture clock while advancing real sessions across local midnight.
+    if (Math.abs(Date.now() - initialNow) > 86400000) {
+      setClock(initialNow);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    function tick() {
+      const t = Date.now();
+      setClock(t);
+      timer = setTimeout(tick, new Date(t).setHours(24, 0, 0, 0) - t + 1);
+    }
+    tick();
+    return () => clearTimeout(timer);
+  }, [initialNow]);
   const [files, setFiles] = useState(data.files);
   const [sessions, setSessions] = useState(
     () => new Map(data.sessions.map((x) => [x.id, x])),
@@ -148,13 +134,11 @@ export function Gallery({
     () => vaultTree(data.vaultFolders ?? []),
     [data.vaultFolders],
   );
-  // With vault files the gallery opens as the grid by folder, the deliverables first.
-  const [filters, setFilters] = useGalleryUrl(
-    vaultNodes.length > 0 ? "grid" : "session",
-  );
+  const [filters, setFilters] = useGalleryUrl();
   const [dragging, setDragging] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
-  const chipCount = countChips(filters);
+  const [inspecting, setInspecting] = useState(false);
+  const [revision, refresh] = useState(0);
+  const positions = useRef<Partial<Record<View, number>>>({});
   const [next, setNext] = useState(data.next);
   const [selected, setSelected] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -177,9 +161,6 @@ export function Gallery({
   const focusCard = useRef<string | null>(null);
   const details = useRef<HTMLButtonElement>(null);
   const asked = useRef(0);
-  const views = useRef<HTMLDivElement>(null);
-  const pill = useSlidingPill(views, '[aria-pressed="true"]', filters.view);
-
   const folderFiles = useCallback(
     (id: string) => memberships.get(id) ?? EMPTY,
     [memberships],
@@ -194,20 +175,19 @@ export function Gallery({
   // answer is in (asked without kinds or dates, no next page) answers its kind, date and name
   // narrowing here, with no request.
   const asServer = toServerFilter(filters, now);
-  const wideKey = JSON.stringify({
-    ...asServer,
-    kinds: [],
-    from: null,
-    to: null,
-  });
+  // A complete vault result can answer metadata refinements without a round trip.
+  const wideKey = JSON.stringify(
+    toServerFilter({ ...DEFAULT_FILTERS, folder: filters.folder }, now),
+  );
   const settled =
     asServer.vault !== null &&
+    (!asServer.q || filters.searchIn === "name") &&
     serverResult?.key === wideKey &&
-    serverResult.next === null
+    !serverResult.next
       ? serverResult
       : null;
   const serverKey =
-    settled === null && needsServer(filters, next === null)
+    !settled && needsServer(filters, next === null)
       ? JSON.stringify(asServer)
       : null;
   useEffect(() => {
@@ -218,6 +198,7 @@ export function Gallery({
       setServerError(false);
       return;
     }
+    setServerError(false);
     const timer = setTimeout(async () => {
       let page: Awaited<ReturnType<GalleryActions["loadPage"]>> = null;
       try {
@@ -227,51 +208,58 @@ export function Gallery({
       }
       if (turn !== asked.current) return;
       setServerError(!page);
-      if (!page) return;
+      if (!page) {
+        setServerResult(null);
+        return;
+      }
       setServerResult({ key: serverKey, files: page.files, next: page.next });
       setSessions((m) => withSessions(m, page.sessions));
       setMemberships((m) => withFolders(m, page.files));
     }, PAUSE);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      ++asked.current;
+    };
     // `actions` are the server's, fixed for the page: only the filter starts a new ask.
-  }, [serverKey]);
+  }, [serverKey, revision]);
 
-  // While the server's answer is on its way, the loaded files that match stand in for it.
-  const pool = settled
-    ? settled.files
-    : serverKey !== null && serverResult?.key === serverKey
-      ? serverResult.files
-      : files;
-  // Opening a file or moving through the viewer leaves the visible order intact.
+  const answer =
+    serverKey !== null && serverResult?.key === serverKey ? serverResult : null;
+  const waitingForClock = clock === null && filters.date !== "any";
+  const pending =
+    waitingForClock || (serverKey !== null && !answer && !serverError);
+  const pool = settled?.files ?? answer?.files ?? files;
   const vaultFolder = vaultOf(filters.folder);
-  const { shown, groups, sections, inOrder, slides } = useMemo(() => {
-    const shown = applyFilters(pool, filters, sessions, folderFiles, now);
+  const { shown, groups, inOrder, slides } = useMemo(() => {
+    // A content hit may be outside the short excerpt. Trust the server's match
+    // and exact ordering (including microsecond ties) on a filtered page.
+    const local = answer ? { ...filters, q: "" } : filters;
+    const matches = waitingForClock
+      ? []
+      : applyFilters(pool, local, sessions, folderFiles, now);
+    const shown = answer ? matches : sortFiles(matches, filters.sort, folders);
     const groups =
       filters.view === "session" ? groupBySession(shown, sessions) : null;
-    const sorted = groups ? null : [...shown].sort(newestFirst);
-    // The grid by top vault folder, unless one vault folder is already chosen.
-    const sections =
-      sorted && vaultFolder === null && sorted.some((f) => f.vaultDir != null)
-        ? byVaultFolder(sorted)
-        : null;
-    const inOrder = groups
-      ? groups.flatMap((g) => g.files)
-      : sections
-        ? sections.flatMap((x) => x.files)
-        : sorted!;
-    return {
-      shown,
-      groups,
-      sections,
-      inOrder,
-      slides: inOrder.filter(viewable),
-    };
-  }, [pool, filters, sessions, folderFiles, now, vaultFolder]);
+    const inOrder = groups ? groups.flatMap((g) => g.files) : shown;
+    return { shown, groups, inOrder, slides: inOrder.filter(viewable) };
+  }, [
+    pool,
+    answer,
+    filters,
+    folders,
+    sessions,
+    folderFiles,
+    now,
+    viewable,
+    waitingForClock,
+  ]);
   const slide = viewing ? slides.findIndex((f) => f.id === viewing) : -1;
-  const picked = shown.find((f) => f.id === selected) ?? null;
+  const picked = inspecting
+    ? (shown.find((f) => f.id === selected) ?? null)
+    : null;
 
   // On small screens details sit above the files. Show a new selection
-  // without interrupting desktop double-click or Enter.
+  // and focus the close button for keyboard navigation.
   function showDetails() {
     const close = details.current;
     if (!viewing && close && window.matchMedia("(width < 1100px)").matches) {
@@ -279,8 +267,61 @@ export function Gallery({
       close.scrollIntoView({ block: "start" });
     }
   }
-  useEffect(showDetails, [selected]);
+  useEffect(showDetails, [picked?.id]);
+  function inspect(id: string) {
+    setSelected(id);
+    setInspecting(true);
+    if (picked?.id === id) showDetails();
+  }
+  function openOrInspect(id: string) {
+    const f = shown.find((item) => item.id === id);
+    if (f && viewable(f)) open(id);
+    else inspect(id);
+  }
+  useEffect(() => {
+    if (viewing || uploading || filters.view !== "focus" || !inOrder.length)
+      return;
+    function move(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        !(e.key === "ArrowLeft" || e.key === "ArrowRight")
+      )
+        return;
+      if (
+        e.target instanceof Element &&
+        (e.target.closest(
+          "input,select,textarea,[contenteditable],dialog,[role=dialog]",
+        ) ||
+          scroller.current?.contains(e.target))
+      )
+        return;
+      e.preventDefault();
+      const at = Math.max(
+        0,
+        inOrder.findIndex((f) => f.id === selected),
+      );
+      setSelected(
+        inOrder[
+          (at + (e.key === "ArrowLeft" ? -1 : 1) + inOrder.length) %
+            inOrder.length
+        ]!.id,
+      );
+    }
+    window.addEventListener("keydown", move);
+    return () => window.removeEventListener("keydown", move);
+  }, [viewing, uploading, filters.view, inOrder, selected]);
 
+  const coverage = useMemo(() => {
+    const indexed = files.filter(
+      (f) => f.textStatus === "ready" || f.textStatus === "partial",
+    ).length;
+    // Never describe the first loaded page as the entire library.
+    if (next) return "Content matches use indexed text across the library";
+    return `${indexed} of ${files.length} files indexed`;
+  }, [files, next]);
   const counts = useMemo(() => scopeCounts(files), [files]);
   const loadedIds = useMemo(() => new Set(files.map((f) => f.id)), [files]);
   const folderCounts = useMemo(
@@ -300,7 +341,22 @@ export function Gallery({
   const sessionList = [...sessions.values()].sort((a, b) =>
     b.started_at.localeCompare(a.started_at),
   );
-  const agents = [...new Set(sessionList.map((x) => x.agent))];
+  const agents = [
+    ...new Set([...(data.agents ?? []), ...sessionList.map((x) => x.agent)]),
+  ];
+  const extensions = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...(data.extensions ?? []),
+          ...(filters.extensions ?? []),
+          ...files.map((x) => extension(x.name)),
+        ]),
+      ]
+        .filter((x) => /^[a-z0-9]{1,16}$/.test(x))
+        .sort(),
+    [data.extensions, files, filters.extensions],
+  );
 
   // Runs after every render, once the viewer is gone and the page is no longer inert.
   useEffect(() => {
@@ -313,6 +369,23 @@ export function Gallery({
   });
 
   function change(patch: Partial<Filters>) {
+    const box = scroller.current;
+    if (patch.view && patch.view !== filters.view) {
+      if (box) positions.current[filters.view] = box.scrollTop;
+      const view = patch.view;
+      requestAnimationFrame(() => {
+        if (!box) return;
+        box.scrollTop = positions.current[view] ?? 0;
+        const item = Array.from(
+          box.querySelectorAll<HTMLElement>("[data-file]"),
+        ).find((el) => el.dataset.file === selected);
+        if (item && view !== "focus") item.scrollIntoView({ block: "nearest" });
+      });
+    } else {
+      positions.current = {};
+      if (box) box.scrollTop = 0;
+      setInspecting(false);
+    }
     setFilters({ ...filters, ...patch });
   }
 
@@ -325,6 +398,17 @@ export function Gallery({
   }
 
   function setMember(folderId: string, fileId: string, on: boolean) {
+    if (
+      serverKey &&
+      (filters.sort === "folder" || filters.q.trim() || filters.folder)
+    )
+      refresh((x) => x + 1);
+    patchFile(fileId, (f) => ({
+      ...f,
+      folders: on
+        ? [...new Set([...f.folders, folderId])]
+        : f.folders.filter((id) => id !== folderId),
+    }));
     setMemberships((m) => {
       const nextMap = new Map(m);
       const set = new Set(nextMap.get(folderId) ?? []);
@@ -368,8 +452,11 @@ export function Gallery({
     } catch {
       ok = false;
     }
-    if (ok)
+    if (ok) {
       setFolders((list) => list.map((f) => (f.id === id ? { ...f, name } : f)));
+      if (serverKey && (filters.q.trim() || filters.sort === "folder"))
+        refresh((x) => x + 1);
+    }
     return ok;
   }
 
@@ -389,6 +476,8 @@ export function Gallery({
     setFolders((list) => list.filter((f) => !gone.has(f.id)));
     setMemberships((m) => new Map([...m].filter(([k]) => !gone.has(k))));
     if (filters.folder && gone.has(filters.folder)) change({ folder: null });
+    else if (serverKey && (filters.q.trim() || filters.sort === "folder"))
+      refresh((x) => x + 1);
     return true;
   }
 
@@ -402,6 +491,7 @@ export function Gallery({
     if (!ok) return false;
     const drop = (list: GalleryFile[]) => list.filter((f) => f.id !== id);
     setFiles(drop);
+    if (serverKey) refresh((x) => x + 1);
     setServerResult((r) => (r ? { ...r, files: drop(r.files) } : r));
     setSelected((x) => (x === id ? null : x));
     setViewing((x) => (x === id ? null : x));
@@ -437,10 +527,27 @@ export function Gallery({
     return false;
   }
 
-  function added(file: GalleryFile, batch: string, note: NoteRef | null) {
+  const indexing = useIndexing(
+    actions,
+    (id, textStatus) => patchFile(id, (f) => ({ ...f, textStatus })),
+    () => refresh((x) => x + 1),
+  );
+  function added(
+    file: GalleryFile,
+    batch: string,
+    note: NoteRef | null,
+    source: File,
+  ) {
+    indexing.uploaded(file, source);
     setFiles((list) => merge([file], list));
     // Shown under a server filter too, when it matches (applyFilters decides, as for any file).
-    setServerResult((r) => (r ? { ...r, files: merge([file], r.files) } : r));
+    if (
+      serverKey &&
+      (filters.q.trim() || (filters.sort && filters.sort !== "latest"))
+    )
+      refresh((x) => x + 1);
+    else
+      setServerResult((r) => (r ? { ...r, files: merge([file], r.files) } : r));
     setMemberships((m) => withFolders(m, [file]));
     setSessions((m) =>
       m.has(batch)
@@ -531,47 +638,22 @@ export function Gallery({
       key={f.id}
       file={f}
       selected={selected === f.id}
+      localDates={clock !== null}
       now={now}
-      onSelect={() => {
-        if (selected === f.id) showDetails();
-        setSelected(f.id);
-      }}
+      onSelect={() => inspect(f.id)}
       onOpen={viewable(f) ? () => open(f.id) : undefined}
     />
   );
 
-  const clearChips = () =>
-    change({
-      kinds: [],
-      date: "any",
-      from: null,
-      to: null,
-      session: null,
-      agent: null,
-      owner: null,
-    });
-  const clearEverything = () =>
-    setFilters({ ...DEFAULT_FILTERS, view: filters.view });
-
-  let empty: ReactNode = null;
-  if (files.length === 0 && pool.length === 0)
-    empty =
-      "No files yet. Files your agents save, and files you upload, appear here.";
-  else if (shown.length === 0)
-    empty = (
-      <>
-        {next
-          ? "No matches in loaded files. Load more to keep looking."
-          : "No files match these filters."}{" "}
-        <button
-          type="button"
-          className={s.textButton}
-          onClick={clearEverything}
-        >
-          Clear all
-        </button>
-      </>
-    );
+  const empty: ReactNode = shown.length
+    ? null
+    : pending
+      ? "Searching…"
+      : !files.length && !pool.length && !filters.q.trim()
+        ? "No files yet. Files your agents save, and files you upload, appear here."
+        : serverError
+          ? null
+          : "No files match these filters.";
 
   // Where "Load more" continues: the unfiltered list, or the server's answer to this filter.
   const moreAfter = settled
@@ -611,11 +693,31 @@ export function Gallery({
           }}
         >
           <div className={s.center}>
-            <div
-              className={`${library.bar} ${s.toolbar}`}
-              data-dragging={dragging || undefined}
+            <FilterBar
+              coverage={coverage}
+              indexing={indexing.control}
+              dragging={dragging}
+              filters={filters}
+              onChange={change}
+              onUpload={() => setUploading([])}
+              extensions={extensions}
+              agents={agents}
+              sessions={sessionList}
+              members={data.members}
+              folders={folders}
+              count={shown.length}
+              more={!!moreAfter}
+              pending={pending}
             >
               <BrowseFiles
+                more={!!next}
+                results={
+                  pending
+                    ? "…"
+                    : serverError
+                      ? undefined
+                      : `${shown.length}${moreAfter ? "+" : ""}`
+                }
                 dragging={dragging}
                 counts={counts}
                 scope={filters.scope}
@@ -638,102 +740,23 @@ export function Gallery({
                   change({ folder: `${VAULT_PREFIX}${path}` })
                 }
               />
-              <div
-                ref={views}
-                role="group"
-                aria-label="View"
-                className={`${library.tabs} ${s.views}`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={pillCss.pill}
-                  style={pill}
-                />
-                {VIEWS.map((v) => (
-                  <button
-                    key={v.key}
-                    type="button"
-                    className={library.tab}
-                    aria-pressed={filters.view === v.key}
-                    onClick={() => {
-                      change({ view: v.key });
-                      scroller.current?.scrollTo({ top: 0 });
-                    }}
-                  >
-                    {v.label}
-                  </button>
-                ))}
-              </div>
-              <div className={`${library.filter} ${s.fileSearch}`}>
-                <input
-                  type="search"
-                  aria-label="Filter by name"
-                  placeholder="Filter by name"
-                  value={filters.q}
-                  maxLength={200}
-                  onChange={(e) => change({ q: e.currentTarget.value })}
-                />
-              </div>
-              <FindMemory q={filters.q} clear={() => change({ q: "" })} />
-              <button
-                type="button"
-                className={s.filterToggle}
-                aria-expanded={showFilters}
-                onClick={() => setShowFilters(!showFilters)}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                >
-                  <path d="M2 5h2m3 0h7M2 11h7m3 0h2" />
-                  <circle cx="5.5" cy="5" r="1.5" />
-                  <circle cx="10.5" cy="11" r="1.5" />
-                </svg>
-                Filters
-                {chipCount > 0 && <span>{chipCount}</span>}
-              </button>
-              <button
-                type="button"
-                className={s.primary}
-                onClick={() => setUploading([])}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M8 10V2m-3.5 3.5L8 2l3.5 3.5M2 10v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2" />
-                </svg>
-                Upload
-              </button>
-            </div>
-            {showFilters && (
-              <FilterBar
-                filters={filters}
-                sessions={sessionList}
-                agents={agents}
-                members={data.members}
-                onChange={change}
-                onClearAll={clearChips}
-              />
-            )}
-            <div ref={scroller} className={s.scroller}>
+            </FilterBar>
+            {indexing.status}
+            <div
+              ref={scroller}
+              className={s.scroller}
+              data-view={filters.view}
+              aria-busy={pending}
+            >
               {serverError && (
                 <p role="alert" className={s.refused}>
-                  Couldn&apos;t search the older files. These are the loaded
-                  ones.
+                  Couldn&apos;t search the full library. Showing loaded matches.{" "}
+                  <button
+                    className={s.textButton}
+                    onClick={() => refresh((x) => x + 1)}
+                  >
+                    Retry
+                  </button>
                 </p>
               )}
               {empty ? (
@@ -742,37 +765,19 @@ export function Gallery({
                 </p>
               ) : groups ? (
                 <SessionStream groups={groups} now={now} card={card} />
-              ) : sections ? (
-                <div className={s.stream}>
-                  {sections.map((sec) => {
-                    const title = sectionTitle(sec.folder);
-                    return (
-                      <section
-                        key={sec.folder ?? "-"}
-                        aria-label={title}
-                        className={s.group}
-                      >
-                        <header className={s.groupHead}>
-                          <h3 className={s.groupTitle}>{title}</h3>
-                          <p className={s.groupMeta}>
-                            {filesText(sec.files.length)}
-                          </p>
-                        </header>
-                        <ul
-                          role="list"
-                          aria-label={filesLabel(title)}
-                          className={s.grid}
-                        >
-                          {sec.files.map(card)}
-                        </ul>
-                      </section>
-                    );
-                  })}
-                </div>
               ) : (
-                <ul role="list" aria-label="Files" className={s.grid}>
-                  {inOrder.map(card)}
-                </ul>
+                <GalleryBrowser
+                  localDates={clock !== null}
+                  view={filters.view === "session" ? "grid" : filters.view}
+                  files={inOrder}
+                  folders={folders}
+                  selected={selected}
+                  now={now}
+                  query={filters.q}
+                  onSelect={setSelected}
+                  onOpen={openOrInspect}
+                  onDetails={inspect}
+                />
               )}
               {(moreAfter || moreError) && (
                 <div className={s.foot}>
@@ -808,7 +813,7 @@ export function Gallery({
               onOpen={viewable(picked) ? () => open(picked.id) : undefined}
               onClose={() => {
                 focusCard.current = picked.id;
-                setSelected(null);
+                setInspecting(false);
               }}
               onDelete={() => deleteFile(picked.id)}
               onToggleFolder={(folderId, on) =>

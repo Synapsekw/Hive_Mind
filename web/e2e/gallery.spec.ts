@@ -88,7 +88,9 @@ function watch(page: Page) {
       .filter(
         (r) =>
           ["document", "fetch", "xhr"].includes(r.resourceType()) &&
-          !/\/_next\/|__nextjs|webpack-hmr|\/dev\/sample\./.test(r.url()),
+          !/\/_next\/|__nextjs|webpack-hmr|\/dev\/sample(?:-page)?\./.test(
+            r.url(),
+          ),
       )
       .map((r) => `${r.method()} ${r.resourceType()} ${r.url()}`);
 }
@@ -112,11 +114,20 @@ const folder = (page: Page, name: string) =>
 const view = (page: Page, name: string) =>
   page.getByRole("group", { name: "View" }).getByRole("button", { name });
 const filterBox = (page: Page) =>
-  page.getByRole("searchbox", { name: "Filter by name" });
-const chip = (page: Page, name: string) =>
-  page
-    .getByRole("group", { name: "Filters" })
-    .getByRole("button", { name: new RegExp(`^${name}\\b`) });
+  page.getByRole("searchbox", { name: "Search files" });
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+const details = (page: Page, f: GalleryFile) =>
+  button(page, "Details for " + f.name);
+const byName = async (page: Page) => {
+  await button(page, "Search in").click();
+  await button(page, "File name").click();
+};
+async function pdfCategory(page: Page) {
+  await filtersButton(page).click();
+  await button(page, "PDF documents").click();
+  await page.keyboard.press("Escape");
+}
 const panel = (page: Page) =>
   page.getByRole("complementary", { name: "File details" });
 const viewer = (page: Page) => page.getByRole("dialog");
@@ -144,6 +155,7 @@ test("by session: one group per session, newest first, No session last", async (
   page,
 }) => {
   await open(page);
+  await view(page, "By session").click();
   await expect(view(page, "By session")).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -219,7 +231,7 @@ test("the file picker opens over the grid and dismisses with Escape, Tab or a pr
   await picker.click();
   await page.getByRole("button", { name: "New folder" }).press("Tab");
   await expect(folders(page)).toBeHidden();
-  await expect(view(page, "By session")).toBeFocused();
+  await expect(button(page, "Search in")).toBeFocused();
 });
 
 test("the current scope label fits alongside the toolbar controls", async ({
@@ -239,17 +251,15 @@ test("the current scope label fits alongside the toolbar controls", async ({
 test("filters collapse without losing the active choices", async ({ page }) => {
   await open(page);
   const requests = watch(page);
-  await expect(chip(page, "Type")).toBeHidden();
-  await filtersButton(page).click();
-  await chip(page, "Type").click();
-  await page.getByRole("checkbox", { name: "PDF" }).check();
-  await page.keyboard.press("Escape");
-  await filtersButton(page).click();
-  await expect(chip(page, "Type")).toBeHidden();
-  await expect(filtersButton(page)).toContainText("1");
+  await pdfCategory(page);
+  await expect(page.getByRole("group", { name: "Filters" })).toBeHidden();
+  await expect(button(page, "Clear PDF documents")).toBeVisible();
   await expect(cards(page)).toHaveCount(shownBy({ kinds: ["pdf"] }).length);
   await filtersButton(page).click();
-  await expect(chip(page, "Type: PDF")).toBeVisible();
+  await expect(button(page, "PDF documents")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   expect(requests()).toEqual([]);
 });
 
@@ -306,9 +316,10 @@ test("scopes, folders, the view switch and the name filter make no request", asy
     .map((f) => f.id);
   expect(await shownIds(page)).toEqual(newest);
 
+  await byName(page);
   await filterBox(page).fill("  PROPOSAL ");
   await expect(cards(page)).toHaveCount(shownBy({ q: "proposal" }).length);
-  await card(page, PROPOSAL).click();
+  await details(page, PROPOSAL).click();
   await expect(panel(page)).toBeVisible();
 
   await page.waitForTimeout(400);
@@ -316,86 +327,55 @@ test("scopes, folders, the view switch and the name filter make no request", asy
   expect(await allCalls(page)).toEqual([]);
 });
 
-test("filter chips: Type, Date, Session, Agent and Owner, with × and Clear all", async ({
+test("category, date, session, agent and owner intersect, clear individually and reset", async ({
   page,
 }) => {
   await open(page);
   const requests = watch(page);
-
   await filtersButton(page).click();
-  await chip(page, "Type").click();
-  const types = page.getByRole("group", { name: "Type" });
-  await types.getByRole("checkbox", { name: "PDF" }).check();
-  await types.getByRole("checkbox", { name: "Images" }).check();
-  await page.keyboard.press("Escape");
-  await expect(types).toHaveCount(0);
-  await expect(chip(page, "Type: PDF, Images")).toBeVisible();
+  await button(page, "PDF documents").click();
+  await button(page, "Slides").click();
   await expect(cards(page)).toHaveCount(
-    shownBy({ kinds: ["pdf", "image"] }).length,
+    shownBy({ kinds: ["pdf", "slides"] }).length,
   );
-  await page
-    .getByRole("group", { name: "Filters" })
-    .getByRole("button", { name: "Clear Type" })
-    .click();
-  await expect(cards(page)).toHaveCount(COUNTS.all);
-
-  await chip(page, "Date").click();
-  await page
-    .getByRole("group", { name: "Date" })
-    .getByRole("radio", { name: "Today" })
-    .check();
   await page.keyboard.press("Escape");
-  await expect(chip(page, "Date: Today")).toBeVisible();
-  await expect(cards(page)).toHaveCount(shownBy({ date: "today" }).length);
-
-  await chip(page, "Session").click();
-  const sessionList = page.getByRole("group", { name: "Session" });
-  // Loaded sessions, newest first.
-  const newestFirst = [...DATA.sessions]
-    .sort((a, b) => b.started_at.localeCompare(a.started_at))
-    .map((s) => s.title);
-  await expect(sessionList.getByRole("button")).toHaveText(newestFirst);
-  await sessionList
-    .getByRole("button", { name: "Harbour Logistics proposal" })
-    .click();
-  await expect(chip(page, "Session: Harbour Logistics proposal")).toBeVisible();
+  await button(page, "Clear Slides").click();
+  await expect(cards(page)).toHaveCount(shownBy({ kinds: ["pdf"] }).length);
+  await button(page, "Clear PDF documents").click();
+  await filtersButton(page).click();
+  await button(page, "Today").click();
+  const session = page.getByRole("combobox", { name: "Session", exact: true });
+  await expect(session.locator("option")).toHaveText([
+    "Any session",
+    ...[...DATA.sessions]
+      .sort((a, b) => b.started_at.localeCompare(a.started_at))
+      .map((s) => s.title),
+  ]);
+  await session.selectOption(DATA.sessions[0]!.id);
   await expect(cards(page)).toHaveCount(
     shownBy({ date: "today", session: DATA.sessions[0]!.id }).length,
   );
-
-  await page.getByRole("button", { name: "Clear all" }).click();
+  await button(page, "Ahmed's ChatGPT").click();
+  await page.keyboard.press("Escape");
+  await button(page, "Clear all").click();
   await expect(cards(page)).toHaveCount(COUNTS.all);
-  await expect(page.getByRole("button", { name: "Clear all" })).toHaveCount(0);
-
-  await chip(page, "Agent").click();
-  await page
-    .getByRole("group", { name: "Agent" })
-    .getByRole("button", { name: "Ahmed's ChatGPT" })
-    .click();
+  await filtersButton(page).click();
+  await button(page, "Ahmed's ChatGPT").click();
   await expect(cards(page)).toHaveCount(
     shownBy({ agent: "Ahmed's ChatGPT" }).length,
   );
-  await page.getByRole("button", { name: "Clear Agent" }).click();
-
-  await chip(page, "Owner").click();
-  await page
-    .getByRole("group", { name: "Owner" })
-    .getByRole("button", { name: "Sara" })
-    .click();
-  await expect(chip(page, "Owner: Sara")).toBeVisible();
-  await expect(cards(page)).toHaveCount(shownBy({ owner: "m-sara" }).length);
+  await page.keyboard.press("Escape");
+  await button(page, "Clear Ahmed's ChatGPT").click();
+  await filtersButton(page).click();
+  await button(page, "Sara").click();
+  await page.keyboard.press("Escape");
   await expect(card(page, BAY)).toBeVisible();
-
-  // Filters that match nothing say so, with a way back.
+  await byName(page);
   await filterBox(page).fill("no such file");
-  await expect(main(page)).toContainText("No files match these filters.");
-  await main(page)
-    .getByRole("status")
-    .getByRole("button", { name: "Clear all" })
-    .click();
-  await expect(cards(page)).toHaveCount(COUNTS.all);
+  await expect(main(page)).toContainText("No files match");
+  await button(page, "Clear all").click();
   await expect(filterBox(page)).toHaveValue("");
-
+  await expect(cards(page)).toHaveCount(COUNTS.all);
   await page.waitForTimeout(400);
   expect(requests()).toEqual([]);
   expect(await allCalls(page)).toEqual([]);
@@ -403,14 +383,12 @@ test("filter chips: Type, Date, Session, Agent and Owner, with × and Clear all"
 
 test("a date range filters by two days", async ({ page }) => {
   await open(page);
-  await filtersButton(page).click();
-  await chip(page, "Date").click();
+  await button(page, "Date").click();
   const date = page.getByRole("group", { name: "Date" });
-  await date.getByRole("radio", { name: "Range" }).check();
   await date.getByLabel("From", { exact: true }).fill("2026-11-20");
-  await date.getByLabel("To", { exact: true }).fill("2026-11-21");
+  await date.getByLabel("Through", { exact: true }).fill("2026-11-21");
   await page.keyboard.press("Escape");
-  await expect(chip(page, "Date: 2026-11-20 – 2026-11-21")).toBeVisible();
+  await expect(button(page, "Clear 2026-11-20 – 2026-11-21")).toBeVisible();
   await expect(cards(page)).toHaveCount(
     shownBy({ date: "range", from: "2026-11-20", to: "2026-11-21" }).length,
   );
@@ -421,18 +399,11 @@ test("the address carries the filters and a reload restores them", async ({
 }) => {
   await open(page);
   await view(page, "Grid").click();
-  await filtersButton(page).click();
-  await chip(page, "Type").click();
-  await page
-    .getByRole("group", { name: "Type" })
-    .getByRole("checkbox", { name: "PDF" })
-    .check();
-  await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(/\/dev\/gallery\?view=grid&kinds=pdf$/);
+  await pdfCategory(page);
+  await expect(page).toHaveURL(/\/dev\/gallery\?kinds=pdf$/);
   await page.reload({ waitUntil: "networkidle" });
   await expect(view(page, "Grid")).toHaveAttribute("aria-pressed", "true");
-  await filtersButton(page).click();
-  await expect(chip(page, "Type: PDF")).toBeVisible();
+  await expect(button(page, "Clear PDF documents")).toBeVisible();
   await expect(cards(page)).toHaveCount(shownBy({ kinds: ["pdf"] }).length);
 
   await filterBox(page).fill("proposal");
@@ -454,11 +425,7 @@ test("with more files on the server, a chip asks the server once after a pause",
   page,
 }) => {
   await open(page, "?more=1");
-  await filtersButton(page).click();
-  await chip(page, "Type").click();
-  const types = page.getByRole("group", { name: "Type" });
-  await types.getByRole("checkbox", { name: "PDF" }).check();
-  await page.keyboard.press("Escape");
+  await pdfCategory(page);
   // The older PDF only the server knows about arrives.
   await expect(
     main(page).getByRole("button", { name: /^Quarterly report Q3\.pdf/ }),
@@ -471,11 +438,11 @@ test("with more files on the server, a chip asks the server once after a pause",
       args: [toServerFilter({ ...DEFAULT_FILTERS, kinds: ["pdf"] }, NOW), null],
     },
   ]);
-  // The name filter is applied in the page: no new call.
+  // All fields also queries indexed words on a complete category.
   await filterBox(page).fill("quarterly");
   await expect(cards(page)).toHaveCount(1);
   await page.waitForTimeout(400);
-  expect(await calls(page, "loadPage")).toHaveLength(1);
+  expect(await calls(page, "loadPage")).toHaveLength(2);
   // The server's answer was complete: no Load more for it.
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
 });
@@ -500,37 +467,30 @@ test("Load more appends the older files and then goes away", async ({
   ]);
 });
 
-test("a card shows its thumbnail or tile, name, size and sharing word", async ({
+test("a card shows its real preview, name, size and sharing description", async ({
   page,
 }) => {
   await open(page);
   const own = card(page, PROPOSAL);
-  await expect(own).toContainText(PROPOSAL.name);
-  await expect(own).toContainText("1.2 MB");
-  await expect(own).toContainText(sharingText(PROPOSAL));
-  await expect(own).toHaveAttribute("draggable", "true");
-  await expect(card(page, PHOTO).locator("img")).toHaveAttribute(
-    "src",
-    PHOTO.thumb!,
+  await expect(own).toHaveAccessibleName(PROPOSAL.name);
+  await expect(own).toHaveAccessibleDescription(/1.2 MB/);
+  await expect(own).toHaveAccessibleDescription(
+    new RegExp(escaped(sharingText(PROPOSAL))),
   );
-  await expect(card(page, DECK)).toContainText("PPTX");
+  await expect(own).toHaveAttribute("draggable", "true");
+  await expect(own.locator('[data-cover="pdf"]')).toBeVisible();
+  await expect(card(page, PHOTO).locator('[data-cover="image"]')).toBeVisible();
 });
-
-test("a card with a picture shows a small type badge and no sheet; one without keeps the sheet", async ({
+test("formats with unavailable bytes have explicit fallback covers", async ({
   page,
 }) => {
   await open(page);
-  const withPicture = card(page, PHOTO);
-  await expect(withPicture.locator("img")).toHaveCount(1);
-  await expect(withPicture.locator('span[class*="badge"]')).toHaveCount(1);
   await expect(
-    withPicture.locator('span[class*="sheet"]:not([class*="sheetLabel"])'),
-  ).toHaveCount(0);
-  const without = card(page, DECK);
-  await expect(
-    without.locator('span[class*="sheet"]:not([class*="sheetLabel"])'),
-  ).toHaveCount(1);
-  await expect(without.locator('span[class*="badge"]')).toHaveCount(0);
+    card(page, DECK).locator('[data-cover="fallback"]'),
+  ).toHaveAttribute("data-format", "PPTX");
+  await expect(card(page, PHOTO).locator('[data-cover="image"]')).toHaveCount(
+    1,
+  );
 });
 
 test("selecting a card opens the panel with what is known about the file", async ({
@@ -539,10 +499,10 @@ test("selecting a card opens the panel with what is known about the file", async
   await open(page);
   await expect(panel(page)).toHaveCount(0);
   const requests = watch(page);
-  await card(page, PROPOSAL).click();
+  await details(page, PROPOSAL).click();
   const p = panel(page);
   await expect(p).toBeVisible();
-  await expect(card(page, PROPOSAL)).toHaveAttribute("aria-pressed", "true");
+  await expect(card(page, PROPOSAL)).toHaveAttribute("aria-current", "true");
   await expect(p.getByRole("heading", { name: PROPOSAL.name })).toBeVisible();
   await expect(p).toContainText(metaLine(PROPOSAL, NOW));
   for (const name of ["Open", "Download", "Add to folder", "Delete"])
@@ -567,7 +527,7 @@ test("a colleague's file offers neither Delete nor Change home note", async ({
   page,
 }) => {
   await open(page);
-  await card(page, SHEET).click();
+  await details(page, SHEET).click();
   const p = panel(page);
   await expect(p).toContainText(`Shared with you by ${SHEET.owner}.`);
   await expect(p.getByRole("button", { name: "Download" })).toBeVisible();
@@ -575,7 +535,7 @@ test("a colleague's file offers neither Delete nor Change home note", async ({
   await expect(p.getByRole("button", { name: "Change home note" })).toHaveCount(
     0,
   );
-  await card(page, SOW).click();
+  await details(page, SOW).click();
   await expect(p.getByRole("button", { name: "Delete" })).toBeVisible();
   await expect(
     p.getByRole("button", { name: "Change home note" }),
@@ -586,13 +546,14 @@ test("a file the vault keeps says so in place of Change home note", async ({
   page,
 }) => {
   await open(page);
+  await view(page, "By session").click();
   const kept = DATA.files.filter((f) => f.fromVault && f.mine);
   const theirs = DATA.files.find((f) => f.fromVault && !f.mine)!;
   expect(kept.length).toBe(2);
   expect(kept.some((f) => f.name.endsWith(".html"))).toBe(true);
   const group = main(page).getByRole("region", { name: "From your vault" });
   await expect(group.locator("[data-file]")).toHaveCount(2);
-  await card(page, kept[0]!).click();
+  await details(page, kept[0]!).click();
   const p = panel(page);
   await expect(p).toContainText("Home note set by your vault");
   await expect(p.getByRole("button", { name: "Change home note" })).toHaveCount(
@@ -601,15 +562,12 @@ test("a file the vault keeps says so in place of Change home note", async ({
   await expect(p.getByRole("button", { name: "Delete" })).toBeVisible();
   // A colleague's file is no vault's: no marker, and not in the group.
   await expect(group.locator("[data-file]")).toHaveCount(2);
-  await card(page, theirs).click();
+  await details(page, theirs).click();
   await expect(p).not.toContainText("Home note set by your vault");
 });
 
-test("Enter or a double-click on a selected card opens the viewer", async ({
-  page,
-}) => {
+test("Enter or a single click on a card opens the viewer", async ({ page }) => {
   await open(page);
-  await card(page, PHOTO).click();
   await expect(viewer(page)).toHaveCount(0);
   await card(page, PHOTO).press("Enter");
   const dialog = page.getByRole("dialog", { name: PHOTO.name });
@@ -625,12 +583,11 @@ test("Enter or a double-click on a selected card opens the viewer", async ({
   await expect(viewer(page)).toHaveCount(0);
   await expect(card(page, PHOTO)).toBeFocused();
 
-  await card(page, PROPOSAL).dblclick();
+  await card(page, PROPOSAL).click();
   await expect(page.getByRole("dialog", { name: PROPOSAL.name })).toBeVisible();
   await page.keyboard.press("Escape");
 
   // A deck has no viewer: Enter keeps the panel, and there is no Open.
-  await card(page, DECK).click();
   await card(page, DECK).press("Enter");
   await expect(viewer(page)).toHaveCount(0);
   await expect(panel(page).getByRole("button", { name: "Open" })).toHaveCount(
@@ -641,7 +598,7 @@ test("Enter or a double-click on a selected card opens the viewer", async ({
 
 test("Open in the panel opens the viewer on that file", async ({ page }) => {
   await open(page);
-  await card(page, PHOTO).click();
+  await details(page, PHOTO).click();
   await panel(page).getByRole("button", { name: "Open" }).click();
   await expect(page.getByRole("dialog", { name: PHOTO.name })).toBeVisible();
 });
@@ -650,7 +607,7 @@ test("Download asks the server for that file's link; a failure says so", async (
   page,
 }) => {
   await open(page, "?fail=1");
-  await card(page, DECK).click();
+  await details(page, DECK).click();
   await panel(page).getByRole("button", { name: "Download" }).click();
   await expect(panel(page).getByRole("alert")).toHaveText(
     "Couldn't download the file.",
@@ -664,7 +621,7 @@ test("Delete asks first, in place; confirming removes the card", async ({
   page,
 }) => {
   await open(page);
-  await card(page, DECK).click();
+  await details(page, DECK).click();
   const p = panel(page);
   await p.getByRole("button", { name: "Delete" }).click();
   await expect(p).toContainText(QUESTION);
@@ -686,7 +643,7 @@ test("Delete asks first, in place; confirming removes the card", async ({
 
 test("a refused delete keeps the card and says so", async ({ page }) => {
   await open(page, "?fail=1");
-  await card(page, DECK).click();
+  await details(page, DECK).click();
   const p = panel(page);
   await p.getByRole("button", { name: "Delete" }).click();
   await p.getByRole("button", { name: "Delete" }).click();
@@ -698,7 +655,7 @@ test("Add to folder toggles the file in and out of a folder", async ({
   page,
 }) => {
   await open(page);
-  await card(page, PROPOSAL).click();
+  await details(page, PROPOSAL).click();
   const p = panel(page);
   await p.getByRole("button", { name: "Add to folder" }).click();
   const choices = p.getByRole("group", { name: "Folders" });
@@ -750,7 +707,7 @@ for (const width of [1280, 360])
 
 test("Change home note picks one of my notes, or none", async ({ page }) => {
   await open(page);
-  await card(page, SOW).click();
+  await details(page, SOW).click();
   const p = panel(page);
   await p.getByRole("button", { name: "Change home note" }).click();
   const find = p.getByRole("combobox", { name: "Find a note" });
@@ -787,7 +744,7 @@ test("typing a new home query clears stale hits and requires review before shari
   page,
 }) => {
   await open(page);
-  await card(page, SOW).click();
+  await details(page, SOW).click();
   const p = panel(page);
   await p.getByRole("button", { name: "Change home note" }).click();
   const find = p.getByRole("combobox", { name: "Find a note" });
@@ -805,7 +762,7 @@ test("typing a new home query clears stale hits and requires review before shari
   await p.getByRole("button", { name: "Move and share" }).click();
   await expect(p).toContainText("Changed.");
   await p.getByRole("button", { name: "Close details" }).click();
-  await card(page, SOW).click();
+  await details(page, SOW).click();
   await expect(p).toContainText("Everyone in this hive");
 });
 
@@ -813,7 +770,7 @@ test("a failed move retires the old audience until a refresh", async ({
   page,
 }) => {
   await open(page, "?fail=1");
-  await card(page, PROPOSAL).click();
+  await details(page, PROPOSAL).click();
   const p = panel(page);
   const change = p.getByRole("button", { name: "Change home note" });
   await change.click();
@@ -827,7 +784,7 @@ test("a failed move retires the old audience until a refresh", async ({
 
 test("a single letter does not search", async ({ page }) => {
   await open(page);
-  await card(page, SOW).click();
+  await details(page, SOW).click();
   await panel(page).getByRole("button", { name: "Change home note" }).click();
   await panel(page).getByRole("combobox", { name: "Find a note" }).fill("s");
   await page.waitForTimeout(500);
@@ -909,6 +866,7 @@ test("uploading two files shows their progress and adds them under an upload gro
   page,
 }) => {
   await open(page);
+  await view(page, "By session").click();
   const puts: { url: string; type: string | undefined }[] = [];
   page.on("request", (r) => {
     if (r.method() === "PUT" && r.url().includes("/dev/upload-sink"))
@@ -1162,13 +1120,7 @@ test("a filtered answer of more than 200 files pages with Load more", async ({
 }) => {
   await open(page, "?more=1&many=1");
   await view(page, "Grid").click();
-  await filtersButton(page).click();
-  await chip(page, "Type").click();
-  await page
-    .getByRole("group", { name: "Type" })
-    .getByRole("checkbox", { name: "PDF" })
-    .check();
-  await page.keyboard.press("Escape");
+  await pdfCategory(page);
   const filter = toServerFilter({ ...DEFAULT_FILTERS, kinds: ["pdf"] }, NOW);
   await expect(cards(page)).toHaveCount(200);
   const more = page.getByRole("button", { name: "Load more" });
@@ -1183,10 +1135,7 @@ test("a filtered answer of more than 200 files pages with Load more", async ({
     { name: "loadPage", args: [filter, after200(all)] },
   ]);
   // Clearing the chip goes back to the loaded list and its own Load more.
-  await page
-    .getByRole("group", { name: "Filters" })
-    .getByRole("button", { name: "Clear Type" })
-    .click();
+  await page.getByRole("button", { name: "Clear PDF documents" }).click();
   await expect(cards(page)).toHaveCount(COUNTS.all);
   await expect(more).toBeVisible();
 });
@@ -1258,20 +1207,16 @@ test("a file uploaded under a server filter shows when it matches", async ({
 test("clearing a server filter drops its answer and its error", async ({
   page,
 }) => {
-  const banner = page.getByText("Couldn't search the older files");
-  const clearType = page
-    .getByRole("group", { name: "Filters" })
-    .getByRole("button", { name: "Clear Type" });
+  const banner = page.getByText("Couldn't search the full library");
+  const clearType = page.getByRole("button", { name: "Clear PDF documents" });
   // A refused answer says so; clearing the filter clears the message.
   await open(page, "?more=1&fail=1&kinds=pdf");
   await expect(banner).toBeVisible();
-  await filtersButton(page).click();
   await clearType.click();
   await expect(banner).toHaveCount(0);
   // An answer still on its way when the filter is cleared is not applied.
   await open(page, "?more=1&fail=1&slowpage=1&kinds=pdf");
   await expect.poll(async () => (await calls(page, "loadPage")).length).toBe(1);
-  await filtersButton(page).click();
   await clearType.click();
   await page.waitForTimeout(1800);
   await expect(banner).toHaveCount(0);
@@ -1325,8 +1270,10 @@ test("a thumbnail whose link no longer works falls back to the type tile", async
     await items.nth(i).scrollIntoViewIfNeeded();
     await page.waitForTimeout(100);
   }
-  await expect(list.locator("img")).toHaveCount(0);
-  await expect(card(page, PHOTO)).toContainText("PNG");
+  await expect(card(page, PHOTO).locator("img")).toHaveCount(0);
+  await expect(
+    card(page, PHOTO).locator('[data-cover="fallback"]'),
+  ).toHaveAttribute("data-format", "PNG");
 });
 
 for (const look of LOOKS)
@@ -1342,7 +1289,7 @@ for (const look of LOOKS)
       if (look) await setLook(context, look);
       await page.setViewportSize(size);
       await open(page);
-      await card(page, PROPOSAL).click();
+      await details(page, PROPOSAL).click();
       await expect(panel(page)).toBeVisible();
       const fit = await page.evaluate(() => {
         const root = document.documentElement;
@@ -1398,7 +1345,6 @@ test("the keyboard reaches every control in order, each with a visible outline",
           cs.outlineStyle !== "none" && Number.parseFloat(cs.outlineWidth) >= 2,
       };
     });
-  await filtersButton(page).click();
   await browse(page).press("Enter");
   const newest = [...DATA.files].sort((a, b) =>
     b.created_at.localeCompare(a.created_at),
@@ -1414,17 +1360,21 @@ test("the keyboard reaches every control in order, each with a visible outline",
     /^Inspiration/,
     /^More for Inspiration$/,
     /New folder$/,
-    /^By session$/,
-    /^Grid$/,
-    /^Filter by name$/,
+    /^Search in$/,
+    /^Search files$/,
+    /^Type$/,
+    /^Date$/,
     /^Filters$/,
+    /^Sort by$/,
+    /^Grid$/,
+    /^Focus$/,
+    /^List$/,
+    /^By session$/,
     /^Upload$/,
-    /^Type/,
-    /^Date/,
-    /^Session/,
-    /^Agent/,
-    /^Owner/,
-    ...newest.map((f) => new RegExp(`^${escaped(f.name)}`)),
+    ...newest.flatMap((f) => [
+      new RegExp("^" + escaped(f.name)),
+      new RegExp("^Details for " + escaped(f.name)),
+    ]),
   ];
   for (const [i, want] of expected.entries()) {
     const at = await focused();
@@ -1484,7 +1434,7 @@ test("a delayed earlier home query cannot replace the latest touch selection", a
   page,
 }) => {
   await open(page);
-  await card(page, SOW).click();
+  await details(page, SOW).click();
   const p = panel(page);
   await p.getByRole("button", { name: "Change home note" }).click();
   const find = p.getByRole("combobox");

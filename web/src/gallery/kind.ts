@@ -60,7 +60,7 @@ const BY_NAME = new Map<string, Kind>([
   ["ogg", "audio"],
 ]);
 
-function extension(name: string): string {
+export function extension(name: string): string {
   const m = /\.([^./]+)$/.exec(name);
   return m ? m[1]!.toLowerCase() : "";
 }

@@ -91,6 +91,19 @@ export function Facts({
         )}
         {home}
       </Section>
+      <Section title="Content search">
+        <p>
+          {file.textStatus === "ready"
+            ? "Searchable"
+            : file.textStatus === "partial"
+              ? "Partially indexed"
+              : file.textStatus === "unavailable"
+                ? "Metadata only"
+                : file.mine
+                  ? "Not indexed yet. Choose Index my files in the search menu."
+                  : "Not indexed yet"}
+        </p>
+      </Section>
       {file.refs.length > 0 && (
         <Section title="Referenced in">
           <ul role="list" className={s.links}>

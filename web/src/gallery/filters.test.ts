@@ -71,7 +71,7 @@ describe("query round-trip", () => {
       q: "acme",
     });
     const q = toQuery(x);
-    expect(q).toBe("view=grid&kinds=pdf%2Cslides&date=month&session=s1&q=acme");
+    expect(q).toBe("kinds=pdf%2Cslides&date=month&session=s1&q=acme");
     expect(fromQuery(new URLSearchParams(q))).toEqual(x);
   });
   it("drops unknown values", () => {
@@ -106,15 +106,19 @@ describe("range validation", () => {
 });
 
 describe("dateBounds", () => {
-  it("today is the current UTC day", () => {
+  it("today is the current local day", () => {
     const b = dateBounds(with_({ date: "today" }), NOW)!;
-    expect(new Date(b.from).toISOString()).toBe("2026-11-24T00:00:00.000Z");
-    expect(new Date(b.to).toISOString()).toBe("2026-11-25T00:00:00.000Z");
+    expect(new Date(b.from).toISOString()).toBe(
+      new Date(2026, 10, 24).toISOString(),
+    );
+    expect(new Date(b.to).toISOString()).toBe(
+      new Date(2026, 10, 25).toISOString(),
+    );
   });
   it("week is seven days including today; any is null", () => {
     expect(
       new Date(dateBounds(with_({ date: "week" }), NOW)!.from).toISOString(),
-    ).toBe("2026-11-18T00:00:00.000Z");
+    ).toBe(new Date(2026, 10, 18).toISOString());
     expect(dateBounds(DEFAULT_FILTERS, NOW)).toBeNull();
   });
 });
@@ -220,12 +224,12 @@ describe("groupBySession with a colleague's synced file", () => {
 });
 
 describe("needsServer", () => {
-  it("never when everything is loaded; only for server-side filters otherwise", () => {
+  it("keeps complete metadata filtering local and queries incomplete scopes", () => {
     expect(needsServer(with_({ kinds: ["pdf"] }), true)).toBe(false);
     expect(needsServer(with_({ kinds: ["pdf"] }), false)).toBe(true);
     expect(
       needsServer(with_({ q: "x", view: "grid", scope: "mine" }), false),
-    ).toBe(false);
+    ).toBe(true);
   });
 });
 
@@ -247,8 +251,8 @@ describe("toServerFilter", () => {
       agent: "Mac Claude",
       folder: "fold",
       vault: null,
-      from: "2026-11-24T00:00:00.000Z",
-      to: "2026-11-25T00:00:00.000Z",
+      from: new Date(2026, 10, 24).toISOString(),
+      to: new Date(2026, 10, 25).toISOString(),
     });
   });
 
@@ -412,5 +416,74 @@ describe("vault folders", () => {
       ["", ["4"]],
       [null, ["1"]],
     ]);
+  });
+});
+
+describe("combined library search", () => {
+  it("opens in Grid and round trips layout, scope, extensions, date and order", () => {
+    expect(fromQuery(new URLSearchParams()).view).toBe("grid");
+    const state = with_({
+      view: "focus",
+      q: "harbor",
+      sort: "folder",
+      searchIn: "content",
+      extensions: ["pdf", "docx"],
+      date: "month",
+      scope: "mine",
+    });
+    expect(fromQuery(new URLSearchParams(toQuery(state)))).toEqual(state);
+    expect(toServerFilter(state, NOW)).toMatchObject({
+      q: "harbor",
+      scope: "mine",
+      sort: "folder",
+      extensions: ["pdf", "docx"],
+      searchIn: "content",
+    });
+    expect(
+      fromQuery(new URLSearchParams("ext=PDF,pdf,../,xlsx&sort=bad&in=b"))
+        .extensions,
+    ).toEqual(["pdf", "xlsx"]);
+  });
+  it("queries indexed words even with all metadata loaded", () => {
+    expect(needsServer(with_({ q: "harbor" }), true)).toBe(true);
+    expect(needsServer(with_({ q: "harbor", searchIn: "name" }), true)).toBe(
+      false,
+    );
+    const fields: Partial<Filters>[] = [
+      { q: "test" },
+      { scope: "shared" },
+      { extensions: ["docx"] },
+      { sort: "oldest" },
+    ];
+    for (const x of fields) expect(needsServer(with_(x), false)).toBe(true);
+  });
+  it("uses local midnight across a daylight saving change", () => {
+    expect(
+      dateBounds(
+        with_({ date: "range", from: "2026-03-08", to: "2026-03-08" }),
+        NOW,
+      ),
+    ).toEqual({ from: +new Date(2026, 2, 8), to: +new Date(2026, 2, 9) });
+  });
+  it("intersects extension alternatives with author, file date and text scope", () => {
+    const items = [
+      f({ name: "Dock.PDF", excerpt: "safe harbor" }),
+      f({ name: "Notes.docx", excerpt: "harbor" }),
+      f({ name: "harbor.txt" }),
+      f({ name: "old.docx", excerpt: "harbor", date: day(60) }),
+    ];
+    const results = (over: Partial<Filters>) =>
+      applyFilters(
+        items,
+        with_({ date: "week", extensions: ["pdf", "docx"], ...over }),
+        sessions,
+        none,
+        NOW,
+      );
+    expect(results({ q: "harbor", searchIn: "content" })).toEqual(
+      items.slice(0, 2),
+    );
+    expect(results({ q: "harbor", searchIn: "name" })).toEqual([]);
+    expect(results({ q: "Dani" })).toEqual(items.slice(0, 2));
   });
 });

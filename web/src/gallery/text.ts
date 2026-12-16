@@ -1,6 +1,5 @@
 import { memberLabels } from "../lib/member-labels";
-// Small pure helpers for the gallery's text. Dates are formatted in UTC from the file's own
-// timestamp (see `vault/format.ts`), so server and client render alike.
+// Gallery text and file dates. Session times retain the UTC convention used in the vault.
 import { shortDate } from "../vault/format";
 import { dateOf } from "./filters";
 import { kindLabel } from "./kind";
@@ -96,14 +95,21 @@ export function sharingText(f: GalleryFile): string {
   }
 }
 
+/** Keep server markup deterministic. After hydration, labels and filter boundaries
+ * both use the local calendar, including the offset on the day of the file. */
+export function fileDate(f: GalleryFile, now: number, local = true) {
+  const stamp = dateOf(f);
+  if (!local) return shortDate(stamp, now);
+  const day = new Date(stamp);
+  if (!Number.isFinite(day.getTime())) return "";
+  const here = (d: Date) => d.getTime() - d.getTimezoneOffset() * 60000;
+  return shortDate(new Date(here(day)).toISOString(), here(new Date(now)));
+}
+
 /** "PDF · 1.2 MB · 3 Nov": type, size and the file's own date (a vault file's date on disk),
  * leaving out a part that is unknown. */
 export function metaLine(f: GalleryFile, now: number): string {
-  return [
-    kindLabel(f.kind, f.name),
-    sizeText(f.size),
-    shortDate(dateOf(f), now),
-  ]
+  return [kindLabel(f.kind, f.name), sizeText(f.size), fileDate(f, now)]
     .filter((part) => part !== "")
     .join(" · ");
 }

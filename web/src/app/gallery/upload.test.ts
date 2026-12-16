@@ -210,7 +210,9 @@ describe("checked browser uploads", () => {
     data: [{ name: slot, metadata: { size: 10, mimetype: "application/pdf" } }],
     error: null,
   };
+  const version = "00000000-0000-4000-8000-000000030010";
   const file = fileRow({
+    index_version: version,
     name: "ملف.pdf",
     storage_path: DIR + "/" + slot,
     note_id: null,
@@ -345,6 +347,8 @@ describe("checked browser uploads", () => {
         state: "recorded",
         file: {
           id: FILE,
+          indexVersion: version,
+          textStatus: null,
           name: "ملف.pdf",
           kind: "pdf",
           note: null,

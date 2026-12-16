@@ -19,9 +19,13 @@ export function pdfjs() {
 export type { PDFDocumentProxy, PDFPageProxy };
 
 /** Opens a document from bytes already checked by `fetchChecked`. */
-export async function openPdf(data: ArrayBuffer): Promise<PDFDocumentProxy> {
+export async function openPdf(
+  data: ArrayBuffer,
+  signal?: AbortSignal,
+): Promise<PDFDocumentProxy> {
   const m = await pdfjs();
-  return m.getDocument({
+  signal?.throwIfAborted();
+  const loading = m.getDocument({
     data,
     isEvalSupported: false,
     enableXfa: false,
@@ -29,7 +33,19 @@ export async function openPdf(data: ArrayBuffer): Promise<PDFDocumentProxy> {
     disableAutoFetch: true,
     disableStream: true,
     useSystemFonts: true,
-  }).promise;
+  });
+  const cancel = () => {
+    void loading.destroy().catch(() => {});
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    return await loading.promise;
+  } catch (err) {
+    if (!signal?.aborted) cancel();
+    throw err;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+  }
 }
 
 /** The most pixels one page's canvas may hold (as pdf.js's maxCanvasPixels): past it memory runs

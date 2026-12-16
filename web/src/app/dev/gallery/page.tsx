@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
 import { fixtureGallery, fixtureVault } from "../../../gallery/fixture";
+import { SAMPLES } from "./samples";
 import { DevGallery } from "./DevGallery";
 
 // A development page: the gallery over the built-in fixture. Never served in production.
 // A fixed clock keeps every render, and so every test and screenshot, the same.
+//   ?index=1     enable the local, in-memory owner text indexing example
 //   ?fail=1      every action is refused
 //   ?mislabel=1  a PDF's link answers with a web page instead
 //   ?empty=1     a hive with no files
@@ -56,10 +58,28 @@ export default async function DevGalleryPage({
       vaultFolders: v.folders,
     };
   }
+  // These generated examples use the same local sample bytes as the full viewer.
+  data = {
+    ...data,
+    files: data.files.map((f) => {
+      if (f.preview === "pdf" || (f.kind === "pdf" && f.size <= 5242880))
+        return { ...f, thumb: SAMPLES.pdf };
+      if (f.kind === "web") return { ...f, sampleUrl: SAMPLES.page };
+      if (
+        f.kind === "csv" ||
+        f.kind === "text" ||
+        f.kind === "video" ||
+        f.kind === "audio"
+      )
+        return { ...f, sampleUrl: SAMPLES[f.kind] };
+      return f;
+    }),
+  };
   return (
     <DevGallery
       data={data}
       now={NOW}
+      indexing={one(q.index) === "1"}
       fail={one(q.fail) === "1"}
       mislabel={one(q.mislabel) === "1"}
       everyFile={one(q.every) === "1"}

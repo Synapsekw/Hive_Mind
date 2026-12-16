@@ -1,0 +1,269 @@
+/* Size the ink as a fraction of the page, from the filmstrip to the focused file. */
+.cover {
+  --ink: color-mix(in srgb, var(--bg) 84%, var(--fresh-0));
+  --paper: color-mix(in srgb, var(--fg) 86%, var(--memory-write) 14%);
+  --tint: var(--hue-1);
+  display: block;
+  container-type: inline-size;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1.6;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 400;
+  text-align: left;
+  user-select: none;
+  pointer-events: none;
+}
+.cover[data-kind="pdf"],
+.cover[data-kind="doc"] {
+  --tint: var(--hue-5);
+}
+.cover[data-kind="audio"],
+.cover[data-kind="video"] {
+  --tint: var(--hue-3);
+}
+.cover[data-kind="sheet"],
+.cover[data-kind="csv"] {
+  --tint: var(--memory-present);
+}
+.cover[data-kind="web"],
+.cover[data-kind="image"],
+.cover[data-format="ZIP"] {
+  --tint: var(--memory-read);
+}
+.cover[data-kind="slides"] {
+  --tint: var(--hue-7);
+}
+
+.cover > * {
+  display: block;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.cover .fallback {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4cqw;
+  background: linear-gradient(
+    140deg,
+    color-mix(in srgb, var(--tint) 22%, var(--ink)),
+    var(--ink)
+  );
+  color: color-mix(in srgb, var(--tint) 55%, var(--fg));
+  font:
+    500 6cqw/1 var(--font-mono),
+    monospace;
+  letter-spacing: 0.06em;
+}
+.fallback svg {
+  width: 16cqw;
+  height: 16cqw;
+}
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cover[data-cover="pdf"] .image {
+  object-position: center top;
+}
+.document,
+.archive,
+.table {
+  background: var(--paper);
+  color: var(--ink);
+  padding: 6cqw 7cqw;
+  font-size: 2.55cqw;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.document > b,
+.archive > b,
+.table > b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-bottom: 2.6cqw;
+  font-weight: 600;
+  font-size: 5.2cqw;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+.document > b {
+  padding-bottom: 2cqw;
+  border-bottom: 0.17cqw solid currentColor;
+}
+.document > span,
+.document > strong {
+  display: block;
+  margin-bottom: 1.4cqw;
+  white-space: pre-wrap;
+}
+.document > strong {
+  font-size: 3cqw;
+  margin-top: 2.4cqw;
+}
+.cover[data-kind="text"] .document {
+  background: var(--fg);
+}
+.cover[data-cover="slides"] .document,
+.cover[data-cover="web"] .document {
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--tint) 28%, var(--bg)),
+    var(--ink)
+  );
+  color: var(--fg);
+  padding-top: 9cqw;
+}
+.cover[data-cover="slides"] .document > b,
+.cover[data-cover="web"] .document > b {
+  font-size: 9cqw;
+  -webkit-line-clamp: 3;
+  border: 0;
+  letter-spacing: -0.055em;
+  line-height: 1;
+  text-wrap: balance;
+}
+.table {
+  --header: color-mix(in srgb, var(--memory-present) 36%, var(--bg));
+  padding: 5cqw;
+  background: color-mix(in srgb, var(--memory-present) 10%, var(--fg));
+}
+.table > b {
+  font-size: 4.5cqw;
+}
+.table > span {
+  display: flex;
+  font:
+    400 2.25cqw/1.35 var(--font-mono),
+    monospace;
+  background: color-mix(in srgb, var(--fg) 60%, transparent);
+  border-bottom: 0.17cqw solid
+    color-mix(in srgb, var(--header) 23%, transparent);
+}
+.table > span:first-of-type {
+  color: var(--fg);
+  background: var(--header);
+}
+.table > span > span {
+  flex: 1 1 0;
+  padding: 1cqw;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.source {
+  background: color-mix(in srgb, var(--memory-read) 9%, var(--bg));
+  padding: 5cqw 6cqw;
+  font:
+    400 2.6cqw/1.48 var(--font-mono),
+    monospace;
+  color: var(--memory-present);
+  white-space: pre;
+}
+.source > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.source > span > span {
+  color: var(--memory-write);
+}
+.archive {
+  color: var(--fg);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--memory-read) 20%, var(--ink)),
+    var(--ink)
+  );
+}
+.archive svg {
+  width: 4.6cqw;
+  height: 4.6cqw;
+  color: var(--memory-read);
+  margin-right: 2cqw;
+}
+.archive > span {
+  display: block;
+  border-top: 0.2cqw solid var(--line-hi);
+  padding: 1.5cqw 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media {
+  background: radial-gradient(
+    ellipse at 60% 120%,
+    color-mix(in srgb, var(--tint) 26%, var(--ink)),
+    var(--ink)
+  );
+}
+.wave {
+  position: absolute;
+  top: 20%;
+  width: 100%;
+  height: 60%;
+  stroke: color-mix(in srgb, var(--tint) 40%, var(--fg));
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 13cqw;
+  height: 13cqw;
+  border: 0.45cqw solid color-mix(in srgb, var(--fg) 44%, transparent);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg) 38%, transparent);
+  backdrop-filter: blur(1.5cqw);
+}
+.play svg {
+  width: 6cqw;
+  height: 6cqw;
+}
+.time,
+.track {
+  position: absolute;
+  bottom: 4cqw;
+  right: 4cqw;
+  font:
+    500 2.7cqw/1.45 var(--font-mono),
+    monospace;
+  border-radius: 1cqw;
+  padding: 0.7cqw 1.6cqw;
+  background: color-mix(in srgb, var(--bg) 68%, transparent);
+}
+.track {
+  left: 5cqw;
+  right: 26cqw;
+  background: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (width < 120px) {
+  .time,
+  .track {
+    display: none;
+  }
+  .cover .fallback {
+    font-size: 11cqw;
+  }
+  .fallback svg {
+    width: 21cqw;
+    height: 21cqw;
+  }
+}
