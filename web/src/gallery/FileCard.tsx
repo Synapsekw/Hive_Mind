@@ -14,7 +14,7 @@ import s from "./gallery.module.css";
 export const DRAG_TYPE = "application/x-hive-file";
 
 /** A sheet of paper with a folded corner, carrying the type as a label ("PDF", "PPTX"). */
-export function Sheet({ file }: { file: GalleryFile }) {
+export function Sheet({ file }: { file: Pick<GalleryFile, "name" | "kind"> }) {
   return (
     <span aria-hidden="true" className={s.sheet}>
       <span className={s.sheetLabel}>{kindLabel(file.kind, file.name)}</span>

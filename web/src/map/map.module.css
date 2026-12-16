@@ -2006,6 +2006,32 @@
 .noteText:focus {
   outline: none;
 }
+.fileStage {
+  flex: 1;
+  min-height: 100px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  line-height: 1.65;
+  padding-block: 8px;
+  border-block: 1px solid var(--line);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  user-select: text;
+}
+.filePreview {
+  container: file-preview / inline-size;
+  flex: 1;
+  min-height: 120px;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: safe center;
+}
+.fileStage:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
 .panelsIn[data-compact] .pn {
   padding: clamp(12px, 1.3vw, 20px);
   border-radius: 16px;

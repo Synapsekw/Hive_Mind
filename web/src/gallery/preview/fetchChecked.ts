@@ -5,7 +5,8 @@
 import type { Kind } from "../types";
 
 export type Checked =
-  { ok: true; blob: Blob } | { ok: false; reason: "type" | "size" | "network" };
+  | { ok: true; blob: Blob; truncated: boolean }
+  | { ok: false; reason: "type" | "size" | "network" };
 
 const ALLOWED: Partial<Record<Kind, string[]>> = {
   pdf: ["application/pdf"],
@@ -52,7 +53,15 @@ export async function fetchChecked(
     if (blob.size > maxBytes) return { ok: false, reason: "size" };
     const head = new TextDecoder().decode(await blob.slice(0, 5).arrayBuffer());
     if (head !== "%PDF-") return { ok: false, reason: "type" };
-    return { ok: true, blob: new Blob([blob], { type: "application/pdf" }) };
+    return {
+      ok: true,
+      blob: new Blob([blob], { type: "application/pdf" }),
+      truncated: false,
+    };
   }
-  return { ok: true, blob: blob.slice(0, maxBytes, "text/plain") };
+  return {
+    ok: true,
+    blob: blob.slice(0, maxBytes, "text/plain"),
+    truncated: blob.size > maxBytes,
+  };
 }
