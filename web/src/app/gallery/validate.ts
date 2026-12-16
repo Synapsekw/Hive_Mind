@@ -2,6 +2,7 @@
 // the browser passes through here before any query. Pure, no I/O. These only reject malformed
 // input; which files a person may read or delete is the database's answer.
 import { KINDS } from "../../gallery/kind";
+import { cleanVaultFolder } from "../../gallery/filters";
 import type { Cursor, Kind, ServerFilter } from "../../gallery/types";
 import { isUuid } from "../vault/validate";
 
@@ -11,19 +12,18 @@ export { isUuid };
 const BREAKS = /[,()"]/;
 
 /**
- * Where the next page starts, rebuilt from its two known keys. `created_at` is kept exactly as
- * the database wrote it (its microseconds decide the order), so it is only checked: a date, at
- * most 40 characters, and nothing that could close or extend the filter.
+ * Where the next page starts, rebuilt from its two known keys. `at` is kept exactly as the
+ * database wrote it (its microseconds decide the order), so it is only checked: a date, at most
+ * 40 characters, and nothing that could close or extend the filter.
  */
 export function cleanCursor(v: unknown): Cursor | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
-  const { created_at, id } = v as Record<string, unknown>;
+  const { at, id } = v as Record<string, unknown>;
   if (!isUuid(id)) return null;
-  if (typeof created_at !== "string") return null;
-  if (created_at.length < 1 || created_at.length > 40) return null;
-  if (BREAKS.test(created_at) || Number.isNaN(Date.parse(created_at)))
-    return null;
-  return { created_at, id };
+  if (typeof at !== "string") return null;
+  if (at.length < 1 || at.length > 40) return null;
+  if (BREAKS.test(at) || Number.isNaN(Date.parse(at))) return null;
+  return { at, id };
 }
 
 /** The most ids a filter, a folder add or a page names in one request. */
@@ -91,7 +91,13 @@ function agentOrNull(v: unknown): string | null | undefined {
 /** The filters the server applies, rebuilt from their known keys. Null when any is malformed. */
 export function cleanServerFilter(v: unknown): ServerFilter | null {
   if (!isObject(v)) return null;
-  const { kinds, session, owner, agent, folder, from, to } = v;
+  const { kinds, session, owner, agent, folder, vault, from, to } = v;
+  // A vault folder goes to the database as a LIKE prefix with its wildcards escaped
+  // (load-gallery.ts); `*`, PostgREST's own wildcard, "..", a leading "/" and more than 1,024
+  // characters are refused here. Anything that is not a clean folder refuses the whole filter.
+  const vf =
+    vault === undefined || vault === null ? null : cleanVaultFolder(vault);
+  if (vault !== undefined && vault !== null && vf === null) return null;
   if (!Array.isArray(kinds) || kinds.length > KINDS.length * 2) return null;
   if (!kinds.every((k) => (KINDS as readonly unknown[]).includes(k)))
     return null;
@@ -105,12 +111,14 @@ export function cleanServerFilter(v: unknown): ServerFilter | null {
   if (a === undefined || d === undefined) return null;
   if (f === undefined || t === undefined) return null;
   if (f && t && f >= t) return null;
+  if (vf !== null && d !== null) return null; // one folder at a time
   return {
     kinds: [...new Set(kinds as Kind[])],
     session: s,
     owner: o,
     agent: a,
     folder: d,
+    vault: vf,
     from: f,
     to: t,
   };

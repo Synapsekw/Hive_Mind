@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   folderPath,
   metaLine,
+  filesLabel,
+  filesText,
+  sectionTitle,
   sharingText,
   sizeText,
   spanText,
   uploadTitle,
+  VAULT_FOLDERS_CAPPED,
+  VAULT_HEAD,
   whoCanRead,
 } from "./text";
 import type { GalleryFile, GallerySession } from "./types";
@@ -221,4 +226,30 @@ it("carries the actual linked reader to the card and the panel", () => {
   expect(whoCanRead(file({ sharing: "unknown" }))).toContain(
     "Access unavailable",
   );
+});
+
+describe("vault text", () => {
+  it("dates a vault file by its date on disk", () => {
+    const line = metaLine(
+      file({
+        created_at: "2026-11-03T09:00:00.000Z",
+        date: "2025-12-31T23:59:59.000Z",
+      }),
+      NOW,
+    );
+    expect(line).toContain("2025");
+    expect(line).not.toContain("3 Nov");
+  });
+  it("names the grid's sections and the tree", () => {
+    expect(sectionTitle("outputs")).toBe("outputs");
+    expect(sectionTitle("")).toBe("Top of the vault");
+    expect(sectionTitle(null)).toBe("Not from the vault");
+    expect(VAULT_HEAD).toBe("Vault");
+    expect(VAULT_FOLDERS_CAPPED).toBe("More folders not shown");
+  });
+  it("counts and labels a section's files", () => {
+    expect(filesText(1)).toBe("1 file");
+    expect(filesText(3)).toBe("3 files");
+    expect(filesLabel("outputs")).toBe("Files from outputs");
+  });
 });

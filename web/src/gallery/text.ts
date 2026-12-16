@@ -2,6 +2,7 @@ import { memberLabels } from "../lib/member-labels";
 // Small pure helpers for the gallery's text. Dates are formatted in UTC from the file's own
 // timestamp (see `vault/format.ts`), so server and client render alike.
 import { shortDate } from "../vault/format";
+import { dateOf } from "./filters";
 import { kindLabel } from "./kind";
 import type {
   Audience,
@@ -30,6 +31,27 @@ export function sizeText(bytes: number): string {
 
 export const HOME_FROM_VAULT = "Home note set by your vault";
 export const VAULT_GROUP = "From your vault";
+export const VAULT_HEAD = "Vault";
+/** Under the Vault tree when the database answered as many folders as it gives. */
+export const VAULT_FOLDERS_CAPPED = "More folders not shown";
+
+/** The viewer's web page frame: the button that fills the screen with it. */
+export const FULL_SCREEN = "Full screen";
+/** The viewer, for a page or a PDF copy past what it draws. */
+export const TOO_BIG = "Too big to preview. Download to open it.";
+
+/** "1 file", "3 files". */
+export const filesText = (n: number): string =>
+  `${n} ${n === 1 ? "file" : "files"}`;
+
+/** The name of a section's list of files. */
+export const filesLabel = (title: string): string => `Files from ${title}`;
+
+/** The heading of a section of the grid by vault folder. */
+export function sectionTitle(folder: string | null): string {
+  if (folder === null) return "Not from the vault";
+  return folder === "" ? "Top of the vault" : folder;
+}
 
 export function audienceText(a?: Audience) {
   if (!a) return "Access unavailable";
@@ -74,12 +96,13 @@ export function sharingText(f: GalleryFile): string {
   }
 }
 
-/** "PDF · 1.2 MB · 3 Nov": type, size and date, leaving out a part that is unknown. */
+/** "PDF · 1.2 MB · 3 Nov": type, size and the file's own date (a vault file's date on disk),
+ * leaving out a part that is unknown. */
 export function metaLine(f: GalleryFile, now: number): string {
   return [
     kindLabel(f.kind, f.name),
     sizeText(f.size),
-    shortDate(f.created_at, now),
+    shortDate(dateOf(f), now),
   ]
     .filter((part) => part !== "")
     .join(" · ");

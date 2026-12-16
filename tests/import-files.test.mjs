@@ -99,6 +99,7 @@ const run = (extra = {}) =>
     store: pgStore,
     memberId: h.members.dani,
     concurrency: 2,
+    previews: false,
     ...extra,
   });
 

@@ -5,7 +5,14 @@
 // sign or remove it and is never returned. Only an error's code and message are logged. Moving a
 // file's home note uses `gallery_move`, which checks the reviewed audiences and ownership.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { MoveResult, Kind, NoteChoice, Result } from "../../gallery/types";
+import { OFFICE } from "../../gallery/kind";
+import type {
+  MoveResult,
+  Kind,
+  NoteChoice,
+  OpenLink,
+  Result,
+} from "../../gallery/types";
 import { ownHive } from "../own-hive";
 import {
   checkedAudience,
@@ -39,13 +46,20 @@ function storageFailed(what: string, error: unknown): boolean {
   return true;
 }
 
-type FileRow = { member_id: string; path: string; name: string; kind: Kind };
+type FileRow = {
+  member_id: string;
+  path: string;
+  name: string;
+  kind: Kind;
+  /** The import's preview copy, when there is one. Never returned. */
+  copy: { path: string; as: "pdf" | "html" } | null;
+};
 
 /** The row as the caller's session may read it, or null: missing and unreadable look the same. */
 async function readable(db: Db, id: string): Promise<FileRow | null> {
   const res = (await db
     .from("files")
-    .select("id,member_id,storage_path,name,kind")
+    .select("id,member_id,storage_path,name,kind,preview_path")
     .eq("id", id)
     .limit(1)) as Res;
   if (failed("file query", res)) return null;
@@ -53,18 +67,32 @@ async function readable(db: Db, id: string): Promise<FileRow | null> {
   if (!r) return null;
   const path = text(r.storage_path);
   if (!path) return null;
-  const name = text(r.name);
+  const preview = text(r.preview_path);
+  const as = preview.endsWith(".pdf")
+    ? "pdf"
+    : preview.endsWith(".html")
+      ? "html"
+      : null;
   return {
     member_id: text(r.member_id),
     path,
-    name,
+    name: text(r.name),
     // Stored on insert from the name and the declared type (public.file_kind).
     kind: kindOf(r),
+    copy: as ? { path: preview, as } : null,
   };
 }
 
+/** Shown by the viewer from a plain link: drawn as pixels, or fetched and checked as text or PDF. */
 const INLINE = new Set<Kind>(["image", "pdf", "text", "csv"]);
 const NOTE_CHOICES = 20;
+
+/**
+ * A link that saves the file under its name if someone opens it on its own. A name that could
+ * inject a header is left out (the browser then names it).
+ */
+const saving = (url: string, name: string) =>
+  `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(safeFilename(name) ? name : "")}`;
 
 /** A ten-minute link to the object. */
 async function sign(db: Db, path: string): Promise<string | null> {
@@ -75,14 +103,37 @@ async function sign(db: Db, path: string): Promise<string | null> {
   return data?.signedUrl || null;
 }
 
-/** A link to show the file, and what it is. */
-export async function openIn(
-  db: Db,
-  id: unknown,
-): Promise<{ url: string; kind: Kind } | null> {
+/** A link to show the file, what it is, and whether it is the import's preview copy. The copy
+ * is chosen by the file's kind, never by the copy's ending alone: an Office file shows only a
+ * PDF copy and a web page only an HTML copy, so a copy of the wrong sort is never shown. */
+export async function openIn(db: Db, id: unknown): Promise<OpenLink | null> {
   if (!isUuid(id)) return null;
   const file = await readable(db, id);
   if (!file) return null;
+  // An Office file is shown only as its PDF copy, drawn like any PDF.
+  if (OFFICE.has(file.kind)) {
+    if (file.copy?.as !== "pdf") return null;
+    const url = await sign(db, file.copy.path);
+    return url ? { url, kind: file.kind, copy: "pdf" } : null;
+  }
+  // A web page (or its bundled copy) is fetched by the viewer and shown in a sandboxed frame.
+  // Its link carries the download disposition, so opened on its own it is saved, never shown
+  // as a page; fetch() ignores the disposition.
+  if (file.kind === "web") {
+    const copy = file.copy?.as === "html" ? file.copy : null;
+    const url = await sign(db, copy ? copy.path : file.path);
+    if (!url) return null;
+    return copy
+      ? { url: saving(url, file.name), kind: "web", copy: "html" }
+      : { url: saving(url, file.name), kind: "web" };
+  }
+  // Video and audio play from the link. Their kind comes from the extension alone, whatever
+  // type was declared, so the link carries the download disposition too: opened on its own it is
+  // saved, never rendered as a page. <video> and <audio> ignore the disposition.
+  if (file.kind === "video" || file.kind === "audio") {
+    const url = await sign(db, file.path);
+    return url ? { url: saving(url, file.name), kind: file.kind } : null;
+  }
   // Only what the viewer shows gets a link without the download disposition: anything else
   // (a page, a drawing, a mislabelled file) could be rendered by the browser if opened inline.
   // Text and CSV are kinds only when declared as text/plain, text/markdown or text/csv, which a
@@ -104,11 +155,7 @@ export async function downloadIn(
   // encodes the name a second time ("R&D.pdf" would be saved as "R%26D.pdf"). The parameter is
   // not part of what is signed. An empty value saves the file under the object's own name.
   const url = await sign(db, file.path);
-  return url
-    ? {
-        url: `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(safeFilename(file.name) ? file.name : "")}`,
-      }
-    : null;
+  return url ? { url: saving(url, file.name) } : null;
 }
 
 /** The caller's member id in their own hive, read now; null when it cannot be told. */
@@ -124,7 +171,7 @@ export async function myMember(
 
 /**
  * Deletes the caller's own file. A file shared with the caller is readable but not theirs, so it
- * is refused here, before storage is touched. The stored object goes first, so the content is
+ * is refused here, before storage is touched. The stored object and its preview copy go first, so the content is
  * certainly gone if the second step fails; the row that is then left can be deleted again, which
  * is why an object that is already gone does not stop the row delete.
  */
@@ -135,7 +182,9 @@ export async function deleteIn(db: Db, id: unknown): Promise<Result> {
   const file = await readable(db, id);
   if (!file || file.member_id !== mine) return NO;
 
-  const removed = await db.storage.from(BUCKET).remove([file.path]);
+  // The copy goes with the file, in the same call.
+  const objects = file.copy ? [file.path, file.copy.path] : [file.path];
+  const removed = await db.storage.from(BUCKET).remove(objects);
   if (storageFailed("removing the object", removed.error)) return NO;
 
   // By id alone: the database refuses a row that is not the caller's.

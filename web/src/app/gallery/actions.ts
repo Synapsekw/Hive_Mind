@@ -13,6 +13,7 @@ import type {
   GalleryFolder,
   GalleryPage,
   NoteChoice,
+  OpenLink,
   Result,
   ServerFilter,
   UploadStart,

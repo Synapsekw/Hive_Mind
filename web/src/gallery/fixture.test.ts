@@ -4,6 +4,7 @@ import {
   fixtureArchive,
   fixtureGallery,
   fixtureMore,
+  fixtureVault,
 } from "./fixture";
 import { fileKind, PDF_VIEW_MAX, THUMB_MAX } from "./kind";
 import type { GalleryFile, Kind } from "./types";
@@ -133,7 +134,7 @@ describe("fixtureGallery", () => {
 
   it("says more exist, from its last file on", () => {
     const last = files[files.length - 1]!;
-    expect(next).toEqual({ created_at: last.created_at, id: last.id });
+    expect(next).toEqual({ at: last.created_at, id: last.id });
   });
 });
 
@@ -178,5 +179,39 @@ describe("fixtureArchive", () => {
     }
     const ids = new Set(rest.map((f) => f.id));
     expect(archive.some((f) => ids.has(f.id))).toBe(false);
+  });
+});
+
+describe("fixtureVault", () => {
+  const { files, folders } = fixtureVault(NOW);
+
+  it("has a web page, a video, an audio file and an Office file with and without a copy", () => {
+    expect(files.map((f) => f.kind)).toEqual([
+      "web",
+      "web",
+      "slides",
+      "doc",
+      "video",
+      "audio",
+      "pdf",
+      "pdf",
+      "pdf",
+    ]);
+    expect(files.filter((f) => f.preview).map((f) => f.name)).toEqual([
+      "Aldar deck.html",
+      "Aldar proposal.pptx",
+    ]);
+  });
+
+  it("counts every folder prefix, as gallery_vault_folders does", () => {
+    expect(folders).toContainEqual({ folder: "outputs", n: 6 });
+    expect(folders).toContainEqual({ folder: "outputs/decks/Aldar", n: 2 });
+    expect(folders).toContainEqual({ folder: "sources", n: 2 });
+    expect(folders).toContainEqual({ folder: "admin", n: 1 });
+  });
+
+  it("dates files on disk, all saved the same day", () => {
+    expect(new Set(files.map((f) => f.created_at)).size).toBe(1);
+    expect(new Set(files.map((f) => f.date)).size).toBe(files.length);
   });
 });

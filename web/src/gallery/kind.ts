@@ -80,3 +80,12 @@ export function kindLabel(kind: Kind, name: string): string {
   const ext = extension(name);
   return /^[a-z0-9]{1,5}$/.test(ext) ? ext.toUpperCase() : "FILE";
 }
+
+/** The largest web page the viewer shows, original or copy. */
+export const WEB_VIEW_MAX = 60 * 1024 * 1024;
+/** Kinds whose preview is a PDF copy made at import. */
+export const OFFICE: ReadonlySet<Kind> = new Set<Kind>([
+  "slides",
+  "doc",
+  "sheet",
+]);

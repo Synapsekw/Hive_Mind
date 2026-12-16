@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { fixtureGallery } from "../../../gallery/fixture";
+import { fixtureGallery, fixtureVault } from "../../../gallery/fixture";
 import { DevGallery } from "./DevGallery";
 
 // A development page: the gallery over the built-in fixture. Never served in production.
@@ -14,6 +14,7 @@ import { DevGallery } from "./DevGallery";
 //   ?failfinish=1 the first file an upload records is refused once (its bytes are stored)
 //   ?many=1      with ?more=1: the server also holds 250 older PDFs, so filtered answers page
 //   ?slowpage=1  the server's filtered pages arrive after 1.5 s
+//   ?vault=1     files from a vault import (folders, dates on disk, copies) and their folder counts
 const NOW = Date.UTC(2026, 10, 22, 12, 0, 0);
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -46,6 +47,15 @@ export default async function DevGalleryPage({
         f.thumb ? { ...f, thumb: "/dev/gallery/expired-thumbnail" } : f,
       ),
     };
+  const vault = one(q.vault) === "1";
+  if (vault) {
+    const v = fixtureVault(NOW);
+    data = {
+      ...data,
+      files: [...v.files, ...data.files],
+      vaultFolders: v.folders,
+    };
+  }
   return (
     <DevGallery
       data={data}
@@ -57,6 +67,7 @@ export default async function DevGalleryPage({
       failFinish={one(q.failfinish) === "1"}
       many={one(q.many) === "1"}
       slowPage={one(q.slowpage) === "1"}
+      vault={vault}
     />
   );
 }

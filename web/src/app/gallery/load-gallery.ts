@@ -2,7 +2,7 @@
 // every row; nothing here decides who may see a file. A file's place in storage is read to sign
 // its thumbnail and stops here: `toFile` builds what the browser gets from named values only.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { KINDS, PDF_THUMB_MAX, THUMB_MAX } from "../../gallery/kind";
+import { KINDS, OFFICE, PDF_THUMB_MAX, THUMB_MAX } from "../../gallery/kind";
 import type {
   Audience,
   Cursor,
@@ -17,6 +17,7 @@ import type {
 } from "../../gallery/types";
 import { homeSharing } from "../../gallery/text";
 import { memberLabels } from "../../lib/member-labels";
+import { VAULT_FOLDERS_MAX } from "../../gallery/vault-tree";
 import { ownHive, sessionUserId } from "../own-hive";
 
 export type GalleryLoad =
@@ -25,12 +26,22 @@ export type GalleryLoad =
   | { state: "error" };
 
 type Db = Pick<SupabaseClient, "from" | "auth" | "storage">;
+/** The page loader also reads the vault's folder counts, through the database's function. */
+type PageDb = Db & Pick<SupabaseClient, "rpc">;
 type Row = Record<string, unknown>;
 type Res = { data: unknown; error: { code?: string; message: string } | null };
+const VAULT_FOLDERS = "gallery_vault_folders";
 
-/** The file index. `storage_path`, `workspace_id` and `member_id` are used here and not returned. */
+/**
+ * A vault folder as a LIKE prefix: its own `\`, `%` and `_` escaped (LIKE's default escape is
+ * the backslash), then everything below it. The folder has passed `cleanVaultFolder`.
+ */
+const likePrefix = (folder: string) => `${folder.replace(/[\\%_]/g, "\\$&")}/%`;
+
+/** The file index. `storage_path`, `preview_path`, `source_path`, `workspace_id` and `member_id`
+ * are used here and not returned as they are. */
 export const FILE_COLUMNS =
-  "id,member_id,workspace_id,note_id,storage_path,name,mime,size_bytes,created_at,kind,session_id,vault_path";
+  "id,member_id,workspace_id,note_id,storage_path,name,mime,size_bytes,created_at,kind,session_id,vault_path,source_path,dated_at,preview_path";
 export const NOTE_COLUMNS = "id,title,member_id,access:gallery_access";
 /** Never `client_key`: it is the agent's own handle on the session. */
 const SESSION_COLUMNS =
@@ -53,6 +64,7 @@ export const NO_FILTER: ServerFilter = {
   owner: null,
   agent: null,
   folder: null,
+  vault: null,
   from: null,
   to: null,
 };
@@ -121,16 +133,38 @@ export type Context = {
   folders?: ReadonlyMap<string, string[]>;
 };
 
-/** True when the row is an image up to 2 MB or a PDF up to 5 MB, shown as its own thumbnail. */
-export function hasThumb(r: Row): boolean {
-  const size = r.size_bytes;
-  if (typeof size !== "number" || size < 0) return false;
-  const kind = kindOf(r);
-  return (
-    (kind === "image" && size <= THUMB_MAX) ||
-    (kind === "pdf" && size <= PDF_THUMB_MAX)
-  );
+/** What the import's preview copy is, read from its key's ending; the key itself stays here. */
+export function previewOf(r: Row): "pdf" | "html" | null {
+  const p = text(r.preview_path);
+  return p.endsWith(".pdf") ? "pdf" : p.endsWith(".html") ? "html" : null;
 }
+
+/** The folder part of an imported file's vault path ("" at the vault's top); null otherwise. */
+export function vaultDirOf(r: Row): string | null {
+  const p = r.source_path;
+  if (typeof p !== "string" || p === "") return null;
+  const cut = p.lastIndexOf("/");
+  return cut === -1 ? "" : p.slice(0, cut);
+}
+
+/**
+ * The object a card's thumbnail is drawn from: an image up to 2 MB or a PDF up to 5 MB is its
+ * own; an Office file with a PDF copy shows the copy's first page. Null for anything else.
+ */
+export function thumbPath(r: Row): string | null {
+  const kind = kindOf(r);
+  if (OFFICE.has(kind) && previewOf(r) === "pdf")
+    return text(r.preview_path) || null;
+  const size = r.size_bytes;
+  if (typeof size !== "number" || size < 0) return null;
+  const own =
+    (kind === "image" && size <= THUMB_MAX) ||
+    (kind === "pdf" && size <= PDF_THUMB_MAX);
+  return own ? text(r.storage_path) || null : null;
+}
+
+/** True when the row has a card thumbnail. */
+export const hasThumb = (r: Row): boolean => thumbPath(r) !== null;
 
 /** A file row as the gallery shows it. */
 export function toFile(r: Row, ctx: Context): GalleryFile {
@@ -163,12 +197,15 @@ export function toFile(r: Row, ctx: Context): GalleryFile {
       : noteId && !note
         ? "unknown"
         : homeSharing(note),
-    thumb: (hasThumb(r) && ctx.thumbs.get(text(r.storage_path))) || null,
+    thumb: ((path) => (path && ctx.thumbs.get(path)) || null)(thumbPath(r)),
     session_id: text(r.session_id) || null,
     // Only the caller's own files say so; a colleague's are sent as plain files.
     fromVault: mine && typeof r.vault_path === "string",
     refs: ctx.refs?.get(id) ?? [],
     folders: ctx.folders?.get(id) ?? [],
+    date: text(r.dated_at) || text(r.created_at),
+    vaultDir: vaultDirOf(r),
+    preview: previewOf(r),
   };
 }
 
@@ -284,10 +321,9 @@ export async function thumbsFor(
   files: Row[],
 ): Promise<Map<string, string>> {
   const thumbs = new Map<string, string>();
-  const paths = files
-    .filter(hasThumb)
-    .map((f) => text(f.storage_path))
-    .filter(Boolean);
+  const paths = [
+    ...new Set(files.map(thumbPath).filter((p): p is string => !!p)),
+  ];
   if (paths.length === 0) return thumbs;
   try {
     const { data, error } = await db.storage
@@ -313,13 +349,14 @@ export async function thumbsFor(
  * A page of the caller's own hive, newest first, in at most four bounded waves:
  * 1. the hive (the person's own membership);
  * 2. in parallel: its members, the caller's user, up to 201 files (the 201st only says that more
- *    exist) and, for the first page, the caller's folders and folder memberships;
+ *    exist), the caller's folder memberships and, for the first page, the caller's folders and
+ *    the vault's folder counts (gallery_vault_folders, bounded by the hive, at most 1,000);
  * 3. in parallel over the 200 shown files: their home notes, references, sessions and one
  *    thumbnail signing call;
  * 4. the titles of the sessions' notes not already read, when there are any.
  */
 async function page(
-  db: Db,
+  db: PageDb,
   filter: ServerFilter,
   cursor: Cursor | null,
   first: boolean,
@@ -342,47 +379,64 @@ async function page(
   if (filter.agent) index = index.eq("sessions.agent_name", filter.agent);
   if (filter.folder)
     index = index.eq("gallery_folder_files.folder_id", filter.folder);
-  if (filter.from) index = index.gte("created_at", filter.from);
-  if (filter.to) index = index.lt("created_at", filter.to);
-  // Keyset: strictly after the last file shown, in the same (created_at, id) order.
+  // A vault folder: the files at or below it, by their vault path's prefix
+  // (files_source_path_idx on hive_id, source_path text_pattern_ops).
+  if (filter.vault) index = index.like("source_path", likePrefix(filter.vault));
+  if (filter.from) index = index.gte("dated_at", filter.from);
+  if (filter.to) index = index.lt("dated_at", filter.to);
+  // Keyset: strictly after the last file shown, in the same (dated_at, id) order.
   if (cursor)
     index = index.or(
-      `created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`,
+      `dated_at.lt.${cursor.at},and(dated_at.eq.${cursor.at},id.lt.${cursor.id})`,
     );
   const filesRead = index
-    .order("created_at", { ascending: false })
+    .order("dated_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(PAGE + 1) as unknown as Promise<Res>;
 
   const none: Promise<Res> = Promise.resolve({ data: [], error: null });
-  const [members, user, files, folders, memberships] = await Promise.all([
-    db
-      .from("members")
-      .select("id, display_name, user_id")
-      .eq("hive_id", hiveId) as unknown as Promise<Res>,
-    sessionUserId(db),
-    filesRead,
-    first
-      ? (db
-          .from("gallery_folders")
-          .select("id,name,parent_id")
-          .eq("member_id", hive.memberId)
-          .order("created_at", { ascending: true })
-          .limit(FOLDERS) as unknown as Promise<Res>)
-      : none,
-    // Owner only: these are the caller's own memberships. A file goes only into a folder of
-    // its own hive, so one of another hive names no file here.
-    db
-      .from("gallery_folder_files")
-      .select("folder_id,file_id")
-      .order("added_at", { ascending: false })
-      .limit(MEMBERSHIPS) as unknown as Promise<Res>,
-  ]);
+  const [members, user, files, folders, memberships, vault] = await Promise.all(
+    [
+      db
+        .from("members")
+        .select("id, display_name, user_id")
+        .eq("hive_id", hiveId) as unknown as Promise<Res>,
+      sessionUserId(db),
+      filesRead,
+      first
+        ? (db
+            .from("gallery_folders")
+            .select("id,name,parent_id")
+            .eq("member_id", hive.memberId)
+            .order("created_at", { ascending: true })
+            .limit(FOLDERS) as unknown as Promise<Res>)
+        : none,
+      // Owner only: these are the caller's own memberships. A file goes only into a folder of
+      // its own hive, so one of another hive names no file here.
+      db
+        .from("gallery_folder_files")
+        .select("folder_id,file_id")
+        .order("added_at", { ascending: false })
+        .limit(MEMBERSHIPS) as unknown as Promise<Res>,
+      first
+        ? (db.rpc(VAULT_FOLDERS, { p_hive: hiveId }) as unknown as Promise<Res>)
+        : none,
+    ],
+  );
   if (failed("members query", members)) return { state: "error" };
   if (failed("files query", files)) return { state: "error" };
   if (failed("folders query", folders)) return { state: "error" };
   if (failed("folder memberships query", memberships))
     return { state: "error" };
+
+  // A failure costs the Vault tree, not the page. As many rows as the database gives means the
+  // tree may be missing folders (counted before any row is dropped here).
+  const vaultFailed = failed("vault folders query", vault);
+  const vaultRows = vaultFailed ? [] : rows(vault);
+  const vaultCapped = vaultRows.length >= VAULT_FOLDERS_MAX;
+  const vaultFolders = vaultRows
+    .map((r) => ({ folder: text(r.folder), n: Number(r.n) || 0 }))
+    .filter((r) => r.folder !== "");
 
   const userId = user;
   if (!userId) return { state: "error" };
@@ -470,16 +524,21 @@ async function page(
         name: names.get(text(m.id))!,
       })),
       memberships: first ? pairs : [],
+      vaultFolders,
+      vaultCapped,
       next:
         all.length > PAGE && last
-          ? { created_at: text(last.created_at), id: text(last.id) }
+          ? {
+              at: text(last.dated_at) || text(last.created_at),
+              id: text(last.id),
+            }
           : null,
     },
   };
 }
 
 /** Everything `/gallery` shows first: the newest 200 files the caller may read, and their context. */
-export function loadGallery(db: Db): Promise<GalleryLoad> {
+export function loadGallery(db: PageDb): Promise<GalleryLoad> {
   return page(db, NO_FILTER, null, true);
 }
 
@@ -489,7 +548,7 @@ export function loadGallery(db: Db): Promise<GalleryLoad> {
  * are read again. Null on any failure.
  */
 export async function loadPage(
-  db: Db,
+  db: PageDb,
   filter: ServerFilter,
   cursor: Cursor | null,
 ): Promise<GalleryPage | null> {

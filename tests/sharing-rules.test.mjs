@@ -5559,6 +5559,10 @@ test("every function refuses an app pass except connector_login", async () => {
       [ca.hive],
     ],
     can_read_file: [`select public.can_read_file($1)`, [ca.filePath]],
+    gallery_vault_folders: [
+      `select folder from public.gallery_vault_folders($1)`,
+      [ca.hive],
+    ],
     search_notes: [`select id from public.search_notes('zeppelin')`],
     note_visibility: [`select public.note_visibility(${asRow})`, [row], true],
     note_shared_with: [`select public.note_shared_with(${asRow})`, [row], true],
@@ -12883,6 +12887,10 @@ test("private recovery: held history stays held and workspace erasure removes pr
   await db.query("delete from workspaces where id=$1", [w]);
   assert.equal(await archived(), 0);
 });
+// ------------------------------------------------------------ preview copies
+// A preview copy (an Office file's PDF, a bundled web page) lives at
+// <member>/<workspace>/.previews/<file id>.<ext>. It is read exactly when its file is: by
+// whoever may read the file's home note, and otherwise only by its owner.
 
 test("a preview copy is read exactly when its file is", async () => {
   const original = filePath("dani", "deck-with-copy.pptx");

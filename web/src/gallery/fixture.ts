@@ -14,6 +14,7 @@ import type {
   GallerySession,
   NoteRef,
   Sharing,
+  VaultFolderCount,
 } from "./types";
 
 const HOUR = 3_600_000;
@@ -431,7 +432,7 @@ export function fixtureGallery(now: number): GalleryData {
     memberships: [...files, ...build(MORE, now, FIRST.length)].flatMap((f) =>
       f.folders.map((folder_id) => ({ folder_id, file_id: f.id })),
     ),
-    next: { created_at: last.created_at, id: last.id },
+    next: { at: last.created_at, id: last.id },
   };
 }
 
@@ -466,4 +467,122 @@ export function fixtureArchive(now: number): GalleryFile[] {
     refs: [],
     folders: [FOLDER_ID(3)],
   }));
+}
+
+const VAULT_ID = (n: number) =>
+  `00000000-0000-4000-8000-0000000007${String(n).padStart(2, "0")}`;
+
+/** Files a vault import brought in: in folders, dated on disk, some with a preview copy. */
+const VAULT: {
+  name: string;
+  dir: string;
+  mime: string | null;
+  size: number;
+  daysAgo: number;
+  preview?: "pdf" | "html";
+}[] = [
+  {
+    name: "Aldar pitch.html",
+    dir: "outputs/decks/Aldar",
+    mime: "text/html",
+    size: 420 * KB,
+    daysAgo: 2,
+  },
+  {
+    name: "Aldar deck.html",
+    dir: "outputs/decks/Aldar",
+    mime: "text/html",
+    size: 3.2 * MB,
+    daysAgo: 3,
+    preview: "html",
+  },
+  {
+    name: "Aldar proposal.pptx",
+    dir: "outputs/proposals/Aldar",
+    mime: PPTX,
+    size: 8.4 * MB,
+    daysAgo: 5,
+    preview: "pdf",
+  },
+  {
+    name: "Scope of work.docx",
+    dir: "outputs/proposals/Aldar",
+    mime: DOCX,
+    size: 120 * KB,
+    daysAgo: 9,
+  },
+  {
+    name: "Site walk.mp4",
+    dir: "outputs/media",
+    mime: "video/mp4",
+    size: 48 * MB,
+    daysAgo: 12,
+  },
+  {
+    name: "Client call.m4a",
+    dir: "outputs/media",
+    mime: "audio/mp4",
+    size: 9 * MB,
+    daysAgo: 14,
+  },
+  {
+    name: "Zain RFP.pdf",
+    dir: "sources/zain",
+    mime: PDF,
+    size: 2.1 * MB,
+    daysAgo: 40,
+  },
+  {
+    name: "Tender terms.pdf",
+    dir: "sources/e&",
+    mime: PDF,
+    size: 900 * KB,
+    daysAgo: 60,
+  },
+  { name: "Brief.pdf", dir: "admin", mime: PDF, size: 300 * KB, daysAgo: 90 },
+];
+
+/**
+ * The dev page's `?vault=1`: nine of the caller's files from a vault import, all saved on one
+ * day (ten days ago) and dated on disk, with the folder counts the database would answer.
+ */
+export function fixtureVault(now: number): {
+  files: GalleryFile[];
+  folders: VaultFolderCount[];
+} {
+  const saved = new Date(now - 240 * HOUR).toISOString();
+  const files = VAULT.map((row, i): GalleryFile => ({
+    id: VAULT_ID(i + 1),
+    name: row.name,
+    kind: fileKind(row.name, row.mime),
+    size: Math.round(row.size),
+    created_at: saved,
+    date: new Date(now - row.daysAgo * 24 * HOUR).toISOString(),
+    owner: OWNERS.me,
+    owner_id: MEMBER_ID.me,
+    mine: true,
+    note: null,
+    sharing: "private",
+    thumb: null,
+    session_id: null,
+    fromVault: false,
+    refs: [],
+    folders: [],
+    vaultDir: row.dir,
+    preview: row.preview ?? null,
+  }));
+  const counts = new Map<string, number>();
+  for (const f of files) {
+    const parts = f.vaultDir!.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const key = parts.slice(0, i).join("/");
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return {
+    files,
+    folders: [...counts]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([folder, n]) => ({ folder, n })),
+  };
 }

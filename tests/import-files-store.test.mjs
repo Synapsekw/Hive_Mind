@@ -104,7 +104,7 @@ test("listFiles pages and flattens the references", async () => {
   });
   assert.match(
     calls[0].url,
-    /\/rest\/v1\/files\?select=id,storage_path,size_bytes,note_id,file_references\(note_id\)&workspace_id=eq\.w&member_id=eq\.m&order=storage_path&limit=200&offset=0$/,
+    /\/rest\/v1\/files\?select=id,storage_path,name,size_bytes,note_id,source_path,file_date,preview_path,file_references\(note_id\)&workspace_id=eq\.w&member_id=eq\.m&order=storage_path&limit=200&offset=0$/,
   );
   assert.equal(calls[0].init.headers.Authorization, "Bearer jwt-1");
 });
@@ -250,6 +250,8 @@ test("insertFile posts the row and returns its id; insertReferences posts one ro
     name: "a.pdf",
     mime: "application/pdf",
     size_bytes: 4,
+    source_path: null,
+    file_date: null,
   });
   await store.insertReferences("f1", ["n2", "n3"]);
   assert.equal(
@@ -457,6 +459,65 @@ test("upload on a 409 with a files row present deletes nothing", async () => {
   assert.ok(calls.every((c) => c.init.method !== "DELETE"));
 });
 
+const previewKey = "m/w/.previews/f1.pdf";
+const upPreview = (store) =>
+  store.upload({ key: previewKey, localPath: "/x", size: 4, mime: null });
+
+test("upload on a 409 for a preview copy a file row points at deletes nothing", async () => {
+  const { calls, store } = mk([
+    [409, { message: "The resource already exists" }],
+    [200, [{ id: "f1" }]], // a row's preview_path is this key
+  ]);
+  await assert.rejects(
+    upPreview(store),
+    /Already stored by another run: m\/w\/\.previews\/f1\.pdf/,
+  );
+  assert.match(
+    calls[1].url,
+    /\/rest\/v1\/files\?select=id&preview_path=eq\.m%2Fw%2F\.previews%2Ff1\.pdf&limit=1$/,
+  );
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((c) => c.init.method !== "DELETE"));
+});
+
+test("upload on a 409 for a preview copy no row points at replaces the leftover", async () => {
+  const { calls, store } = mk([
+    [409, { message: "The resource already exists" }],
+    [200, []], // no row's preview_path
+    [200, []], // no row's storage_path
+    [200, [{ name: previewKey }]], // DELETE
+    [
+      201,
+      "",
+      { Location: "https://hive.example/storage/v1/upload/resumable/x" },
+    ],
+    [204, "", { "Upload-Offset": "4" }],
+  ]);
+  await upPreview(store);
+  assert.match(calls[1].url, /preview_path=eq\./);
+  assert.match(calls[2].url, /storage_path=eq\./);
+  assert.equal(calls[3].init.method, "DELETE");
+  assert.deepEqual(JSON.parse(calls[3].init.body), { prefixes: [previewKey] });
+});
+
+test("upload on a 409 for a preview copy a row's storage_path names deletes nothing", async () => {
+  const { calls, store } = mk([
+    [409, { message: "The resource already exists" }],
+    [200, []], // no row's preview_path
+    [200, [{ id: "f7", note_id: null }]], // a row's storage_path is this key
+  ]);
+  await assert.rejects(
+    upPreview(store),
+    /Already stored by another run: m\/w\/\.previews\/f1\.pdf/,
+  );
+  assert.match(
+    calls[2].url,
+    /\/rest\/v1\/files\?select=id,note_id&storage_path=eq\.m%2Fw%2F\.previews%2Ff1\.pdf&limit=1$/,
+  );
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every((c) => c.init.method !== "DELETE"));
+});
+
 test("findFileByKey returns the row or null", async () => {
   const { store } = mk([
     [200, [{ id: "f1", note_id: "n1" }]],
@@ -488,4 +549,198 @@ test("upload sends PATCH and HEAD with a timeout signal; a timeout is a retried 
   assert.ok(calls[1].init.signal instanceof AbortSignal);
   assert.equal(calls[2].init.method, "HEAD");
   assert.ok(calls[2].init.signal instanceof AbortSignal);
+});
+
+test("a request that hangs is cut off by its timeout and tried once more", async () => {
+  const calls = [];
+  const fetchFn = (u, init = {}) => {
+    calls.push({ u, init });
+    if (calls.length === 1)
+      // A dead pooled connection: no answer until the signal fires.
+      return new Promise((_, reject) =>
+        init.signal.addEventListener("abort", () => reject(init.signal.reason)),
+      );
+    return Promise.resolve(new Response(JSON.stringify([{ id: "w1" }])));
+  };
+  const store = restFileStore({
+    ...site,
+    session: fixedSession,
+    memberId: "m",
+    hiveId: "h",
+    fetchFn,
+    timeoutMs: 20,
+  });
+  assert.equal(await store.findWorkspace("Main"), "w1");
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((c) => c.init.signal instanceof AbortSignal));
+  const never = restFileStore({
+    ...site,
+    session: fixedSession,
+    memberId: "m",
+    hiveId: "h",
+    fetchFn: (_u, init) =>
+      new Promise((_, reject) =>
+        init.signal.addEventListener("abort", () => reject(init.signal.reason)),
+      ),
+    timeoutMs: 20,
+  });
+  await assert.rejects(never.findWorkspace("Main"), /timeout|aborted/i);
+});
+
+const plain = (answers) => {
+  const { calls, fetchFn } = scripted(answers);
+  const store = restFileStore({
+    ...site,
+    session: fixedSession,
+    memberId: "m",
+    hiveId: "h",
+    fetchFn,
+  });
+  return { calls, store };
+};
+
+test("insertFile sends where the file came from and its date", async () => {
+  const { calls, store } = plain([[201, [{ id: "f1" }]]]);
+  await store.insertFile({
+    workspaceId: "w",
+    key: "m/w/o/a.html",
+    name: "a.html",
+    mime: "text/html",
+    size: 4,
+    homeId: "n1",
+    sourcePath: "o/a.html",
+    fileDate: "2024-05-01T10:00:00.000Z",
+  });
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.source_path, "o/a.html");
+  assert.equal(body.file_date, "2024-05-01T10:00:00.000Z");
+});
+
+test("deleteFile deletes the row by id and fails when none came back", async () => {
+  const { calls, store } = plain([
+    [200, [{ id: "f1" }]],
+    [200, []],
+  ]);
+  await store.deleteFile("f1");
+  assert.equal(calls[0].init.method, "DELETE");
+  assert.match(calls[0].url, /\/rest\/v1\/files\?id=eq\.f1$/);
+  assert.equal(calls[0].init.headers.Prefer, "return=representation");
+  await assert.rejects(store.deleteFile("f2"), /File row not deleted: f2/);
+});
+
+test("setSource and setPreview call the person-only functions", async () => {
+  const { calls, store } = plain([
+    [204, ""],
+    [204, ""],
+    [204, ""],
+  ]);
+  await store.setSource("f1", "o/a.pdf", "2024-01-01T00:00:00.000Z");
+  await store.setPreview("f1", "m/w/.previews/f1.pdf");
+  await store.setPreview("f1", null);
+  assert.match(calls[0].url, /\/rest\/v1\/rpc\/file_set_source$/);
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    p_file: "f1",
+    p_source: "o/a.pdf",
+    p_date: "2024-01-01T00:00:00.000Z",
+  });
+  assert.match(calls[1].url, /\/rest\/v1\/rpc\/file_set_preview$/);
+  assert.deepEqual(JSON.parse(calls[1].init.body), {
+    p_file: "f1",
+    p_path: "m/w/.previews/f1.pdf",
+  });
+  assert.deepEqual(JSON.parse(calls[2].init.body), {
+    p_file: "f1",
+    p_path: null,
+  });
+});
+
+test("a refused setter throws with the database's message", async () => {
+  const { store } = plain([
+    [400, { message: "only a person sets a file's preview" }],
+  ]);
+  await assert.rejects(store.setPreview("f1", "x"), /400 only a person/);
+});
+
+test("ensureUploadsNote finds the Uploads note, or makes it private", async () => {
+  const found = plain([[200, [{ id: "u1" }]]]);
+  assert.equal(await found.store.ensureUploadsNote("w"), "u1");
+  assert.match(
+    found.calls[0].url,
+    /\/rest\/v1\/notes\?select=id&workspace_id=eq\.w&path=eq\.Uploads\.md&limit=1$/,
+  );
+  const made = plain([
+    [200, []],
+    [201, [{ id: "u2" }]],
+  ]);
+  assert.equal(await made.store.ensureUploadsNote("w"), "u2");
+  assert.deepEqual(JSON.parse(made.calls[1].init.body), {
+    hive_id: "h",
+    member_id: "m",
+    workspace_id: "w",
+    path: "Uploads.md",
+    title: "Uploads",
+    visibility: "private",
+    body: "Files you uploaded in the gallery.",
+  });
+});
+
+test("ensureUploadsNote re-reads when a concurrent run made the note first", async () => {
+  const { store } = plain([
+    [200, []],
+    [409, { message: "duplicate key" }],
+    [200, [{ id: "u1" }]],
+  ]);
+  assert.equal(await store.ensureUploadsNote("w"), "u1");
+});
+
+const objectUrl = /\/storage\/v1\/object\/files$/;
+
+test("deleteFileWithObjects removes the original, the preview, then the row", async () => {
+  const { calls, store } = plain([
+    [200, []],
+    [200, []],
+    [200, [{ id: "f1" }]],
+  ]);
+  await store.deleteFileWithObjects({
+    id: "f1",
+    storage_path: "m/w/a.pdf",
+    preview_path: "m/w/.previews/f1.pdf",
+  });
+  assert.equal(calls.length, 3);
+  assert.match(calls[0].url, objectUrl);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { prefixes: ["m/w/a.pdf"] });
+  assert.deepEqual(JSON.parse(calls[1].init.body), {
+    prefixes: ["m/w/.previews/f1.pdf"],
+  });
+  assert.match(calls[2].url, /\/rest\/v1\/files\?id=eq\.f1$/);
+});
+
+test("deleteFileWithObjects leaves the row when an object removal fails", async () => {
+  const { calls, store } = plain([
+    [200, []],
+    [500, { message: "boom" }],
+  ]);
+  await assert.rejects(
+    store.deleteFileWithObjects({
+      id: "f1",
+      storage_path: "m/w/a.pdf",
+      preview_path: "m/w/.previews/f1.pdf",
+    }),
+    /Could not remove m\/w\/\.previews\/f1\.pdf/,
+  );
+  assert.equal(calls.length, 2);
+});
+
+test("deleteFileWithObjects treats a missing object as removed", async () => {
+  const { calls, store } = plain([
+    [404, { message: "not found" }],
+    [200, [{ id: "f1" }]],
+  ]);
+  await store.deleteFileWithObjects({
+    id: "f1",
+    storage_path: "m/w/a.pdf",
+    preview_path: null,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].init.method, "DELETE");
 });

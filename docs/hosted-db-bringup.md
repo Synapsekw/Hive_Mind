@@ -305,6 +305,37 @@ select id, storage_path from public.files
  where workspace_id = '<workspace>' and note_id is null;
 ```
 
+### Tidy: clutter, dates, deliverables, previews
+
+Needs the `gallery_tidy` migration on the project. LibreOffice (`/opt/homebrew/bin/soffice`, or
+`SOFFICE=<path>`) makes the PDF copies of Office files. Each command first with `--dry-run`:
+
+1. `pnpm import:files "<vault folder>" Main --backfill` gives files imported before this change
+   their vault path and modified date. Run it before `--prune`.
+2. `pnpm import:files "<vault folder>" Main --prune` lists your files whose type is on the skip
+   list (scripts, build files, archives, configs) by vault path, with their size and the notes
+   that lose a reference, then asks you to type `delete`. `--yes-delete` skips the question (no
+   terminal). It only offers files with a recorded vault path, so never a file you uploaded by
+   hand in the gallery or one an agent saved; a clutter file without a recorded path is counted
+   in a line telling you to run `--backfill` first. It covers the whole workspace, whatever the
+   folder argument (and `--include` / `--exclude`) say.
+3. `pnpm import:files "<vault folder>" Main --deliverables outputs` also imports the documents
+   under `outputs/` that no note mentions (`html htm pdf pptx ppt docx doc xlsx xls csv`,
+   leaving out `_source`, `_superseded`, `node_modules`, `dist`, `build`, `assets`), and makes
+   preview copies (an Office file's PDF, one self-contained page of a multi-file deck) under
+   `<member>/<workspace>/.previews/`. A failed preview is listed with its reason and tried again
+   on the next run.
+
+After a run, the checks above still hold, with `.previews/` left out of the second one, plus:
+
+```sql
+-- every preview_path has its object (expect 0 rows)
+select f.id, f.preview_path from public.files f
+ where f.workspace_id = '<workspace>' and f.preview_path is not null
+   and not exists (select 1 from storage.objects o
+                    where o.bucket_id = 'files' and o.name = f.preview_path);
+```
+
 ## Hosting and the connector
 
 This puts the web app on the internet and lets a colleague connect Claude or ChatGPT by pasting

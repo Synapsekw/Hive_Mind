@@ -23,6 +23,50 @@ const ext = (p) => {
   return m ? m[1].toLowerCase() : "";
 };
 
+const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+const dirOf = (p) => (posix.dirname(p) === "." ? "" : posix.dirname(p));
+const isoOf = (mtime) =>
+  mtime === undefined ? null : new Date(mtime).toISOString();
+
+// ------------------------------------------------------------------ lists
+
+/** Never in the gallery: scripts, build files, archives, configs. */
+export const SKIP_EXTENSIONS = new Set(
+  "py sh bat command service conf yaml yml json js mjs css wasm map ttf otf woff woff2 tgz gz zip rar 7z skill canvas".split(
+    " ",
+  ),
+);
+/** What --deliverables imports when no note mentions it. */
+export const DELIVERABLE_EXTENSIONS = new Set(
+  "html htm pdf pptx ppt docx doc xlsx xls csv".split(" "),
+);
+/** A path through one of these folders is never a deliverable. */
+export const SKIP_SEGMENTS = new Set([
+  "_source",
+  "_superseded",
+  "node_modules",
+  "dist",
+  "build",
+  "assets",
+]);
+/** Office files: their preview is a PDF made by LibreOffice. */
+export const OFFICE_EXTENSIONS = new Set(
+  "pptx ppt docx doc xlsx xls".split(" "),
+);
+/** The private note a gallery upload lives in (web/src/app/gallery/upload.ts). */
+export const UPLOADS_PATH = "Uploads.md";
+
+export const isClutter = (path) => SKIP_EXTENSIONS.has(ext(path));
+
+// The database accepts a source path that is relative, has no ".." segment and
+// is at most 1,024 characters (files_source_path check). Walked paths are
+// relative and never ".." by construction; only the length can break it.
+const MAX_SOURCE_CHARS = 1024;
+const sourceOk = (p) =>
+  p.length <= MAX_SOURCE_CHARS &&
+  !p.startsWith("/") &&
+  !p.split("/").includes("..");
+
 // ------------------------------------------------------------------ walking
 
 export function walkVault(folder, { include = [], exclude = [] } = {}) {
@@ -48,11 +92,13 @@ export function walkVault(folder, { include = [], exclude = [] } = {}) {
           path: r,
           body: parseNote(readFileSync(full, "utf8"), r).body,
         });
-      } else if (pick(r)) files.push({ path: r, size: statSync(full).size });
+      } else if (pick(r)) {
+        const st = statSync(full);
+        files.push({ path: r, size: st.size, mtime: st.mtimeMs });
+      }
     }
   };
   walk(folder, "");
-  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   return { notes: notes.sort(byPath), files: files.sort(byPath) };
 }
 
@@ -314,6 +360,15 @@ const MIME = {
   mov: "video/quicktime",
   mp3: "audio/mpeg",
   m4a: "audio/mp4",
+  htm: "text/html",
+  doc: "application/msword",
+  ppt: "application/vnd.ms-powerpoint",
+  xls: "application/vnd.ms-excel",
+  rtf: "application/rtf",
+  webm: "video/webm",
+  m4v: "video/x-m4v",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
 };
 export const mimeFor = (name) => MIME[ext(name)] ?? null;
 
@@ -334,6 +389,10 @@ export function planFiles({
     if (!mentions) continue;
     const skip = (reason) =>
       actions.push({ do: "skip", path: f.path, reason, size: f.size });
+    if (isClutter(f.path)) {
+      skip("clutter");
+      continue;
+    }
     const { home, refs } = chooseHome(mentions, hiveNotes);
     if (!home) {
       skip("no note in the hive");
@@ -341,6 +400,10 @@ export function planFiles({
     }
     if (f.size > maxBytes) {
       skip("too big");
+      continue;
+    }
+    if (!sourceOk(f.path)) {
+      skip("path too long");
       continue;
     }
     const key = storageKey(memberId, workspaceId, f.path);
@@ -376,9 +439,132 @@ export function planFiles({
       name: posix.basename(f.path),
       homeId: home.id,
       refIds,
+      sourcePath: f.path,
+      fileDate: isoOf(f.mtime),
     });
   }
-  return actions.sort((a, b) =>
-    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
-  );
+  return actions.sort(byPath);
 }
+
+// ------------------------------------------------------------------ deliverables
+
+export function isDeliverable(path, folder) {
+  if (!under(lower(path), clean(folder))) return false;
+  if (!DELIVERABLE_EXTENSIONS.has(ext(path))) return false;
+  return !path.split("/").some((seg) => SKIP_SEGMENTS.has(lower(seg)));
+}
+
+/** The hive's notes by the folder they sit in, oldest first (then by path). */
+export function notesByFolder(hiveNotes) {
+  const out = new Map();
+  for (const [path, n] of hiveNotes) {
+    const dir = dirOf(path);
+    if (!out.has(dir)) out.set(dir, []);
+    out.get(dir).push({ path, id: n.id, created_at: n.created_at });
+  }
+  for (const list of out.values())
+    list.sort((a, b) =>
+      a.created_at < b.created_at
+        ? -1
+        : a.created_at > b.created_at
+          ? 1
+          : byPath(a, b),
+    );
+  return out;
+}
+
+/**
+ * The note an unmentioned file lives in: the oldest note in its folder, else in the nearest
+ * folder above it, else the Uploads note. The vault's top is never searched: a note there is
+ * about the whole vault, not about this file.
+ */
+export function nearestHome(path, folders, uploadsId) {
+  for (let dir = dirOf(path); dir !== ""; dir = dirOf(dir)) {
+    const first = folders.get(dir)?.[0];
+    if (first) return { id: first.id, note: first.path };
+  }
+  return uploadsId ? { id: uploadsId, note: UPLOADS_PATH } : null;
+}
+
+export function planDeliverables({
+  files,
+  byFile,
+  hiveNotes,
+  existing,
+  memberId,
+  workspaceId,
+  folder,
+  uploadsId,
+  maxBytes = MAX_FILE_BYTES,
+}) {
+  const folders = notesByFolder(hiveNotes);
+  const actions = [];
+  for (const f of files) {
+    if (byFile.has(f.path) || !isDeliverable(f.path, folder)) continue;
+    const skip = (reason) =>
+      actions.push({ do: "skip", path: f.path, reason, size: f.size });
+    const key = storageKey(memberId, workspaceId, f.path);
+    if (existing.has(key)) {
+      skip("already there");
+      continue;
+    }
+    if (f.size > maxBytes) {
+      skip("too big");
+      continue;
+    }
+    if (!sourceOk(f.path)) {
+      skip("path too long");
+      continue;
+    }
+    const home = nearestHome(f.path, folders, uploadsId);
+    if (!home) {
+      skip("no note in the hive");
+      continue;
+    }
+    actions.push({
+      do: "upload",
+      path: f.path,
+      key,
+      size: f.size,
+      mime: mimeFor(f.path),
+      name: posix.basename(f.path),
+      homeId: home.id,
+      refIds: [],
+      sourcePath: f.path,
+      fileDate: isoOf(f.mtime),
+      deliverable: true,
+    });
+  }
+  return actions.sort(byPath);
+}
+
+// ------------------------------------------------------------------ backfill, prune
+
+const sameInstant = (a, b) =>
+  a == null || b == null ? a == b : Date.parse(a) === Date.parse(b);
+
+export function planBackfill({ files, existing, memberId, workspaceId }) {
+  const out = [];
+  for (const f of files) {
+    const row = existing.get(storageKey(memberId, workspaceId, f.path));
+    if (!row || !sourceOk(f.path)) continue;
+    const fileDate = isoOf(f.mtime);
+    if (row.source_path === f.path && sameInstant(row.file_date, fileDate))
+      continue;
+    out.push({ fileId: row.id, path: f.path, sourcePath: f.path, fileDate });
+  }
+  return out;
+}
+
+export const planPrune = (rows) => rows.filter((r) => isClutter(r.name ?? ""));
+
+// ------------------------------------------------------------------ previews
+
+export function previewFor(path) {
+  const e = ext(path);
+  if (OFFICE_EXTENSIONS.has(e)) return "pdf";
+  return e === "html" || e === "htm" ? "html" : null;
+}
+
+export const previewKey = (memberId, workspaceId, fileId, kind) =>
+  `${memberId}/${workspaceId}/.previews/${fileId}.${kind}`;

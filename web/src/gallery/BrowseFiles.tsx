@@ -1,12 +1,15 @@
 "use client";
 
-// Scopes and personal folders are available on demand. Dragging a card also
-// reveals the drop targets, without moving the grid or stealing focus.
+// Scopes, the vault's own folders (a tree with counts, see VaultTree) and personal folders are
+// available on demand. Dragging a card also reveals the drop targets, without moving the grid or
+// stealing focus. Choosing a scope or a folder is a filter, so it loads nothing.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DRAG_TYPE } from "./FileCard";
 import { Caret, More } from "./icons";
 import { usePopover } from "./usePopover";
 import type { GalleryFolder, Scope } from "./types";
+import type { VaultNode } from "./vault-tree";
+import { VaultTree } from "./VaultTree";
 import s from "./gallery.module.css";
 
 const SCOPES: { key: Scope; label: string }[] = [
@@ -30,6 +33,13 @@ type BrowseProps = {
   onRename(id: string, name: string): Promise<boolean>;
   onDelete(id: string): Promise<boolean>;
   onDropFile(folderId: string, fileId: string): void;
+  /** The vault's folders, from the database's counts; empty without vault files. */
+  vault: VaultNode[];
+  /** The database answered as many folders as it gives: more may exist. */
+  vaultCapped: boolean;
+  /** The chosen vault folder's path, or null. */
+  vaultFolder: string | null;
+  onVaultFolder(path: string): void;
 };
 
 /** An inline name field: Enter saves, Escape (or leaving it empty) cancels. */
@@ -137,6 +147,14 @@ function FolderMenu({
   );
 }
 
+function findNode(nodes: VaultNode[], path: string): VaultNode | null {
+  for (const n of nodes) {
+    if (n.path === path) return n;
+    if (path.startsWith(`${n.path}/`)) return findNode(n.children, path);
+  }
+  return null;
+}
+
 export function BrowseFiles(props: BrowseProps) {
   const {
     counts,
@@ -153,10 +171,19 @@ export function BrowseFiles(props: BrowseProps) {
     tree
       .flatMap((t) => [t.folder, ...t.children])
       .find((f) => f.id === current);
+  const vaultNode = props.vaultFolder
+    ? findNode(props.vault, props.vaultFolder)
+    : null;
   const label = folder
     ? folder.name
-    : SCOPES.find((x) => x.key === scope)?.label;
-  const count = folder ? (folderCounts.get(folder.id) ?? 0) : counts[scope];
+    : vaultNode
+      ? vaultNode.name
+      : SCOPES.find((x) => x.key === scope)?.label;
+  const count = folder
+    ? (folderCounts.get(folder.id) ?? 0)
+    : vaultNode
+      ? vaultNode.n
+      : counts[scope];
 
   return (
     <div
@@ -345,6 +372,15 @@ function FileChoices(props: BrowseProps & { collapse(): void }) {
           </button>
         ))}
       </div>
+      <VaultTree
+        nodes={props.vault}
+        current={props.vaultFolder}
+        capped={props.vaultCapped}
+        onFolder={(path) => {
+          props.onVaultFolder(path);
+          collapse();
+        }}
+      />
       <div role="group" aria-labelledby="gallery-folders" className={s.folders}>
         <h2 id="gallery-folders" className={s.folderHeading}>
           My folders

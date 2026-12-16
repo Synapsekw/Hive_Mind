@@ -1,5 +1,6 @@
 // Gallery tidy: where an imported file came from, its date on disk, its preview copy, the new
-// kinds and the vault's folder counts.
+// kinds and the vault's folder counts. Spec:
+// docs/superpowers/specs/2026-12-15-gallery-tidy-design.md
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setupHive } from "./helpers/hive.mjs";

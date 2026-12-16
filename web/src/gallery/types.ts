@@ -45,6 +45,15 @@ export type GalleryFile = {
   fromVault: boolean; // kept by a vault sync; its path never leaves the server
   refs: NoteRef[]; // notes that reference it and the caller may read
   folders: string[]; // ids of the caller's folders holding it
+  /** The date the gallery shows and sorts by: a vault file's modified date on disk, else when it
+   * was saved (files.dated_at). Absent on older shapes: read it through `dateOf`. */
+  date?: string;
+  /** The vault folder an imported file sits in ("outputs/decks/Aldar", "" at the vault's top);
+   * null or absent for a file that did not come from a vault import. */
+  vaultDir?: string | null;
+  /** What its preview copy is, when the import made one. The copy's place never leaves the
+   * server. */
+  preview?: "pdf" | "html" | null;
 };
 
 export type GallerySession = {
@@ -86,11 +95,18 @@ export type ServerFilter = {
   agent: string | null;
   /** One of the caller's gallery folders: the files it holds, however many. */
   folder: string | null;
+  /** A folder of the vault ("outputs/decks"): the files imported from it or below it. */
+  vault: string | null;
   from: string | null; // ISO instant, inclusive
   to: string | null; // ISO instant, exclusive
 };
 
-export type Cursor = { created_at: string; id: string };
+/** Where the next page starts: the last file's `dated_at`, exactly as the database wrote it. */
+export type Cursor = { at: string; id: string };
+/** A folder of the vault and how many readable files sit at or below it. */
+export type VaultFolderCount = { folder: string; n: number };
+/** A link the viewer may show; `copy` says it is the preview copy, not the file itself. */
+export type OpenLink = { url: string; kind: Kind; copy?: "pdf" | "html" };
 export type GalleryPage = {
   files: GalleryFile[];
   sessions: GallerySession[];
@@ -103,6 +119,9 @@ export type GalleryData = GalleryPage & {
   /** Every folder membership of the caller (up to 5000), including files not loaded yet, so a
    * folder's server filter can name all of its files. */
   memberships: { folder_id: string; file_id: string }[];
+  vaultFolders?: VaultFolderCount[];
+  /** The database answered as many folders as it gives: the tree may be missing some. */
+  vaultCapped?: boolean;
 };
 export type Result = { ok: true } | { ok: false };
 export type NoteChoice = NoteRef & { path: string };
@@ -125,7 +144,7 @@ export type UploadRequest = {
 };
 
 export type GalleryActions = {
-  openFile(id: string): Promise<{ url: string; kind: Kind } | null>;
+  openFile(id: string): Promise<OpenLink | null>;
   downloadFile(id: string): Promise<{ url: string } | null>;
   deleteFile(id: string): Promise<Result>;
   loadPage(
