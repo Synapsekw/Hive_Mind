@@ -20,3 +20,11 @@ For each step, record the build, schema revision, test platform, UTC time and re
 4. Attempt stale approval in Inbox. Keep the previous published text visible until the exact next revision is approved. Run two appends, retry one and compare history. Withdraw a pending proposal. Restore a manually deleted note. Expect a new private copy without renewed links.
 5. Import folders with identical names and verify the collision review. Upload a file with a non-Latin name. Compare downloaded bytes and name after retry. Move it across audiences and confirm only the intended recipients can get a fresh link. Existing signed links can remain valid for ten minutes. Remove a member and test their existing session, agent, sync key and second hive.
 6. On a phone and laptop, run 30 cold and warm group changes with normal and reduced motion. Check reader keyboard focus, high contrast, zoom, local midnight against UTC labels, the slowest transition and memory after 20 journeys. Repeat a slow transition with profiling disabled before treating development timings as a production result.
+
+## Gallery search and previews
+
+1. Apply `20261216111725_gallery_search.sql` before releasing the matching app. Verify with disposable test members and files first. The web loader reads the new index revision and text status on its first request.
+2. Upload a small Markdown file containing a unique word. Search for it under **File contents** after indexing. Confirm the excerpt and preview agree with the original.
+3. As the file owner, open **Search in** from the left end of the search field. Choose **Index my files** and **Start indexing** to process existing files. Use an account authorized to read those files and keep the tab open. Each owner controls their own backlog. Stop and restart to resume from the remaining files.
+4. Verify that sharing through a home note makes its file and excerpt searchable for the intended reader. Revoke access, refresh and search again as that reader. Both should disappear. Replace the source and verify its earlier text disappears before indexing the replacement.
+5. Check large files and expired links. Confirm the file details explain partial coverage or metadata-only search. Recordings without transcripts and scans without text have no automatic transcription or OCR. ZIP search covers entry names.

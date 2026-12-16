@@ -87,7 +87,7 @@
 .title {
   display: flex;
   align-items: last baseline;
-  font-weight: 540;
+  font-weight: 500;
   font-size: 15px;
   line-height: 1.25;
   letter-spacing: -0.02em;
@@ -512,7 +512,7 @@
   text-overflow: ellipsis;
   font-size: clamp(20px, 1.8vw, 28px);
   letter-spacing: -0.047em;
-  font-weight: 530;
+  font-weight: 500;
 }
 
 .nameRow .details {

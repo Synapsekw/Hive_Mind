@@ -103,13 +103,19 @@ describe("metaLine", () => {
 
   it("gives the year of a file from another year", () => {
     expect(
-      metaLine(file({ created_at: "2025-12-31T23:59:59.000Z" }), NOW),
+      metaLine(
+        file({ created_at: new Date(2025, 11, 31, 23, 59, 59).toISOString() }),
+        NOW,
+      ),
     ).toBe("PDF · 1.2 MB · 31 Dec 2025");
   });
 
-  it("formats the date in UTC", () => {
+  it("formats the date in the same local calendar as the filters", () => {
     expect(
-      metaLine(file({ created_at: "2026-11-03T23:30:00.000-05:00" }), NOW),
+      metaLine(
+        file({ created_at: new Date(2026, 10, 4, 0, 30).toISOString() }),
+        NOW,
+      ),
     ).toBe("PDF · 1.2 MB · 4 Nov");
   });
 
@@ -233,7 +239,7 @@ describe("vault text", () => {
     const line = metaLine(
       file({
         created_at: "2026-11-03T09:00:00.000Z",
-        date: "2025-12-31T23:59:59.000Z",
+        date: new Date(2025, 11, 31, 23, 59, 59).toISOString(),
       }),
       NOW,
     );

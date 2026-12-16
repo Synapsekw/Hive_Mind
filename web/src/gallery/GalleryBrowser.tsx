@@ -8,9 +8,9 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
-import { shortDate } from "../vault/format";
+
 import { DRAG_TYPE, Preview } from "./FileCard";
-import { dateOf } from "./filters";
+import { fileDate } from "./text";
 import { keyIndex, wheelStep } from "./gallery-navigation";
 import { Chevron, More } from "./icons";
 import { KIND_LABEL } from "./kind";
@@ -18,17 +18,13 @@ import { folderPath, sharingText, sizeText } from "./text";
 import type { GalleryFile, GalleryFolder } from "./types";
 import s from "./GalleryBrowser.module.css";
 
-type BrowserFile = GalleryFile & {
-  excerpt?: string | null;
-  textStatus?: "ready" | "partial" | "unavailable" | null;
-};
-
 type BrowserProps = {
   view: "grid" | "list" | "focus";
-  files: BrowserFile[];
+  files: GalleryFile[];
   folders?: GalleryFolder[];
   selected: string | null;
   now: number;
+  localDates?: boolean;
   query: string;
   onSelect(id: string): void;
   onOpen(id: string): void;
@@ -97,7 +93,7 @@ function drag(file: GalleryFile) {
 }
 
 function fileLabel(
-  file: BrowserFile,
+  file: GalleryFile,
   props: BrowserProps,
   highlight: ReturnType<typeof highlighter>,
 ) {
@@ -107,7 +103,7 @@ function fileLabel(
       ? "Top of the vault"
       : (file.vaultDir ??
         (file.folders.length ? folderPath(file.folders[0], folders) : ""));
-  const date = shortDate(dateOf(file), now);
+  const date = fileDate(file, now, props.localDates ?? false);
   const size = sizeText(file.size);
   const sharing = sharingText(file);
   const access =
@@ -221,7 +217,7 @@ export function GalleryBrowser(props: BrowserProps) {
           <span>Name</span>
           <span>Folder</span>
           <span>Size</span>
-          <span>Modified</span>
+          <span>File date</span>
           <span>Access</span>
         </div>
       )}

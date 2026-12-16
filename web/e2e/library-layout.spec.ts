@@ -39,15 +39,22 @@ test.describe("phone library", () => {
     await expect(page.getByRole("button", { name: "Upload" })).toBeInViewport();
     await expect(page.locator("[data-file]").first()).toBeInViewport();
     await page.getByRole("button", { name: "Filters" }).click();
-    await page.getByRole("button", { name: "Session", exact: true }).click();
-    const session = page.getByRole("group", { name: "Session", exact: true });
+
+    const session = page.getByRole("combobox", {
+      name: "Session",
+      exact: true,
+    });
+    await session.focus();
+    await session.scrollIntoViewIfNeeded();
     await expect(session).toBeInViewport({ ratio: 1 });
     await fitsWidth(page);
     await page.keyboard.press("Escape");
     const file = page.getByRole("button", {
       name: /^site-photo-north-elevation/,
     });
-    await file.click();
+    await page
+      .getByRole("button", { name: /^Details for site-photo-north-elevation/ })
+      .click();
     const details = page.getByRole("complementary", { name: "File details" });
     const open = details.getByRole("button", { name: "Open" });
     await expect(open).toBeInViewport();

@@ -204,7 +204,7 @@ export function CoverContent({
 }
 
 type Props = {
-  file: GalleryFile & { sampleUrl?: string | null };
+  file: GalleryFile;
   large?: boolean;
 };
 
