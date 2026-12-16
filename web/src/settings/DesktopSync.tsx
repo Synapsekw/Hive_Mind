@@ -6,6 +6,14 @@
 // picker as "~/…" for showing) and never holds a key: `onStart` lets `Settings` make one and pass
 // it straight to the app.
 import { useEffect, useId, useRef, useState } from "react";
+import {
+  issueLabels,
+  reviewChanges,
+  readInventory,
+  type Inventory,
+  type Review,
+  type Approval,
+} from "./syncReview";
 import { IDLE, type DesktopStatus, type HiveDesktop } from "./desktop";
 import {
   DESKTOP_CHANGE,
@@ -23,6 +31,7 @@ import {
   SYNC_KEEP,
   desktopHeld,
   desktopState,
+  runWhen,
 } from "./text";
 import type { SyncKey, Workspace } from "./types";
 import s from "./settings.module.css";
@@ -30,6 +39,51 @@ import s from "./settings.module.css";
 /** A confirming press sooner than this after the question opened is taken as a double click. */
 const CONFIRM_AFTER_MS = 500;
 
+export type StartSync = {
+  workspaceId: string;
+  expected: string | null;
+  previewId: string;
+  adopt: Approval[];
+};
+type Preview = {
+  folder: string;
+  name: string;
+  review: Review;
+  request: StartSync;
+};
+
+function ReviewPaths({ label, paths }: { label: string; paths: string[] }) {
+  const [shown, setShown] = useState(100);
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details
+      className={s.text}
+      onToggle={(e) => setExpanded(e.currentTarget.open)}
+    >
+      <summary className={s.what}>
+        {label} <span className={s.count}>{paths.length}</span>
+      </summary>
+      {expanded && (
+        <ul className={s.paths}>
+          {paths.slice(0, shown).map((path) => (
+            <li className={s.path} key={path}>
+              {path}
+            </li>
+          ))}
+        </ul>
+      )}
+      {shown < paths.length && (
+        <button
+          type="button"
+          className={s.secondary}
+          onClick={() => setShown((n) => n + 100)}
+        >
+          Show more
+        </button>
+      )}
+    </details>
+  );
+}
 export function DesktopSync({
   desktop,
   initialStatus = null,
@@ -37,6 +91,7 @@ export function DesktopSync({
   liveKeyFor,
   busy,
   onStart,
+  inventory,
   onStop,
   message,
 }: {
@@ -47,7 +102,11 @@ export function DesktopSync({
   liveKeyFor: (workspaceId: string) => SyncKey | null;
   busy: boolean;
   /** Settings makes the key and hands it to the app. */
-  onStart: (workspaceId: string) => void;
+  onStart: (request: StartSync) => void;
+  inventory?: (
+    workspaceId: string,
+    after: string | null,
+  ) => Promise<Inventory | null>;
   /** Settings revokes the key and stops the app's sync. */
   onStop: () => void;
   /** What Settings says after a start or stop, if anything. */
@@ -62,6 +121,10 @@ export function DesktopSync({
   // The folder chosen in the picker, in its display form, before sync has started. The app uses
   // a pick for one Start only, whatever its answer, so a Start forgets it here too.
   const [picked, setPicked] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState(false);
+  const [adopt, setAdopt] = useState(false);
   const [workspaceId, setWorkspaceId] = useState(
     initialStatus?.workspaceId ?? workspaces[0]?.id ?? "",
   );
@@ -104,19 +167,49 @@ export function DesktopSync({
   const forWorkspace = setUp
     ? (status.workspaceId ?? workspaceId)
     : workspaceId;
-  const ready = picked !== null && workspaceId !== "" && !busy;
-
-  function start(id: string) {
-    acted.current = true;
-    setPicked(null);
-    onStart(id);
+  const ready = picked !== null && workspaceId !== "" && !busy && !scanning;
+  async function compare(folder: string, workspaceId: string) {
+    if (!inventory) return setScanError(true);
+    setScanError(false);
+    setScanning(true);
+    setAdopt(false);
+    try {
+      const [local, cloud] = await Promise.all([
+        desktop.scan(),
+        readInventory((after) => inventory(workspaceId, after)),
+      ]);
+      if (
+        cloud.workspaceId !== workspaceId ||
+        !workspaces.some((w) => w.id === workspaceId)
+      )
+        throw new Error("workspace changed");
+      const review = reviewChanges(local.manifest, cloud.items, local.excluded);
+      target.current = "cancel";
+      setPreview({
+        folder,
+        name: cloud.name,
+        review,
+        request: {
+          previewId: local.id,
+          workspaceId,
+          expected: cloud.activeId,
+          adopt: review.adopt,
+        },
+      });
+    } catch {
+      setScanError(true);
+    } finally {
+      setScanning(false);
+    }
   }
-
   async function choose(then: "pick" | "restart") {
+    if (scanning || busy) return;
+    setPicked(null);
+    setScanError(false);
     const folder = await desktop.chooseFolder().catch(() => null);
-    if (folder === null) return;
+    if (!folder) return;
     setPicked(folder);
-    if (then === "restart" && forWorkspace !== "") start(forWorkspace);
+    if (then === "restart" && forWorkspace) await compare(folder, forWorkspace);
   }
 
   function ask() {
@@ -171,6 +264,13 @@ export function DesktopSync({
   const wsName =
     workspaces.find((w) => w.id === status.workspaceId)?.name ?? null;
 
+  if (setUp && !wsName)
+    return (
+      <p className={s.note}>
+        This Mac syncs a different workspace. Switch to its hive to manage it.
+      </p>
+    );
+
   return (
     <div
       ref={root}
@@ -178,7 +278,105 @@ export function DesktopSync({
       className={`${s.syncBlock} ${s.desktopBlock}`}
     >
       <h3 className={s.label}>{DESKTOP_TITLE}</h3>
-      {!setUp ? (
+      {scanError && (
+        <p className={s.refused} role="alert">
+          Couldn’t compare this folder. Check the drive and connection, then
+          choose the folder again.
+        </p>
+      )}
+      {scanning && (
+        <p className={s.meta} role="status">
+          Comparing paths and content…
+        </p>
+      )}
+      {preview ? (
+        <div className={s.syncBlock}>
+          <p className={s.what}>
+            <span className={s.name}>
+              {preview.folder} → {preview.name}
+            </span>
+          </p>
+          <p className={s.path}>Workspace {preview.request.workspaceId}</p>
+          <p className={s.note}>
+            No changes yet. Files on this Mac stay untouched. Synced notes
+            become read-only in the hive. Existing sharing rules still apply.
+          </p>
+          {(
+            [
+              ["Add", preview.review.additions],
+              ["Replace or reconnect", preview.review.replacements],
+              ["Move", preview.review.moves],
+              [
+                "Unrelated notes with matching paths",
+                preview.review.adopt.map((x) => x.path),
+              ],
+              ["Missing here · keep cloud copies", preview.review.removals],
+              ["Too large or unreadable · skip", preview.review.excluded],
+            ] as const
+          ).map(([label, paths]) => (
+            <ReviewPaths key={label} label={label} paths={paths} />
+          ))}
+          {preview.review.adopt.length > 0 && (
+            <label className={s.ask}>
+              <input
+                type="checkbox"
+                disabled={preview.review.adopt.length > 2000}
+                checked={adopt}
+                onChange={(e) => setAdopt(e.currentTarget.checked)}
+              />{" "}
+              {preview.review.adopt.length > 2000 ? (
+                "Review up to 2,000 matches at a time. Narrow the folder or continue to skip these notes."
+              ) : (
+                <>
+                  Replace the {preview.review.adopt.length} matching cloud{" "}
+                  {preview.review.adopt.length === 1 ? "note" : "notes"} with
+                  this folder’s versions and let sync manage them. Leave
+                  unchecked to skip those notes.
+                </>
+              )}
+            </label>
+          )}
+          {preview.request.expected && (
+            <p className={s.ask}>
+              {DESKTOP_REPLACES} Connection{" "}
+              {preview.request.expected.slice(0, 8)} will stop after setup
+              succeeds.
+            </p>
+          )}
+          <div className={s.actions}>
+            <button
+              type="button"
+              data-focus="cancel"
+              className={s.secondary}
+              onClick={() => {
+                setPreview(null);
+                setPicked(null);
+                target.current = setUp ? "sync" : "choose";
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className={s.confirm}
+              onClick={() => {
+                acted.current = true;
+                setPicked(null);
+                setPreview(null);
+                onStart({
+                  ...preview.request,
+                  adopt: adopt ? preview.request.adopt : [],
+                });
+              }}
+            >
+              {preview.request.expected
+                ? "Replace connection and sync"
+                : DESKTOP_START}
+            </button>
+          </div>
+        </div>
+      ) : !setUp ? (
         <ul role="list" aria-label={DESKTOP_TITLE} className={s.rows}>
           <li className={s.item}>
             <div className={s.text}>
@@ -196,6 +394,7 @@ export function DesktopSync({
                   <select
                     id={`${id}-ws`}
                     className={s.select}
+                    disabled={scanning}
                     value={workspaceId}
                     onChange={(e) => setWorkspaceId(e.currentTarget.value)}
                     data-focus="workspace"
@@ -232,10 +431,10 @@ export function DesktopSync({
                   className={s.confirm}
                   aria-disabled={!ready || undefined}
                   onClick={() => {
-                    if (ready) start(workspaceId);
+                    if (ready && picked) void compare(picked, workspaceId);
                   }}
                 >
-                  {DESKTOP_START}
+                  Preview changes
                 </button>
               </div>
               {liveKeyFor(workspaceId) !== null && (
@@ -259,7 +458,10 @@ export function DesktopSync({
                 )}
               </p>
               <p className={s.meta} aria-live="polite">
-                {status.state === "needs-you" ? null : desktopState(status)}
+                {desktopState(status)}
+                {status.state !== "synced" && status.lastAt && (
+                  <span>Last successful sync {runWhen(status.lastAt)} UTC</span>
+                )}
               </p>
             </div>
             <div className={s.side}>
@@ -273,7 +475,9 @@ export function DesktopSync({
                     if (!busy) void desktop.syncNow();
                   }}
                 >
-                  {DESKTOP_SYNC_NOW}
+                  {status.state === "needs-you"
+                    ? "Retry sync"
+                    : DESKTOP_SYNC_NOW}
                 </button>
                 <button
                   type="button"
@@ -288,7 +492,21 @@ export function DesktopSync({
               </div>
             </div>
           </li>
-          {status.state === "needs-you" && !dismissed && (
+          {!!status.issues?.length && (
+            <li className={s.text}>
+              <details>
+                <summary className={s.ask}>Review files</summary>
+                <ul className={s.paths}>
+                  {status.issues.map((issue, i) => (
+                    <li key={i} className={s.path}>
+                      {issue.path} · {issueLabels[issue.reason]}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          )}
+          {status.state === "needs-you" && status.held > 0 && !dismissed && (
             <li className={s.item}>
               <div className={s.text}>
                 <p className={s.ask} aria-live="polite">

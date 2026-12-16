@@ -4,9 +4,9 @@ Keeps a Mac vault folder (Obsidian or any folder of notes and files) in one Hive
 Each run walks the folder, skips dot folders, videos and what `.hivesyncignore` names, fingerprints
 what changed, and sends only that.
 
-People should use the Mac app in `desktop/` (see `desktop/README.md`), which runs this same engine
-from the menu bar. The CLI below stays for development. Run `uninstall` before setting up the app
-on a Mac that used the CLI.
+The Mac app is in testing. For a one-time browser import, open Vault → Add notes → Import a folder.
+The CLI below is for development. Remove its scheduled helper with `uninstall` before setting up
+the app on the same Mac. A pre-review installation pauses until you run setup again.
 
 Needs Node 23.6 or newer (it runs the TypeScript directly, no build).
 
@@ -23,16 +23,21 @@ node sync/src/cli.ts uninstall
 - `setup` asks for the hive address, the publishable key and the vault folder (flags skip the
   questions), then asks for the sync key from Settings, Sync. The key is typed at the prompt of
   macOS `security`, never on a command line, and lives only in the Keychain (service `hive-sync`,
-  account `default`). Setup checks the key by signing in, saves the config and installs a launchd
-  agent that runs `now --scheduled` at login and every 15 minutes.
+  accounts `default` and `alternate`). A new setup key expires after one hour. Review the source,
+  workspace and proposed changes. Type `SYNC` to proceed. The CLI skips unrelated cloud notes.
+  Rename a local collision or use the Mac preview to approve adoption. The active key stays valid
+  until the new key has been stored, the config saved and the scheduled helper installed.
   Run `setup` from the main Hive Mind checkout, not a task worktree (the agent bakes in the paths
   of `node` and `cli.ts`, and a worktree is deleted when its task finishes). Run it again after a
   Node upgrade. A new key waits in the Keychain under account `pending` until the hive accepts it,
   so a failed `setup` leaves a working key in place.
 - `now` runs one sync. A second run while one is going is skipped.
-- `--confirm-deletes` (alone or with `now`) lets through deletions the guard held back. Without it
-  a run that would remove too much removes nothing and says so in a notification.
-- `status` shows the folder, whether the key is in the Keychain, the last run and the log tail.
+- Every missing path is held, including a single file. Review paths with `status`.
+  `--confirm-deletes` now acknowledges the previous held set and keeps those copies in Vault
+  or Gallery. It never deletes a cloud record. Restore the local path to resume sync.
+  Switching drives or replacing the directory pauses sync until you review the folder again.
+- `status` shows the folder, Keychain status, last successful run, unresolved paths and log tail.
+  Use `now` to retry. Correct unreadable or oversized files locally first.
 - `uninstall` removes the launchd agent, the Keychain item and the sync's own folder. Revoke the
   key in Settings, Sync as well.
 

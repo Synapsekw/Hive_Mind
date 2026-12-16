@@ -8,7 +8,17 @@ export function notePairs(
   changed: { path: string; targets: string[] }[],
   allNotePaths: string[],
 ): Moved[] {
-  const index = buildIndex(allNotePaths.map((p) => ({ id: p, path: p })));
+  return resolvePairs(changed, noteIndex(allNotePaths));
+}
+
+export function noteIndex(paths: string[]) {
+  return buildIndex(paths.map((p) => ({ id: p, path: p })));
+}
+
+export function resolvePairs(
+  changed: { path: string; targets: string[] }[],
+  index: ReturnType<typeof noteIndex>,
+): Moved[] {
   const seen = new Set<string>();
   const out: Moved[] = [];
   for (const note of changed) {

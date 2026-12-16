@@ -7,13 +7,12 @@
 // live one. Everything shown comes from `SettingsData`: opening the tab asks the server for
 // nothing.
 import { useEffect, useRef, useState } from "react";
-import { DesktopSync } from "./DesktopSync";
+import { issueLabels, type Inventory } from "./syncReview";
+import { DesktopSync, type StartSync } from "./DesktopSync";
 import type { HiveDesktop } from "./desktop";
 import { RowMenu } from "./RowMenu";
 import { newestFinished } from "./runs";
 import {
-  DESKTOP_DOWNLOAD,
-  DESKTOP_DOWNLOAD_URL,
   FAILED,
   SYNC_INTRO,
   SYNC_KEEP,
@@ -58,6 +57,7 @@ export function SyncTab({
   desktop,
   desktopBusy,
   desktopMessage,
+  inventory,
   onDesktopStart,
   onDesktopStop,
 }: {
@@ -79,7 +79,11 @@ export function SyncTab({
   desktop: HiveDesktop | null | undefined;
   desktopBusy: boolean;
   desktopMessage: string | null;
-  onDesktopStart: (workspaceId: string) => void;
+  inventory?: (
+    workspaceId: string,
+    after: string | null,
+  ) => Promise<Inventory | null>;
+  onDesktopStart: (request: StartSync) => void;
   onDesktopStop: () => void;
 }) {
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -146,20 +150,19 @@ export function SyncTab({
           workspaces={workspaces}
           liveKeyFor={(id) => live.find((k) => k.workspaceId === id) ?? null}
           busy={desktopBusy}
+          inventory={inventory}
           onStart={onDesktopStart}
           onStop={onDesktopStop}
           message={desktopMessage}
         />
       ) : (
         <p className={`${s.note} ${s.desktopBlock}`}>
-          <a
-            href={DESKTOP_DOWNLOAD_URL}
-            className={s.secondary}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {DESKTOP_DOWNLOAD}
-          </a>
+          <strong>Mac app in testing</strong> · To bring in Markdown notes now,
+          open{" "}
+          <a href="/vault" className={s.secondary}>
+            Vault
+          </a>{" "}
+          and choose Add notes → Import a folder.
         </p>
       )}
       <ul
@@ -197,6 +200,11 @@ export function SyncTab({
                         ? `${SYNC_LAST_USED} ${runWhen(key.lastUsedAt)}`
                         : SYNC_NEVER}
                     </span>
+                    {key.lastSuccessAt && (
+                      <span>
+                        Last successful sync {runWhen(key.lastSuccessAt)} UTC
+                      </span>
+                    )}
                   </p>
                 )}
               </div>
@@ -295,7 +303,26 @@ export function SyncTab({
                       {took && <span className={s.mark}>{took}</span>}
                       {nameOf(r) && <span className={s.mark}>{nameOf(r)}</span>}
                     </p>
-                    <p className={s.meta}>{runSummary(r)}</p>
+                    <p className={s.meta}>
+                      {!r.finishedAt && !r.error
+                        ? "Run unfinished"
+                        : runSummary(r)}
+                    </p>
+                    {!!r.issues?.length && (
+                      <details className={s.meta}>
+                        <summary>
+                          Review {r.issues.length}{" "}
+                          {r.issues.length === 1 ? "path" : "paths"}
+                        </summary>
+                        <ul className={s.paths}>
+                          {r.issues.map((item, i) => (
+                            <li key={i} className={s.path}>
+                              {item.path} · {issueLabels[item.reason]}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                   </div>
                 </li>
               );

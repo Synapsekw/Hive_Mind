@@ -86,7 +86,7 @@ describe("sync text", () => {
     expect(stopMessage(false)).toBe(DESKTOP_STOP_KEY_LEFT);
     expect(stopMessage("skipped")).toBe(DESKTOP_STOP_SIGNED_OUT);
     expect(DESKTOP_STOP_SIGNED_OUT).toBe(
-      "Stopped on this Mac. Its key had already stopped working, so no key was revoked.",
+      "Stopped on this Mac. No matching active key was found. Other connections are unchanged.",
     );
   });
   it("start says plainly when the Mac did not take the new key", () => {
@@ -95,7 +95,7 @@ describe("sync text", () => {
     expect(startMessage("no-key")).toBe(
       "The key could not be made. Try again.",
     );
-    // A key was made (the old one is revoked) but the Mac did not take it.
+    // An unused setup key cannot displace a working one.
     for (const r of [
       "no-folder",
       "bad-key",
@@ -105,7 +105,7 @@ describe("sync text", () => {
     ] as const)
       expect(startMessage(r)).toBe(DESKTOP_SAVE_DISCONNECTED);
     expect(DESKTOP_SAVE_DISCONNECTED).toBe(
-      "This Mac could not take the new key, so it is no longer syncing. Choose the folder and start again.",
+      "Setup did not finish. Your previous connection was left in place. Review the folder and try again.",
     );
     expect(startMessage("threw")).toBe(
       "Something went wrong on this Mac. Choose the folder and start again.",
@@ -113,7 +113,7 @@ describe("sync text", () => {
   });
   it("desktop words", () => {
     expect(desktopHeld(1)).toBe(
-      "1 note is gone from your folder. Remove it from the hive too?",
+      "1 item is missing from this folder. Keep the cloud copies in Vault or Gallery. Restore each original path on your Mac to resume sync.",
     );
     expect(desktopState({ ...IDLE, state: "offline" })).toBe(
       "Can't reach the hive. Will try again in 15 minutes.",

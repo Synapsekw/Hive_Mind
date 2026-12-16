@@ -7,10 +7,16 @@ import { SITE_ORIGIN } from "./site.ts";
 
 if (window.location.origin === SITE_ORIGIN) {
   contextBridge.exposeInMainWorld("hiveDesktop", {
-    version: 1,
+    version: 2,
+    scan: () => ipcRenderer.invoke(CHANNELS.scan),
     chooseFolder: () => ipcRenderer.invoke(CHANNELS.chooseFolder),
-    saveKey: (key: unknown, workspaceId: unknown) =>
-      ipcRenderer.invoke(CHANNELS.saveKey, String(key), String(workspaceId)),
+    saveKey: (key: unknown, workspaceId: unknown, previewId: unknown) =>
+      ipcRenderer.invoke(
+        CHANNELS.saveKey,
+        String(key),
+        String(workspaceId),
+        String(previewId),
+      ),
     status: () => ipcRenderer.invoke(CHANNELS.status),
     syncNow: () => ipcRenderer.invoke(CHANNELS.syncNow),
     confirmDeletes: () => ipcRenderer.invoke(CHANNELS.confirmDeletes),

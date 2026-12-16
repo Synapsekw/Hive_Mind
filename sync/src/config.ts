@@ -7,10 +7,20 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import type { SyncIssue } from "../../web/src/settings/syncReview.ts";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export type Config = { url: string; anonKey: string; folder: string };
+export type Config = {
+  url: string;
+  anonKey: string;
+  folder: string;
+  sourceId?: string;
+  keyId?: string;
+  workspaceId?: string;
+  activating?: boolean;
+  account?: "default" | "alternate";
+};
 export type State = {
   failuresInRow: number;
   /** Phrases already shown, so each is shown once until things change. */
@@ -26,6 +36,10 @@ export type State = {
     refused: number;
     /** Items that failed on their own and are tried again next run. */
     failed?: number;
+    deferred?: number;
+    issues?: SyncIssue[];
+    stopped?: "offline" | "signed-out" | "folder-missing" | "error";
+    successAt?: string;
   };
 };
 

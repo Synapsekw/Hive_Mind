@@ -1,3 +1,9 @@
+import type { LocalItem, SyncIssue } from "./syncReview.ts";
+export type LocalPreview = {
+  manifest: LocalItem[];
+  excluded: string[];
+  id: string;
+};
 export type DesktopState =
   | "idle"
   | "synced"
@@ -12,18 +18,34 @@ export type DesktopStatus = {
   state: DesktopState;
   folder: string | null; // display form, "~/…"
   workspaceId: string | null;
-  lastAt: string | null; // ISO, last finished run
+  lastAt: string | null; // ISO, last fully successful run
+  keyId?: string;
+  failed?: number;
+  tooBig?: number;
+  deferred?: number;
+  issues?: SyncIssue[];
   held: number; // deletions held back on the last run
   progress: { done: number; total: number } | null;
 };
 
 export type SaveResult =
-  "ok" | "no-folder" | "bad-key" | "refused" | "unreachable" | "not-stored";
+  | "ok"
+  | "pending"
+  | "no-folder"
+  | "bad-key"
+  | "refused"
+  | "unreachable"
+  | "not-stored";
 
 export interface HiveDesktop {
-  version: 1;
+  version: 2;
   chooseFolder(): Promise<string | null>;
-  saveKey(key: string, workspaceId: string): Promise<SaveResult>;
+  scan(): Promise<LocalPreview>;
+  saveKey(
+    key: string,
+    workspaceId: string,
+    previewId: string,
+  ): Promise<SaveResult>;
   status(): Promise<DesktopStatus>;
   syncNow(): Promise<void>;
   confirmDeletes(): Promise<void>;
@@ -33,6 +55,7 @@ export interface HiveDesktop {
 
 export const CHANNELS = {
   chooseFolder: "hive:choose-folder",
+  scan: "hive:scan",
   saveKey: "hive:save-key",
   status: "hive:status",
   syncNow: "hive:sync-now",
@@ -55,6 +78,7 @@ export const IDLE: DesktopStatus = {
 
 const CALLS = [
   "chooseFolder",
+  "scan",
   "saveKey",
   "status",
   "syncNow",
@@ -63,20 +87,19 @@ const CALLS = [
   "onStatus",
 ] as const;
 
-/**
- * The key Stop revokes: the workspace's live key, or null when it has none. "skip" when the Mac
- * is signed out: its own key was already replaced (by another machine or the CLI), so the live
- * key is that other one's and Stop must leave it working.
- */
-export function keyToRevoke<K extends { status: string; workspaceId: string }>(
-  st: DesktopStatus,
-  keys: readonly K[],
-): K | "skip" | null {
-  if (st.state === "signed-out") return "skip";
+/** A workspace can already have another device before this Mac polls again. */
+export function keyToRevoke<
+  K extends { id: string; status: string; workspaceId: string },
+>(st: DesktopStatus, keys: readonly K[]): K | "skip" | null {
+  if (!st.workspaceId) return null;
+  if (!st.keyId || st.state === "signed-out") return "skip";
   return (
     keys.find(
-      (k) => k.status === "active" && k.workspaceId === st.workspaceId,
-    ) ?? null
+      (k) =>
+        k.id === st.keyId &&
+        k.status === "active" &&
+        k.workspaceId === st.workspaceId,
+    ) ?? "skip"
   );
 }
 
@@ -85,7 +108,7 @@ export function getDesktop(
 ): HiveDesktop | null {
   const d = (w as { hiveDesktop?: Record<string, unknown> } | undefined)
     ?.hiveDesktop;
-  if (!d || d.version !== 1) return null;
+  if (!d || d.version !== 2) return null;
   return CALLS.every((c) => typeof d[c] === "function")
     ? (d as unknown as HiveDesktop)
     : null;

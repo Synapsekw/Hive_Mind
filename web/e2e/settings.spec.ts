@@ -2661,9 +2661,9 @@ test("Make a sync key shows the key once with the setup command; Done closes it"
   expect(await calls(page)).toEqual(
     [["createSyncKey", [DRA.id]]].map(([name, args]) => ({ name, args })),
   );
-  // The workspace now has a live key.
-  await expect(syncRow(page, DRA.name)).not.toContainText(SYNC_NONE);
-  await expect(tabOf(page, "Sync")).toHaveText("Sync 2");
+  // Issuing a setup key alone never activates it.
+  await expect(syncRow(page, DRA.name)).toContainText(SYNC_NONE);
+  await expect(tabOf(page, "Sync")).toHaveText("Sync 1");
 });
 
 test("making a key over a live one asks first and says it revokes the current key", async ({
@@ -2723,4 +2723,101 @@ test("the too-big list names the workspace of the latest run", async ({
   await expect(
     main(page).getByRole("heading", { name: SYNC_TOO_BIG }),
   ).toContainText(MAIN.name);
+});
+
+test("Mac preview can be cancelled and an adoption needs an explicit choice", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      hiveDesktop: {
+        version: 2,
+        chooseFolder: async () => "~/Sample",
+        scan: async () => ({
+          manifest: [
+            { path: "Cloud.md", sha256: "a".repeat(64) },
+            { path: "new.md", sha256: "b".repeat(64) },
+          ],
+          excluded: [],
+          id: "preview",
+        }),
+        status: async () => ({
+          state: "idle",
+          folder: null,
+          workspaceId: null,
+          lastAt: null,
+          held: 0,
+          progress: null,
+        }),
+        onStatus: () => () => {},
+        syncNow: async () => {},
+        stop: async () => {},
+        confirmDeletes: async () => {},
+        saveKey: async () => "not-stored",
+      },
+    });
+  });
+  await open(page, "?tab=sync");
+  const preview = async () => {
+    await page.getByRole("button", { name: "Choose folder…" }).click();
+    await page.getByRole("button", { name: "Preview changes" }).click();
+    await expect(page.getByText("~/Sample → Main")).toBeVisible();
+    await expect(page.getByText("Workspace " + MAIN.id)).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", { name: /matching cloud/ }),
+    ).not.toBeChecked();
+  };
+  await preview();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(await calls(page)).toEqual([]);
+  await preview();
+  await page.getByRole("checkbox", { name: /matching cloud/ }).check();
+  await page
+    .getByRole("button", { name: "Replace connection and sync" })
+    .click();
+  await expect(
+    page.getByText(/previous connection was left in place/),
+  ).toBeVisible();
+  expect(await calls(page)).toEqual([
+    { name: "createSyncKey", args: [MAIN.id, "Cloud.md"] },
+  ]);
+});
+
+test("Mac folder change previews without restarting and an old Mac leaves its replacement active", async ({
+  page,
+}) => {
+  await page.addInitScript((workspaceId) => {
+    Object.assign(window, {
+      hiveDesktop: {
+        version: 2,
+        chooseFolder: async () => "~/Replacement",
+        scan: async () => ({ manifest: [], excluded: [], id: "preview" }),
+        status: async () => ({
+          state: "synced",
+          folder: "~/Old",
+          workspaceId,
+          keyId: "superseded",
+          lastAt: null,
+          held: 0,
+          progress: null,
+        }),
+        onStatus: () => () => {},
+        syncNow: async () => {},
+        stop: async () => {},
+        confirmDeletes: async () => {},
+        saveKey: async () => "ok",
+      },
+    });
+  }, MAIN.id);
+  await open(page, "?tab=sync");
+  await page.getByRole("button", { name: "Change folder" }).click();
+  await expect(page.getByText("~/Replacement → Main")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByText("~/Old")).toBeVisible();
+  const stop = page.getByRole("button", { name: "Stop syncing on this Mac" });
+  await stop.click();
+  await page.waitForTimeout(600);
+  await stop.click();
+  await expect(page.getByText(/Other connections are unchanged/)).toBeVisible();
+  expect(await calls(page)).toEqual([]);
 });

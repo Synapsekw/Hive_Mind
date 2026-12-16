@@ -9,6 +9,23 @@ sync engine as `sync/`. The sync key lives in the Keychain. The app never writes
 - On a Mac that used the sync CLI, run `node sync/src/cli.ts uninstall` before setting up the app,
   so the launchd agent and the app do not both sync the same folder.
 
+## Reviewed setup
+
+The browser offers Vault import while the Mac app is in testing. This build requires the
+`sync_review_and_activation` migration and the version 2 desktop bridge. On an older setup,
+choose the folder again to record its identity. The app pauses if the directory or drive changes.
+A detected CLI LaunchAgent prevents duplicate setup.
+
+1. Open Settings → Sync, choose the workspace and folder, then preview the changes. Changing
+   the folder also opens a preview. Cancel leaves the existing connection and notes in place.
+2. Inspect the paths. Matching cloud notes outside sync are skipped unless you explicitly
+   opt in to replacement. The database rechecks each approved revision on write. Review the
+   sharing rules of the destination before proceeding. A staged key replaces the previous
+   device only after local storage succeeds.
+3. Missing paths remain in Vault or Gallery. **Keep cloud copies** acknowledges the held set.
+   Restore the original path on disk to rejoin it to sync. **Retry sync** retries partial work.
+   Stop on an old Mac cannot disconnect the replacement device.
+
 ## Development
 
 ```bash
@@ -21,6 +38,15 @@ point at the hosted dev project) and opens Electron. If the Electron binary is m
 Netlify).
 
 Tests: `node --test "desktop/test/*.test.ts"`. They never import `electron`.
+
+## Release check
+
+Keep download links off until a specific signed, notarized artifact and its matching update
+metadata have been verified. On a clean Mac, verify installation, sign-in, a disposable folder
+with one colliding path, cancellation, explicit adoption, Keychain persistence after relaunch,
+an update and Stop. Repeat with the CLI helper installed and verify the app warns before setup.
+Verify sleep, volume removal and recovery with a second disposable source. Record the version
+and results before enabling a direct artifact link.
 
 ## Release (for Danijel)
 
