@@ -1,26 +1,14 @@
+:host {
+  display: block;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fg);
+  border-top: 1px solid var(--line);
+  padding: 22px 0;
+}
 * {
   box-sizing: border-box;
-}
-:root {
-  color-scheme: dark;
-  --gold: #f5b544;
-  --muted: #b6b9c2;
-  --line: #ffffff1c;
-}
-body {
-  min-height: 100vh;
-  margin: 0;
-  background:
-    radial-gradient(ellipse at 0 0, #303238, transparent 75%),
-    linear-gradient(135deg, #1d1e22, #0a0a0c);
-  font:
-    14px/1.48 -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
-  color: #eceef1;
-  display: flex;
-  flex-direction: column;
-  padding: 28px 32px 20px;
 }
 [hidden] {
   display: none !important;
@@ -33,33 +21,33 @@ footer,
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
 }
 header {
-  margin-bottom: 24px;
+  margin-bottom: 12px;
 }
-header img {
-  margin-left: -3px;
-}
-h1,
-h2,
 h3,
+h4,
+h5,
 p {
   margin: 0;
 }
-h1 {
-  font-size: 24px;
-  line-height: 1.14;
-  letter-spacing: -0.7px;
-  font-weight: 610;
-}
-h2 {
-  font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -0.35px;
-}
 h3 {
-  font-size: 15px;
-  font-weight: 570;
+  font:
+    500 11px/1.5 var(--font-mono),
+    monospace;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+h4 {
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+h5 {
+  font-weight: 550;
+  font-size: 14px;
 }
 small,
 #lamp,
@@ -80,20 +68,13 @@ footer,
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #888a90;
+  background: var(--muted);
 }
 #lamp.live:before {
-  background: var(--gold);
-  box-shadow: 0 0 9px #f5b54477;
-}
-section {
-  background: #ffffff0d;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  padding: 23px;
+  background: var(--brand);
 }
 p {
-  color: #c9cbd2;
+  color: var(--fg2);
 }
 section > p {
   margin: 8px 0 19px;
@@ -118,8 +99,8 @@ input {
   font: inherit;
   font-size: 13px;
   border-radius: 8px;
-  border: 1px solid #ffffff22;
-  background: #ffffff0f;
+  border: 1px solid var(--line);
+  background: transparent;
   color: inherit;
   padding: 9px 13px;
   white-space: nowrap;
@@ -127,25 +108,26 @@ input {
 button {
   font-weight: 535;
   cursor: pointer;
+  min-height: 36px;
 }
 button:hover {
-  background: #ffffff1d;
-  border-color: #fff4;
+  background: var(--fill);
+  border-color: var(--line-hi);
 }
 button.primary {
-  color: #171105;
-  background: var(--gold);
+  color: var(--on-brand);
+  background: var(--grad);
   border-color: transparent;
 }
 button.primary:hover {
-  background: #ffc568;
+  filter: brightness(1.08);
 }
 button:disabled {
   opacity: 0.5;
   cursor: default;
 }
 :focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--brand);
   outline-offset: 3px;
 }
 .actions {
@@ -156,10 +138,12 @@ button:disabled {
   margin: 17px 0 0;
 }
 footer {
-  margin-top: auto;
-  padding: 22px 2px 0;
+  margin-top: 20px;
+  justify-content: space-between;
 }
 footer p {
+  flex: 1 1 320px;
+  max-width: 80ch;
   color: var(--muted);
 }
 footer b {
@@ -171,7 +155,7 @@ footer b {
   background: none;
   border: none;
   padding: 4px;
-  color: #ccd0d8;
+  color: var(--fg2);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -189,11 +173,10 @@ footer b {
 }
 strong {
   display: block;
-  font:
-    540 25px/1.25 -apple-system,
-    sans-serif;
+  font-weight: 550;
+  font-size: 22px;
   font-variant-numeric: tabular-nums;
-  color: #f1f2f4;
+  color: var(--fg);
 }
 #guide {
   margin: 17px 0 13px;
@@ -202,7 +185,7 @@ strong {
   min-height: 20px;
   font-size: 13px;
   margin: 18px 0 10px;
-  color: #ffda95;
+  color: var(--active-fg);
 }
 .check {
   border-top: 1px solid var(--line);
@@ -210,7 +193,7 @@ strong {
   font-size: 13px;
 }
 input {
-  width: 59px;
+  width: 68px;
   margin: 0 4px;
   padding: 9px 6px;
 }
@@ -220,9 +203,18 @@ input {
 }
 #message {
   justify-content: space-between;
-  background: #f5b54411;
-  color: #ffda95;
+  background: var(--active-bg);
+  color: var(--active-fg);
   font-size: 13px;
   padding: 12px 15px;
   border-radius: 12px;
+}
+@media (max-width: 540px) {
+  #metrics {
+    grid-template-columns: repeat(2, 1fr);
+    row-gap: 14px;
+  }
+  #metrics div:nth-child(3) {
+    border-left: 0;
+  }
 }

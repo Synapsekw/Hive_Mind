@@ -128,16 +128,25 @@ test("unconfirmed uploads remain queued and another identity cannot submit them"
   await cap.retry();
   assert.equal(delivered.length, 1);
 });
-test("capture IPC is limited to the trusted local main frame and fixed actions", () => {
-  const url = "file:///bundle/capture.html";
-  assert.ok(allowedCapture(url, url, true, "cowork"));
-  for (const args of [
-    [url, "https://example.org", true, "exec"],
-    [url, url, false, "exec"],
-    [url, url, true, "shell"],
-    [url, url + "?x", true, "codex"],
+test("capture IPC accepts only the site's main Sync tab and fixed actions", () => {
+  const origin = "https://hive.example";
+  const url = origin + "/settings?tab=sync";
+  assert.ok(allowedCapture(origin, url, true, "cowork"));
+  assert.ok(allowedCapture(origin, url + "&from=menu", true, "status"));
+  assert.equal(allowedCapture(origin, url, false, "exec"), false);
+  assert.equal(allowedCapture(origin, url, true, "shell"), false);
+  for (const other of [
+    undefined,
+    "bad",
+    "file:///bundle/capture.html",
+    origin + "/settings",
+    origin + "/settings?tab=agents",
+    origin + "/vault?tab=sync",
+    url + "&tab=agents",
+    "https://hive.example.evil.test/settings?tab=sync",
+    "http://hive.example/settings?tab=sync",
   ])
-    assert.equal(allowedCapture(...args), false);
+    assert.equal(allowedCapture(origin, other, true, "exec"), false);
 });
 test("setup import only accepts a matching project and valid agent token", () => {
   const token = "hive_" + "c".repeat(64);

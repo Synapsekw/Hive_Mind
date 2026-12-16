@@ -43,7 +43,7 @@ import { createScheduler } from "./scheduler.ts";
 import { PUBLISHABLE_KEY, SITE_ORIGIN, SUPABASE_URL } from "./site.ts";
 import { afterRun, stateOf, statusOf, type SetUp } from "./status.ts";
 import { makeTray } from "./tray.ts";
-import { captureWindow } from "./capture-window.mjs";
+import { startCaptureService } from "./capture-service.mjs";
 declare const __PRIVATE_PREVIEW__: boolean;
 const preview = __PRIVATE_PREVIEW__;
 if (preview) {
@@ -51,7 +51,7 @@ if (preview) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   app.setPath("userData", dir);
 }
-let capture: ReturnType<typeof captureWindow>;
+let capture: ReturnType<typeof startCaptureService>;
 
 const primary = app.requestSingleInstanceLock();
 if (!primary) app.quit();
@@ -327,7 +327,8 @@ ipcMain.handle(
 function openWindow(path?: string) {
   if (!app.isReady()) return;
   if (win && !win.isDestroyed()) {
-    if (path !== undefined) void win.loadURL(`${SITE_ORIGIN}${path}`);
+    if (path !== undefined && win.webContents.getURL() !== SITE_ORIGIN + path)
+      void win.loadURL(SITE_ORIGIN + path);
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
@@ -399,6 +400,10 @@ function openWindow(path?: string) {
   void win.loadURL(`${SITE_ORIGIN}${path ?? "/"}`);
 }
 
+// Electron passes event arguments. Never treat them as navigation targets.
+const openWorkspace = () => openWindow();
+const openSync = () => openWindow("/settings?tab=sync");
+
 /**
  * The app's own menu in place of Electron's default, which carries Reload and the developer tools.
  * Help → Show log points Finder at the log file (fixed words and counts only).
@@ -408,23 +413,22 @@ function setMenu() {
     Menu.buildFromTemplate([
       {
         label: "Hive Mind",
-        submenu: [{ role: "about" }, { type: "separator" }, { role: "quit" }],
-      },
-      ...(__PRIVATE_PREVIEW__
-        ? [
-            {
-              label: "Capture",
-              submenu: [
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          ...(__PRIVATE_PREVIEW__
+            ? [
                 {
-                  label: "Session capture…",
-                  accelerator: "CmdOrCtrl+Shift+C",
-                  click: () => capture.open(),
+                  label: "Settings…",
+                  accelerator: "CmdOrCtrl+,",
+                  click: openSync,
                 },
-                { label: "Open Hive Mind", click: () => openWindow() },
-              ],
-            },
-          ]
-        : []),
+                { type: "separator" as const },
+              ]
+            : []),
+          { role: "quit" },
+        ],
+      },
       {
         label: "Edit",
         submenu: [
@@ -439,7 +443,20 @@ function setMenu() {
       },
       {
         label: "Window",
-        submenu: [{ role: "minimize" }, { role: "close" }],
+        submenu: [
+          { role: "minimize" },
+          { role: "close" },
+          ...(__PRIVATE_PREVIEW__
+            ? [
+                { type: "separator" as const },
+                {
+                  label: "Sync settings…",
+                  accelerator: "CmdOrCtrl+Shift+C",
+                  click: openSync,
+                },
+              ]
+            : []),
+        ],
       },
       {
         label: "Help",
@@ -461,12 +478,8 @@ app.on("before-quit", () => {
   quitting = true;
   capture?.stop();
 });
-app.on("second-instance", () => (preview ? capture.open() : openWindow()));
-app.on("activate", () => {
-  if (!app.isReady()) return;
-  if (preview && !win?.isVisible()) capture?.open();
-  else openWindow();
-});
+app.on("second-instance", openWorkspace);
+app.on("activate", openWorkspace);
 void app.whenReady().then(() => {
   if (!primary) return;
   // Only the installed app opens at login; a dev run must not register the bare Electron binary.
@@ -478,21 +491,21 @@ void app.whenReady().then(() => {
   if (!__PRIVATE_PREVIEW__ && app.isPackaged)
     app.setLoginItemSettings({ openAtLogin: true });
   if (__PRIVATE_PREVIEW__)
-    capture = captureWindow({
+    capture = startCaptureService({
+      getWindow: () => win,
       openNote: openWindow,
       onState: (line) => tray?.capture(line),
     });
   setMenu();
   tray = makeTray({
-    onCapture: preview ? () => capture.open() : undefined,
+    onSettings: preview ? openSync : undefined,
     onSyncNow: () => void scheduler.trigger(),
     onOpen: (p) => openWindow(p),
     onQuit: () => app.quit(),
   });
   status = statusOf(IDLE, setUp());
   tray.update(status);
-  if (preview) capture.open();
-  else if (!atLogin) openWindow();
+  if (!atLogin) openWorkspace();
   if (isSetUp()) scheduler.start();
   powerMonitor.on("resume", () => void scheduler.trigger());
   if (!__PRIVATE_PREVIEW__ && app.isPackaged) {
