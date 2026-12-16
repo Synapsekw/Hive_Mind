@@ -1,11 +1,12 @@
 ---
 type: north-star
 status: active
-last-updated: 2026-12-16-1742
+last-updated: 2026-12-16-2111
 tags: [project/hive-mind, north-star]
 related:
   - "[[README]]"
   - "[[product]]"
+  - "[[2026-12-16-2111-department-memory-product-review|Department priorities and colleague trial]]"
 ---
 
 # Hive Mind — North Star
