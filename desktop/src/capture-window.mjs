@@ -13,6 +13,7 @@ import { join, basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { keyStore } from "./keystore.ts";
 import { SUPABASE_URL, PUBLISHABLE_KEY } from "./site.ts";
+import { inspectCodex } from "./codex-check.mjs";
 import { allowedCapture, importToken, captureEngine } from "./capture.mjs";
 import { connect } from "../../scripts/mac-capture/hive.mjs";
 import { runExec } from "../../scripts/mac-capture/client.mjs";
@@ -53,7 +54,9 @@ export function captureWindow({ openNote, onState }) {
   const engine = captureEngine({
     root: join(homedir(), "HivePilot"),
     login,
-    hook: join(__dirname, "hook.py"),
+    hook: join(__dirname, "project-hook.py"),
+    inspectTurn: (folder, e, signal) =>
+      inspectCodex(executable, folder, e, signal),
     execute: (p, prompt, signal) => {
       if (!executable) throw Error("Missing Codex");
       return runExec(

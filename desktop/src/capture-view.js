@@ -56,7 +56,13 @@ function render(s) {
       ? "Codex test"
       : "Codex project";
   el("ref").textContent =
-    (cow ? "Assisted" : "Local") + " · " + s.id.slice(0, 8);
+    (s.chats !== undefined
+      ? s.chats + (s.chats === 1 ? " chat" : " chats")
+      : cow
+        ? "Assisted"
+        : "Local") +
+    " · " +
+    s.id.slice(0, 8);
   for (const k of ["prompts", "replies", "files", "pending"])
     el(k).textContent = s[k];
   button("pause").hidden = !live;
@@ -66,18 +72,21 @@ function render(s) {
   button("copy").textContent = copied ? "Starter copied" : "Copy starter";
   button("next").hidden = !(live && exec && s.prompts === 1 && s.paired);
   button("note").hidden = !s.note;
+  button("note").textContent = s.chats ? "Latest note ↗" : "Open note ↗";
   button("verify").disabled = !live || !!working || !s.prompts;
   el("guide").textContent = !live
-    ? "Resume to check this folder for changes. A new session creates a separate folder."
+    ? s.chats !== undefined
+      ? "Resume to sync this project. Hooks still stage files locally while paused."
+      : "Resume to check this folder for changes. A new session creates a separate folder."
     : cow
       ? "Copy the starter into a new Claude conversation and allow only its test folder. Claude writes the turns, so compare the counts with your chat."
       : exec
         ? "Codex creates mint.txt with 83. The follow-up changes it to 84 in the same conversation. Each run uses your Codex subscription."
-        : "Open this folder as a local Codex project. Review and trust its project hooks before your first prompt. Check for one reply per turn.";
+        : "Start chats directly in this Codex project after reviewing its hooks. Each chat has a private note. Count turns across all chats.";
   el("counts").textContent = s.busy
     ? s.busy + "…"
     : s.issues || s.interrupts
-      ? s.issues + " folder issues · " + s.interrupts + " interruptions"
+      ? s.issues + " capture gaps · " + s.interrupts + " interruptions"
       : s.verified
         ? s.verified + " items verified in Hive"
         : s.pending
