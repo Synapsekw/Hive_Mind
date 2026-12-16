@@ -161,7 +161,7 @@ export function BrowseFiles(props: BrowseProps) {
   return (
     <div
       ref={pop.wrap}
-      className={s.picker}
+      className={s.folderPicker}
       onKeyDown={pop.onKeyDown}
       onBlur={(e) => {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))

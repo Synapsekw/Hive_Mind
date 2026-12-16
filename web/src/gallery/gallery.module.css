@@ -81,7 +81,7 @@
 
 /* ---- Toolbar and folder picker ---- */
 
-.picker {
+.folderPicker {
   position: relative;
   min-width: 0;
   max-width: min(28%, 300px);
@@ -175,7 +175,7 @@
       "search filters upload";
   }
 
-  .picker {
+  .folderPicker {
     grid-area: picker;
     max-width: none;
   }

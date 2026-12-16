@@ -756,6 +756,8 @@ test("Change home note picks one of my notes, or none", async ({ page }) => {
   const p = panel(page);
   await p.getByRole("button", { name: "Change home note" }).click();
   const find = p.getByRole("combobox", { name: "Find a note" });
+  // The toolbar folder selector has a width cap. The note search needs its entire field.
+  expect((await find.boundingBox())!.width).toBeGreaterThan(180);
   await find.pressSequentially("site", { delay: 30 });
   const option = p.getByRole("option", { name: /^Site visit, 18 November/ });
   await expect(option).toBeVisible();
@@ -949,7 +951,9 @@ test("an upload can go to a chosen note and folder", async ({ page }) => {
       { name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") },
     ]);
   await dialog.getByRole("button", { name: "Change home note" }).click();
-  await dialog.getByRole("combobox", { name: "Find a note" }).fill("harbour");
+  const find = dialog.getByRole("combobox", { name: "Find a note" });
+  expect((await find.boundingBox())!.width).toBeGreaterThan(180);
+  await find.fill("harbour");
   await dialog
     .getByRole("option", { name: /^Harbour Logistics proposal/ })
     .click();
