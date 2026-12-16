@@ -91,6 +91,7 @@ export function DevVault({
   const batchNo = useRef(0);
   const connectNo = useRef(0);
   const attachNo = useRef(0);
+  const [archived, setArchived] = useState<string[]>([]);
   const [deleted, setDeleted] = useState<readonly string[]>([]);
   const [unlinked, setUnlinked] = useState<readonly string[]>([]);
   // Each note's topics once changed here, by note id; a note not in it shows its sample's.
@@ -159,13 +160,76 @@ export function DevVault({
       record("saveFolder", [workspaceId, path, choice]);
       return answer();
     },
-    release: (noteId) => {
-      record("release", [noteId]);
+    reviewNote: async (id) => {
+      const note = sample.notes.find((n) => n.id === id);
+      if (!note) return null;
+      const opened =
+        baseOpen && "note" in baseOpen && baseOpen.note.id === id
+          ? baseOpen
+          : null;
+      return {
+        id,
+        hive: sample.hive.id,
+        path: note.path,
+        source: "Member default",
+        visibility: "private",
+        previous: null,
+        proposed: {
+          version: 1,
+          title: note.title,
+          body: opened?.body ?? "Draft",
+          frontmatter: "{}",
+        },
+        token: "a".repeat(64),
+        readers: [],
+        files: [],
+      };
+    },
+    release: (noteId, token) => {
+      record("release", [noteId, token]);
       return answer();
     },
-    deleteNote: async (noteId) => {
-      record("deleteNote", [noteId]);
+    deletePreview: async (id) => {
+      const note = sample.notes.find((n) => n.id === id);
+      return note
+        ? {
+            id,
+            title: note.title,
+            path: note.path,
+            token: "c".repeat(64),
+            versions: 2,
+            references: 0,
+            files: [{ name: "Plan.pdf", size: 54231 }],
+            links: [{ name: "Ahmed", status: "accepted" }],
+          }
+        : null;
+    },
+    recentlyDeleted: async () =>
+      archived.map((id) => ({
+        id,
+        title: sample.notes.find((n) => n.id === id)?.title ?? "Untitled",
+        latest: 2,
+        expires: "2027-01-01T12:00:00Z",
+      })),
+    history: async (id, _archived, version) => {
+      const title = sample.notes.find((n) => n.id === id)?.title ?? "Untitled";
+      const base = { title, body: "Before", version: 1, frontmatter: "{}" };
+      return version === 1
+        ? { previous: null, proposed: { ...base, held: false }, newer: 2 }
+        : {
+            previous: base,
+            proposed: { ...base, body: "After", version: 2, held: false },
+            newer: null,
+          };
+    },
+    restore: async (id, archived, version) => {
+      record("restore", [id, archived, version]);
+      return fail ? null : "00000000-0000-4000-8000-000000000e00";
+    },
+    deleteNote: async (noteId, token, keep) => {
+      record("deleteNote", [noteId, token, keep]);
       if (slow) await wait(SLOW_WAIT);
+      if (!fail && keep) setArchived((ids) => [noteId, ...ids]);
       if (!fail) setDeleted((ids) => [...ids, noteId]);
       return answer();
     },

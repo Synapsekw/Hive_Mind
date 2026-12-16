@@ -62,7 +62,10 @@ describe("respondIn", () => {
 
   it("accepts through respond_to_link and nothing else", async () => {
     const t = stub({ rpc: ok("accepted") });
-    expect(await respondIn(t.db, LINK, true)).toEqual({ ok: true });
+    expect(await respondIn(t.db, LINK, true)).toEqual({
+      ok: true,
+      status: "accepted",
+    });
     expect(t.rpc).toHaveBeenCalledTimes(1);
     expect(t.rpc).toHaveBeenCalledWith("respond_to_link", {
       p_link: LINK,
@@ -73,16 +76,29 @@ describe("respondIn", () => {
 
   it("declines with p_accept false", async () => {
     const t = stub({ rpc: ok("declined") });
-    expect(await respondIn(t.db, LINK, false)).toEqual({ ok: true });
+    expect(await respondIn(t.db, LINK, false)).toEqual({
+      ok: true,
+      status: "declined",
+    });
     expect(t.rpc).toHaveBeenCalledWith("respond_to_link", {
       p_link: LINK,
       p_accept: false,
     });
   });
 
-  it("answers only ok, never what the function returned", async () => {
+  it("distinguishes a first yes from a completed link", async () => {
     const t = stub({ rpc: ok("accepted") });
-    expect(Object.keys(await respondIn(t.db, LINK, true))).toEqual(["ok"]);
+    expect(await respondIn(t.db, LINK, true)).toEqual({
+      ok: true,
+      status: "accepted",
+    });
+    expect(await respondIn(stub().db, LINK, true)).toEqual({
+      ok: true,
+      status: "proposed",
+    });
+    expect(await respondIn(stub({ rpc: ok("wrong") }).db, LINK, true)).toEqual({
+      ok: false,
+    });
   });
 
   it("answers not ok when the database refuses, logging code and message only", async () => {

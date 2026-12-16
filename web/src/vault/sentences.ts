@@ -99,8 +99,8 @@ export const SHARED_HEADING = "Shared with me";
 
 export const heldSentence = (n: number) =>
   n === 1
-    ? "1 note is held. Your agents wrote it; nobody else sees it until you release it."
-    : `${n} notes are held. Your agents wrote them; nobody else sees them until you release them.`;
+    ? "1 revision is waiting for your review."
+    : `${n} revisions are waiting for your review.`;
 
 export const sharedLine = (notes: number, people: number) =>
   `${notes} ${notes === 1 ? "note" : "notes"} from ${people} ${people === 1 ? "colleague" : "colleagues"}`;
@@ -128,7 +128,7 @@ export const LINK_NOT_COPIED = "The link could not be copied.";
 
 // Deleting a note: the question before it, and what is said after.
 export const DELETE_QUESTION =
-  "Delete this note? It is gone for good, with its history and its links. Files attached to it stay in the gallery.";
+  "Delete this note? Links end immediately. Its files become private, stay in your gallery and leave any open session.";
 export const DELETED = "Note deleted.";
 export const DELETE_FAILED = "That didn't work. Try again.";
 

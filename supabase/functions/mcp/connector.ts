@@ -192,7 +192,15 @@ async function serve(
   });
 
   const server = new McpServer({ name: "hive-mind", version: "0.1.0" });
-  registerTools(server, async () => ({ db, me: identity }));
+  // Never combine unrelated stateless requests under the agent's default
+  // key. Return a fresh opaque handle on the first write for clients that
+  // cannot set a header. They can repeat it as a tool argument.
+  const header = req.headers.get("x-hive-session");
+  const conversation =
+    header && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(header)
+      ? header.toLowerCase()
+      : null;
+  registerTools(server, async () => ({ db, me: identity }), conversation);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

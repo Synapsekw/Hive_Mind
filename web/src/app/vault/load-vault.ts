@@ -30,7 +30,7 @@ type Res = { data: unknown; error: { code?: string; message: string } | null };
  */
 export const NOTE_COLUMNS =
   "id,workspace_id,member_id,path,title,updated_at,written_by_agent,visibility,shared_with," +
-  "quarantined,synced_by,effective:note_visibility,effective_with:note_shared_with," +
+  "quarantined:note_held,synced_by,effective:note_visibility,effective_with:note_shared_with," +
   "rule_folder:note_rule_folder,access:note_access," +
   "note_entities(entity_id,confidence,detached_at)";
 

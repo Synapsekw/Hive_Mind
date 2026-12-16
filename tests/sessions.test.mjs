@@ -613,3 +613,46 @@ test("an upload session ends only on a note of its own workspace, not of another
   assert.equal(s.ended_at, null);
   assert.equal(s.note_id, null);
 });
+
+test("a close retry cannot close another conversation or the next run on the same key", async () => {
+  const agent = await h.agentFor("dani");
+  const x = crypto.randomUUID(),
+    y = crypto.randomUUID();
+  const first = await h.saveFile(agent, "dani", "first-chat.pdf", {
+    headers: KEY(x),
+  });
+  const second = await h.saveFile(agent, "dani", "second-chat.pdf", {
+    headers: KEY(y),
+  });
+  const close = (id, key) =>
+    h.as(agent, "select session_end('Finish','Closed',$1) as r", [id], {
+      headers: KEY(key),
+    });
+  await assert.rejects(close(first.session_id, y), /session/);
+  const [a] = await close(first.session_id, x);
+  const [one] = await h.as(dani(), "select body from notes where id=$1", [
+    a.r.note_id,
+  ]);
+  assert.match(one.body, /0 notes, 1 file\./);
+  const later = await h.addNote("dani", "Next in chat", {
+    as: agent,
+    headers: KEY(x),
+  });
+  assert.notEqual(later.session_id, first.session_id);
+  await assert.rejects(close(first.session_id, x), /session/);
+  const more = await h.addNote("dani", "Still going", {
+    as: agent,
+    headers: KEY(y),
+  });
+  assert.equal(more.session_id, second.session_id);
+  await h.db.query(
+    "update sessions set last_active_at=now()-interval '3 hours' where id=$1",
+    [second.session_id],
+  );
+  const fresh = await h.addNote("dani", "After idle", {
+    as: agent,
+    headers: KEY(y),
+  });
+  assert.notEqual(fresh.session_id, second.session_id);
+  await assert.rejects(close(second.session_id, y), /session/);
+});

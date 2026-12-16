@@ -2,9 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import {
   addTopicIn,
   deleteNoteIn,
+  deletePreviewIn,
+  historyIn,
+  restoreIn,
+  recentlyDeletedIn,
   detachTopicIn,
   previewIn,
   releaseIn,
+  reviewIn,
   saveFolderIn,
   saveNoteIn,
   toPreview,
@@ -269,57 +274,148 @@ describe("saveFolderIn", () => {
   });
 });
 
-describe("releaseIn", () => {
-  it("sends only quarantined: false, by id", async () => {
-    const t = stub();
-    expect(await releaseIn(t.db, NOTE)).toEqual({ ok: true });
-    const [w] = writes(t, "notes");
-    expect(args(w!, "update")).toEqual([{ quarantined: false }]);
-    expect(args(w!, "eq")).toEqual(["id", NOTE]);
+describe("exact review", () => {
+  const token = "a".repeat(64);
+  const candidate = {
+    id: NOTE,
+    hive: HIVE,
+    path: "Draft/a.md",
+    source: "Folder · Draft",
+    visibility: "group",
+    readers: [{ name: "Ahmed" }],
+    files: [{ name: "Budget.pdf", size: 23 }],
+    previous: null,
+    proposed: { version: 4, title: "T", body: "B", frontmatter: "{}" },
+    token,
+  };
+  it("checks the selected hive, the requested note and the complete audience", async () => {
+    const t = stub({ rpc: ok(candidate) });
+    expect(await reviewIn(t.db, NOTE)).toEqual(candidate);
+    expect(t.rpc).toHaveBeenCalledWith("note_review", { p_note: NOTE });
+    for (const bad of [
+      { hive: W1 },
+      { id: W1 },
+      { readers: null },
+      { files: [{ size: 123 }] },
+      { token: "invalid" },
+      { proposed: null },
+    ])
+      expect(
+        await reviewIn(stub({ rpc: ok({ ...candidate, ...bad }) }).db, NOTE),
+      ).toBeNull();
   });
-
-  it("refuses a bad id, no session, and zero rows", async () => {
-    expect(await releaseIn(stub().db, "nope")).toEqual({ ok: false });
-    expect(await releaseIn(stub({ user: null }).db, NOTE)).toEqual({
-      ok: false,
+  it("sends the exact fingerprint and current hive and requires the published revision", async () => {
+    const t = stub({ rpc: ok(4) });
+    expect(await releaseIn(t.db, NOTE, token)).toEqual({ ok: true });
+    expect(t.rpc).toHaveBeenCalledWith("release_review", {
+      p_note: NOTE,
+      p_token: token,
+      p_hive: HIVE,
     });
-    expect(await releaseIn(stub({ write: ok([]) }).db, NOTE)).toEqual({
+    expect(writes(t, "notes")).toHaveLength(0);
+    for (const bad of [null, {}, 0, []])
+      expect(await releaseIn(stub({ rpc: ok(bad) }).db, NOTE, token)).toEqual({
+        ok: false,
+      });
+  });
+  it("rejects a missing token or malformed id before writing", async () => {
+    const t = stub();
+    expect(await releaseIn(t.db, NOTE, "")).toEqual({ ok: false });
+    expect(await releaseIn(t.db, "x", token)).toEqual({ ok: false });
+    expect(t.rpc).not.toHaveBeenCalled();
+    expect(await releaseIn(stub({ user: null }).db, NOTE, token)).toEqual({
       ok: false,
     });
   });
 });
 
 describe("deleteNoteIn", () => {
+  const token = "a".repeat(64);
   const OTHER = "00000000-0000-4000-8000-000000010002";
 
-  it("deletes the note by id, as the person, and asks for the id back", async () => {
-    const t = stub();
-    expect(await deleteNoteIn(t.db, NOTE)).toEqual({ ok: true });
-    expect(t.auth.getUser).toHaveBeenCalledTimes(1);
-    expect(t.calls).toHaveLength(1);
-    expect(t.calls[0]!.table).toBe("notes");
-    expect(t.calls[0]!.ops).toEqual([
-      ["delete", []],
-      ["eq", ["id", NOTE]],
-      ["select", ["id"]],
-    ]);
-    expect(t.rpc).not.toHaveBeenCalled();
+  it("confirms the exact deletion plan within the selected hive and passes the owner’s retention choice", async () => {
+    const t = stub({ rpc: ok(NOTE) });
+    expect(await deleteNoteIn(t.db, NOTE.toUpperCase(), token, false)).toEqual({
+      ok: true,
+    });
+    expect(t.rpc).toHaveBeenCalledWith("delete_reviewed_note", {
+      p_hive: HIVE,
+      p_note: NOTE,
+      p_token: token,
+      p_keep: false,
+    });
+    expect(t.calls.every((c) => c.table === "own")).toBe(true);
+    expect(await deleteNoteIn(t.db, NOTE, null, true)).toEqual({ ok: false });
+    expect(await deleteNoteIn(t.db, NOTE, token, null)).toEqual({ ok: false });
+    expect(t.rpc).toHaveBeenCalledTimes(1);
   });
-
-  it("asks in lower case for an id given in upper case, and answers for the row deleted", async () => {
-    const LOWER = "abcdef00-0000-4000-8000-00000001abcd";
-    const UPPER = "ABCDEF00-0000-4000-8000-00000001ABCD";
-    // The database answers the id as it writes it: in lower case.
-    const t = stub({ write: ok([{ id: LOWER }]) });
-    expect(await deleteNoteIn(t.db, UPPER)).toEqual({ ok: true });
-    expect(t.calls).toHaveLength(1);
-    expect(t.calls[0]!.ops).toEqual([
-      ["delete", []],
-      ["eq", ["id", LOWER]],
-      ["select", ["id"]],
-    ]);
+  it("rejects an incomplete preview and only returns the permitted file and peer fields", async () => {
+    const data = {
+      id: NOTE,
+      title: "A",
+      path: "a.md",
+      token,
+      versions: 2,
+      references: 1,
+      files: [{ name: "Plan.pdf", size: 8 }],
+      links: [{ name: "Ahmed", status: "accepted" }],
+    };
+    expect(
+      await deletePreviewIn(
+        stub({ rpc: ok({ ...data, secret: "hidden" }) }).db,
+        NOTE,
+      ),
+    ).toEqual(data);
+    expect(
+      await deletePreviewIn(
+        stub({ rpc: ok({ ...data, links: null }) }).db,
+        NOTE,
+      ),
+    ).toBeNull();
   });
-
+  it("reads the recovery page and history under the current identity, refuses malformed answers and requires a fresh restore id", async () => {
+    const item = {
+      id: NOTE,
+      title: "Notes",
+      latest: 3,
+      expires: "2026-12-12T00:00:00.001Z",
+    };
+    const v = {
+      title: "Title",
+      body: "changed",
+      version: 3,
+      frontmatter: "{}",
+    };
+    const record = {
+      previous: null,
+      proposed: { ...v, held: true },
+      newer: null,
+    };
+    expect(
+      await recentlyDeletedIn(stub({ rpc: ok([item]) }).db, W1, null),
+    ).toEqual([item]);
+    expect(
+      await recentlyDeletedIn(stub({ rpc: ok([{}]) }).db, W1, null),
+    ).toBeNull();
+    expect(
+      await historyIn(stub({ rpc: ok(record) }).db, NOTE, true, 3),
+    ).toEqual(record);
+    expect(
+      await historyIn(stub({ rpc: ok(record) }).db, NOTE, true, 1),
+    ).toBeNull();
+    const t = stub({ rpc: ok(OTHER) });
+    expect(await restoreIn(t.db, NOTE, true, 3)).toEqual(OTHER);
+    expect(t.rpc).toHaveBeenCalledWith("restore_private_copy", {
+      p_hive: HIVE,
+      p_source: NOTE,
+      p_archived: true,
+      p_version: 3,
+    });
+    expect(await restoreIn(t.db, NOTE, true, 0)).toBeNull();
+    expect(
+      await restoreIn(stub({ rpc: ok(NOTE) }).db, NOTE, true, 3),
+    ).toBeNull();
+  });
   it("refuses anything that is not a uuid without a query or a session check", async () => {
     const bad: unknown[] = [
       "nope",
@@ -334,7 +430,7 @@ describe("deleteNoteIn", () => {
     ];
     for (const id of bad) {
       const t = stub();
-      expect(await deleteNoteIn(t.db, id)).toEqual({ ok: false });
+      expect(await deleteNoteIn(t.db, id, token, true)).toEqual({ ok: false });
       expect(t.from).not.toHaveBeenCalled();
       expect(t.rpc).not.toHaveBeenCalled();
       expect(t.auth.getUser).not.toHaveBeenCalled();
@@ -343,12 +439,14 @@ describe("deleteNoteIn", () => {
 
   it("is not ok without a session, and sends no query", async () => {
     const t = stub({ user: null });
-    expect(await deleteNoteIn(t.db, NOTE)).toEqual({ ok: false });
+    expect(await deleteNoteIn(t.db, NOTE, token, true)).toEqual({ ok: false });
     expect(t.from).not.toHaveBeenCalled();
   });
 
   it("is not ok when no row was deleted: not the person's, or already gone", async () => {
-    expect(await deleteNoteIn(stub({ write: ok([]) }).db, NOTE)).toEqual({
+    expect(
+      await deleteNoteIn(stub({ rpc: ok([]) }).db, NOTE, token, true),
+    ).toEqual({
       ok: false,
     });
   });
@@ -367,7 +465,9 @@ describe("deleteNoteIn", () => {
       [NOTE],
     ];
     for (const data of answers)
-      expect(await deleteNoteIn(stub({ write: ok(data) }).db, NOTE)).toEqual({
+      expect(
+        await deleteNoteIn(stub({ rpc: ok(data) }).db, NOTE, token, true),
+      ).toEqual({
         ok: false,
       });
   });
@@ -375,7 +475,7 @@ describe("deleteNoteIn", () => {
   it("is not ok when the database refuses, logging only code and message", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const t = stub({
-      write: {
+      rpc: {
         // A row beside an error is still a failure.
         data: [{ id: NOTE }],
         error: {
@@ -385,7 +485,7 @@ describe("deleteNoteIn", () => {
         },
       },
     });
-    expect(await deleteNoteIn(t.db, NOTE)).toEqual({ ok: false });
+    expect(await deleteNoteIn(t.db, NOTE, token, true)).toEqual({ ok: false });
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith(
       "deleteNote failed",

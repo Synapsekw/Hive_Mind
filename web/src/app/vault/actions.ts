@@ -35,9 +35,14 @@ import { openNoteIn } from "./load-vault";
 import {
   addTopicIn,
   deleteNoteIn,
+  deletePreviewIn,
+  historyIn,
+  recentlyDeletedIn,
+  restoreIn,
   detachTopicIn,
   previewIn,
   releaseIn,
+  reviewIn,
   saveFolderIn,
   saveNoteIn,
   unlinkIn,
@@ -93,12 +98,42 @@ export async function saveFolder(
   );
 }
 
-export async function release(noteId: string): Promise<Result> {
-  return withSession<Result>({ ok: false }, (db) => releaseIn(db, noteId));
+export async function reviewNote(noteId: string) {
+  return withSession(null, (db) => reviewIn(db, noteId));
+}
+export async function release(noteId: string, token: string): Promise<Result> {
+  return withSession<Result>({ ok: false }, (db) =>
+    releaseIn(db, noteId, token),
+  );
 }
 
-export async function deleteNote(noteId: string): Promise<Result> {
-  return withSession<Result>({ ok: false }, (db) => deleteNoteIn(db, noteId));
+export async function deletePreview(id: string) {
+  return withSession(null, (db) => deletePreviewIn(db, id));
+}
+export async function recentlyDeleted(
+  workspace: string,
+  after: import("../../vault/types").ArchivedNote | null,
+) {
+  return withSession(null, (db) => recentlyDeletedIn(db, workspace, after));
+}
+export async function history(
+  id: string,
+  archived: boolean,
+  version: number | null,
+) {
+  return withSession(null, (db) => historyIn(db, id, archived, version));
+}
+export async function restore(id: string, archived: boolean, version: number) {
+  return withSession(null, (db) => restoreIn(db, id, archived, version));
+}
+export async function deleteNote(
+  noteId: string,
+  token: string,
+  keep: boolean,
+): Promise<Result> {
+  return withSession<Result>({ ok: false }, (db) =>
+    deleteNoteIn(db, noteId, token, keep),
+  );
 }
 
 export async function unlink(linkId: string): Promise<Result> {

@@ -508,11 +508,11 @@ test("held notes are listed and can be released", async ({ page }) => {
     DATA.notes.filter((n) => n.quarantined).length,
   );
   const preview = page.getByRole("region", { name: "Note" });
-  await expect(preview).toContainText(
-    "This note was written by a self-hosted agent.",
-  );
-  await preview.getByRole("button", { name: "Release" }).click();
-  expect(await calls(page)).toEqual([{ name: "release", args: [HELD] }]);
+  await expect(preview).toContainText("Who can read it after release");
+  await preview.getByRole("button", { name: "Release revision 1" }).click();
+  expect(await calls(page)).toEqual([
+    { name: "release", args: [HELD, "a".repeat(64)] },
+  ]);
 });
 
 test("the shared tab groups colleagues' notes and offers no control", async ({
@@ -667,7 +667,7 @@ test("your own note has Delete in its menu, a held one too; a colleague's has no
 
   await open(page, `?note=${HELD}`);
   await expect(
-    preview(page).getByRole("button", { name: "Release" }),
+    preview(page).getByRole("button", { name: "Release revision 1" }),
   ).toBeVisible();
   await moreButton(page).click();
   await expect(deleteButton(page)).toBeVisible();
@@ -791,7 +791,9 @@ test("a burst of presses on the question's Delete deletes nothing; a later one d
 
   await page.mouse.click(x, y);
   await expect(status(page)).toHaveText(DELETED);
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
   await expect(noteLinks(page).filter({ hasText: "Readme" })).toHaveCount(0);
 });
 
@@ -808,7 +810,9 @@ test("a second, deliberate Delete removes the note", async ({ page }) => {
   });
   await expect(status(page)).toHaveText(DELETED);
   await expect(status(page)).toBeVisible();
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
   // The note is closed and out of the list.
   await expect(page).not.toHaveURL(/note=/);
   await expect(preview(page).getByRole("heading", { level: 2 })).toHaveText(
@@ -825,7 +829,9 @@ test("a second, deliberate Delete removes the note", async ({ page }) => {
   expect(await inList(page)).toBe(true);
   await expect(status(page)).toHaveText(DELETED);
   await expect(status(page)).toBeVisible();
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("the line that says a note was deleted stays until it is dismissed", async ({
@@ -894,7 +900,9 @@ test("a refused delete says so, keeps the note and closes the question", async (
   await expect(openTitle(page, "Readme")).toBeVisible();
   await expect(page).toHaveURL(/note=/);
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length);
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
   // It is said once, and stays through the re-read.
   await page.waitForLoadState("networkidle");
   await expect(page.getByText(DELETE_FAILED)).toHaveCount(1);
@@ -919,11 +927,15 @@ test("while a delete runs, neither answer nor Escape does anything", async ({
   await expect(question(page)).toHaveAttribute("aria-busy", "true");
   await expect(openTitle(page, "Readme")).toBeVisible();
   await expect(status(page)).toHaveText("");
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 
   await expect(status(page)).toHaveText(DELETED);
   await expect(noteLinks(page).filter({ hasText: "Readme" })).toHaveCount(0);
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("a note opened while a delete runs stays open", async ({ page }) => {
@@ -948,7 +960,9 @@ test("a note opened while a delete runs stays open", async ({ page }) => {
   ).toHaveAttribute("aria-current", "page");
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length - 1);
   await expect(status(page)).toHaveText(DELETED);
-  expect(await writes(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await writes(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("a delete refused after another note was opened says so beside that note", async ({
@@ -970,7 +984,9 @@ test("a delete refused after another note was opened says so beside that note", 
   await expect(openTitle(page, "Client list")).toBeVisible();
   await expect(status(page)).toHaveText(DELETE_FAILED);
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length);
-  expect(await writes(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await writes(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("deleting the only note a filter lists leaves the empty list and a focused tab", async ({
@@ -1079,7 +1095,7 @@ test("by keyboard: the topics and ⋯ follow the sharing control; Delete note as
   await page.keyboard.press("Enter");
   await expect(status(page)).toHaveText(DELETED);
   expect(await calls(page)).toEqual([
-    { name: "deleteNote", args: [INTERVIEW_1] },
+    { name: "deleteNote", args: [INTERVIEW_1, "c".repeat(64), true] },
   ]);
 });
 
@@ -3309,7 +3325,17 @@ test("with no note open the vault shows its summary", async ({ page }) => {
   await expect(pane.getByRole("heading", { level: 2 })).toHaveText(
     DATA.workspaces[0]!.name,
   );
-  await expect(pane).toContainText(/\d+\s*notes/);
+  const owned = DATA.notes.filter(
+    (n) => n.workspace_id === DATA.workspaces[0]!.id,
+  );
+  const noteCount = pane
+    .locator("dl > div")
+    .filter({ hasText: /^notes/ })
+    .locator("dd");
+  await expect(noteCount).toHaveText(String(owned.length));
+  await expect(pane).toContainText(
+    `${owned.filter((n) => n.quarantined).length} revisions are waiting for your review.`,
+  );
   await expect(pane.getByRole("link")).toHaveCount(6);
 });
 
@@ -3461,4 +3487,42 @@ test("equal names have distinct recipient previews and Shared with me groups", a
   await expect(
     list.getByRole("heading", { name: "Alex · 000003" }),
   ).toBeVisible();
+});
+
+test("revision history compares an edit and restores a private copy", async ({
+  page,
+}) => {
+  await open(page, `?note=${README}`);
+  await moreButton(page).click();
+  await page.getByRole("button", { name: "Revision history" }).click();
+  const dialog = page.getByRole("dialog", { name: "Revision history" });
+  await expect(dialog).toContainText("Revision 2");
+  await expect(dialog.locator("del")).toContainText("Before");
+  await dialog.getByRole("button", { name: "Older" }).click();
+  await expect(dialog).toContainText("Revision 1");
+  await dialog.getByRole("button", { name: "Restore private copy" }).click();
+  await expect(dialog).toContainText("Private copy restored");
+  expect(await calls(page)).toEqual([
+    { name: "restore", args: [README, false, 1] },
+  ]);
+});
+
+test("the deletion preview lists consequences and the archive is reachable without opening another note", async ({
+  page,
+}) => {
+  await open(page, `?note=${README}`);
+  await askDelete(page);
+  await expect(preview(page)).toContainText("Plan.pdf");
+  await expect(preview(page)).toContainText("Ahmed");
+  await expect(
+    preview(page).getByRole("checkbox", { name: /30 days/ }),
+  ).toBeChecked();
+  await page.waitForTimeout(600);
+  await deleteButton(page).click();
+  await expect(status(page)).toHaveText(DELETED);
+  await page.getByRole("button", { name: "Recently deleted" }).click();
+  const dialog = page.getByRole("dialog", { name: "Recently deleted" });
+  await dialog.getByRole("button", { name: /Readme/ }).click();
+  await dialog.getByRole("button", { name: "Restore private copy" }).click();
+  await expect(dialog).toContainText("Private copy restored");
 });

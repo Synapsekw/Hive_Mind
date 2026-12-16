@@ -7,7 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Opening, Result } from "../../inbox/types";
 import { createServerSupabase } from "../../lib/supabase/server";
-import { releaseIn } from "../vault/write";
+
 import { openingIn, respondIn } from "./write";
 
 async function withSession(
@@ -26,10 +26,6 @@ export async function respondToLink(
   accept: boolean,
 ): Promise<Result> {
   return withSession((db) => respondIn(db, id, accept));
-}
-
-export async function releaseNote(id: string): Promise<Result> {
-  return withSession((db) => releaseIn(db, id));
 }
 
 export async function noteOpening(id: string): Promise<Opening> {
