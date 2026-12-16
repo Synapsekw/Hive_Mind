@@ -9,6 +9,7 @@ related:
   [
     "[[2026-12-16-1513-personal-plan-session-capture]]",
     "[[2026-12-16-gotcha-12-cowork-folder-access-and-hooks]]",
+    "[[2026-12-16-1711-private-mac-capture-preview]]",
   ]
 ---
 
