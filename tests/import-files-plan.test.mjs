@@ -6,13 +6,26 @@ import { dirname, join } from "node:path";
 import {
   chooseHome,
   collectMentions,
+  DELIVERABLE_EXTENSIONS,
   fileIndex,
   findMentions,
   findPathMentions,
+  isClutter,
+  isDeliverable,
   mimeFor,
+  nearestHome,
+  notesByFolder,
+  planBackfill,
+  planDeliverables,
   planFiles,
+  planPrune,
+  previewFor,
+  previewKey,
   resolveTarget,
+  SKIP_EXTENSIONS,
+  SKIP_SEGMENTS,
   storageKey,
+  UPLOADS_PATH,
   walkVault,
 } from "../scripts/import-files/plan.mjs";
 
@@ -224,6 +237,8 @@ test("planFiles: upload, add refs, already there, changed, too big, no note", ()
       name: "a.pdf",
       homeId: "1",
       refIds: ["2"],
+      sourcePath: "a.pdf",
+      fileDate: null,
     },
     {
       do: "add-refs",
@@ -285,7 +300,11 @@ test("walkVault skips dot paths and big notes, applies include/exclude to files"
     r.notes.map((n) => n.path),
     ["n.md"],
   );
-  assert.deepEqual(r.files, [{ path: "a.pdf", size: 4 }]);
+  assert.deepEqual(
+    r.files.map(({ path, size }) => ({ path, size })),
+    [{ path: "a.pdf", size: 4 }],
+  );
+  assert.equal(typeof r.files[0].mtime, "number");
 });
 
 const found = (body, paths, note = "z.md") =>
@@ -497,4 +516,300 @@ test("findMentions: a backtick span that is a file's lowercase name counts even 
     findMentions("`python3 extract.py`", exts, { byName: named }),
     [{ target: "python3 extract.py", how: "name" }],
   );
+});
+
+test("the skip list, deliverable extensions and skip segments are the spec's", () => {
+  assert.deepEqual(
+    [...SKIP_EXTENSIONS].sort(),
+    "py sh bat command service conf yaml yml json js mjs css wasm map ttf otf woff woff2 tgz gz zip rar 7z skill canvas"
+      .split(" ")
+      .sort(),
+  );
+  assert.deepEqual(
+    [...DELIVERABLE_EXTENSIONS].sort(),
+    "html htm pdf pptx ppt docx doc xlsx xls csv".split(" ").sort(),
+  );
+  assert.deepEqual([...SKIP_SEGMENTS].sort(), [
+    "_source",
+    "_superseded",
+    "assets",
+    "build",
+    "dist",
+    "node_modules",
+  ]);
+  assert.equal(UPLOADS_PATH, "Uploads.md");
+});
+
+test("isClutter goes by extension, in any case", () => {
+  for (const p of [
+    "a/run.py",
+    "x/B.JSON",
+    "deck/app.js",
+    "f.woff2",
+    "a.7z",
+    "s.skill",
+  ])
+    assert.equal(isClutter(p), true, p);
+  for (const p of ["a/deck.html", "a.pdf", "notes.md", "jsons/a.pdf", "noext"])
+    assert.equal(isClutter(p), false, p);
+});
+
+test("planFiles skips a mentioned clutter file and gives uploads their source and date", () => {
+  const mtime = Date.UTC(2024, 4, 1, 10);
+  const actions = planFiles({
+    files: [
+      { path: "o/build.py", size: 3, mtime },
+      { path: "o/deck.html", size: 5, mtime },
+    ],
+    byFile: new Map([
+      ["o/build.py", [{ note: "n.md", full: true }]],
+      ["o/deck.html", [{ note: "n.md", full: true }]],
+    ]),
+    hiveNotes: new Map([["n.md", { id: "1", created_at: "2020-01-01" }]]),
+    existing: new Map(),
+    memberId: "m",
+    workspaceId: "w",
+  });
+  assert.deepEqual(actions, [
+    { do: "skip", path: "o/build.py", reason: "clutter", size: 3 },
+    {
+      do: "upload",
+      path: "o/deck.html",
+      key: "m/w/o/deck.html",
+      size: 5,
+      mime: "text/html",
+      name: "deck.html",
+      homeId: "1",
+      refIds: [],
+      sourcePath: "o/deck.html",
+      fileDate: "2024-05-01T10:00:00.000Z",
+    },
+  ]);
+});
+
+test("a path over 1,024 characters is skipped, never given as a source path", () => {
+  const path = `${"d/".repeat(600)}x.pdf`;
+  const files = [{ path, size: 1 }];
+  const hiveNotes = new Map([
+    ["outputs/n.md", { id: "n", created_at: "2024" }],
+  ]);
+  const a = planFiles({
+    files,
+    byFile: new Map([[path, [{ note: "outputs/n.md", full: true }]]]),
+    hiveNotes,
+    existing: new Map(),
+    memberId: "m",
+    workspaceId: "w",
+  });
+  assert.deepEqual(a, [{ do: "skip", path, reason: "path too long", size: 1 }]);
+  const b = planDeliverables({
+    files: [{ path: `outputs/${path}`, size: 1 }],
+    byFile: new Map(),
+    hiveNotes,
+    existing: new Map(),
+    memberId: "m",
+    workspaceId: "w",
+    folder: "outputs",
+    uploadsId: "u",
+  });
+  assert.equal(b[0].reason, "path too long");
+  assert.deepEqual(
+    planBackfill({
+      files,
+      existing: new Map([
+        [
+          storageKey("m", "w", path),
+          { id: "x", source_path: null, file_date: null },
+        ],
+      ]),
+      memberId: "m",
+      workspaceId: "w",
+    }),
+    [],
+  );
+});
+
+test("isDeliverable: under the folder, a document extension, no skip segment", () => {
+  for (const p of [
+    "outputs/a.pdf",
+    "outputs/decks/Aldar/deck.HTML",
+    "Outputs/p/q.xlsx",
+    "outputs/x.csv",
+    "outputs/old.ppt",
+  ])
+    assert.equal(isDeliverable(p, "outputs"), true, p);
+  for (const p of [
+    "sources/a.pdf",
+    "outputs-old/a.pdf",
+    "outputs/a.png",
+    "outputs/a.json",
+    "outputs/deck/_source/a.pdf",
+    "outputs/deck/_Superseded/a.pdf",
+    "outputs/site/node_modules/x/readme.html",
+    "outputs/site/dist/index.html",
+    "outputs/site/build/index.html",
+    "outputs/deck/assets/logo.pdf",
+  ])
+    assert.equal(isDeliverable(p, "outputs"), false, p);
+});
+
+test("nearestHome: oldest note in the folder, then the nearest ancestor, never the vault's top, then Uploads", () => {
+  const folders = notesByFolder(
+    new Map([
+      ["outputs/decks/Aldar/b.md", { id: "b", created_at: "2024-02-01" }],
+      ["outputs/decks/Aldar/a.md", { id: "a", created_at: "2024-02-01" }],
+      ["outputs/decks/Aldar/old.md", { id: "old", created_at: "2023-01-01" }],
+      ["outputs/proposals/p.md", { id: "p", created_at: "2024-01-01" }],
+      ["readme.md", { id: "top", created_at: "2000-01-01" }],
+    ]),
+  );
+  assert.deepEqual(nearestHome("outputs/decks/Aldar/x.pdf", folders, "u"), {
+    id: "old",
+    note: "outputs/decks/Aldar/old.md",
+  });
+  assert.deepEqual(
+    nearestHome("outputs/proposals/sub/deep/x.pdf", folders, "u"),
+    {
+      id: "p",
+      note: "outputs/proposals/p.md",
+    },
+  );
+  assert.deepEqual(nearestHome("outputs/loose.docx", folders, "u"), {
+    id: "u",
+    note: "Uploads.md",
+  });
+  assert.equal(nearestHome("outputs/loose.docx", folders, null), null);
+  const tie = notesByFolder(
+    new Map([
+      ["d/b.md", { id: "b", created_at: "2024-02-01" }],
+      ["d/a.md", { id: "a", created_at: "2024-02-01" }],
+    ]),
+  );
+  assert.equal(nearestHome("d/x.pdf", tie, null).id, "a");
+});
+
+test("planDeliverables: unmentioned documents only, homed by folder, already-there and too-big skipped", () => {
+  const mtime = Date.UTC(2024, 0, 2);
+  const files = [
+    { path: "outputs/decks/a.html", size: 5, mtime },
+    { path: "outputs/decks/mentioned.pdf", size: 5, mtime },
+    { path: "outputs/decks/there.pdf", size: 5, mtime },
+    { path: "outputs/decks/huge.pdf", size: 3_000_000_000, mtime },
+    { path: "outputs/decks/_source/raw.pdf", size: 5, mtime },
+    { path: "outputs/data.json", size: 5, mtime },
+    { path: "sources/s.pdf", size: 5, mtime },
+  ];
+  const actions = planDeliverables({
+    files,
+    byFile: new Map([
+      ["outputs/decks/mentioned.pdf", [{ note: "n.md", full: true }]],
+    ]),
+    hiveNotes: new Map([
+      ["outputs/decks/n.md", { id: "n", created_at: "2024-01-01" }],
+    ]),
+    existing: new Map([["m/w/outputs/decks/there.pdf", { id: "t" }]]),
+    memberId: "m",
+    workspaceId: "w",
+    folder: "outputs",
+    uploadsId: "u",
+  });
+  assert.deepEqual(actions, [
+    {
+      do: "upload",
+      path: "outputs/decks/a.html",
+      key: "m/w/outputs/decks/a.html",
+      size: 5,
+      mime: "text/html",
+      name: "a.html",
+      homeId: "n",
+      refIds: [],
+      sourcePath: "outputs/decks/a.html",
+      fileDate: "2024-01-02T00:00:00.000Z",
+      deliverable: true,
+    },
+    {
+      do: "skip",
+      path: "outputs/decks/huge.pdf",
+      reason: "too big",
+      size: 3_000_000_000,
+    },
+    {
+      do: "skip",
+      path: "outputs/decks/there.pdf",
+      reason: "already there",
+      size: 5,
+    },
+  ]);
+});
+
+test("planBackfill lists only rows whose source or date differ; the same values twice list nothing", () => {
+  const mtime = Date.UTC(2024, 0, 2, 3, 4, 5, 678) + 0.25;
+  const files = [
+    { path: "a/x.pdf", size: 1, mtime },
+    { path: "a/y.pdf", size: 1, mtime },
+    { path: "a/z.pdf", size: 1, mtime },
+    { path: "a/new.pdf", size: 1, mtime },
+  ];
+  const existing = new Map([
+    ["m/w/a/x.pdf", { id: "x", source_path: null, file_date: null }],
+    [
+      "m/w/a/y.pdf",
+      {
+        id: "y",
+        source_path: "a/y.pdf",
+        file_date: "2024-01-02T03:04:05.678+00:00",
+      },
+    ],
+    [
+      "m/w/a/z.pdf",
+      {
+        id: "z",
+        source_path: "a/z.pdf",
+        file_date: "2023-01-01T00:00:00+00:00",
+      },
+    ],
+  ]);
+  assert.deepEqual(
+    planBackfill({ files, existing, memberId: "m", workspaceId: "w" }),
+    [
+      {
+        fileId: "x",
+        path: "a/x.pdf",
+        sourcePath: "a/x.pdf",
+        fileDate: "2024-01-02T03:04:05.678Z",
+      },
+      {
+        fileId: "z",
+        path: "a/z.pdf",
+        sourcePath: "a/z.pdf",
+        fileDate: "2024-01-02T03:04:05.678Z",
+      },
+    ],
+  );
+});
+
+test("planPrune picks the clutter by name; previewFor and previewKey name the copy", () => {
+  const rows = [
+    { id: "1", name: "tool.py" },
+    { id: "2", name: "deck.html" },
+    { id: "3", name: "bundle.TGZ" },
+  ];
+  assert.deepEqual(
+    planPrune(rows).map((r) => r.id),
+    ["1", "3"],
+  );
+  for (const [p, kind] of [
+    ["a.pptx", "pdf"],
+    ["a.ppt", "pdf"],
+    ["a.DOCX", "pdf"],
+    ["a.doc", "pdf"],
+    ["a.xlsx", "pdf"],
+    ["a.xls", "pdf"],
+    ["a.html", "html"],
+    ["a.htm", "html"],
+    ["a.pdf", null],
+    ["a.csv", null],
+  ])
+    assert.equal(previewFor(p), kind, p);
+  assert.equal(previewKey("m", "w", "f1", "pdf"), "m/w/.previews/f1.pdf");
 });

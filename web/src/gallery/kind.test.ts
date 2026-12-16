@@ -7,6 +7,7 @@ import {
   PDF_VIEW_MAX,
   TEXT_VIEW_MAX,
   THUMB_MAX,
+  WEB_VIEW_MAX,
 } from "./kind";
 
 describe("fileKind", () => {
@@ -29,5 +30,6 @@ describe("the caps", () => {
     expect(PDF_THUMB_MAX).toBe(5 * 1024 * 1024);
     expect(PDF_VIEW_MAX).toBe(25 * 1024 * 1024);
     expect(TEXT_VIEW_MAX).toBe(512 * 1024);
+    expect(WEB_VIEW_MAX).toBe(60 * 1024 * 1024);
   });
 });

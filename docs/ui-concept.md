@@ -469,11 +469,14 @@ Keyboard focus brightens its accents. These pages have no workspace navigation.
   counts: attached, already attached, notes with no topic. A folder import runs it by itself as
   its last stage. In a hive with no topics it says where topics come from.
 
-- **Gallery** — the files you may read, grouped by agent session (default) or as a flat grid;
-  a toolbar picker for scopes and folders, a panel for selected file details and filters
-  for type, date, session, agent and owner. **Filters** shows the active count even when
-  collapsed. Dragging a file reveals the folder targets. A full-window viewer opens images, PDFs (pdf.js, in
-  the browser), text, Markdown and CSV; PPTX and XLSX download only. Files are uploaded from the
+- **Gallery** — the files you may read, grouped by agent session (default), as a flat grid or,
+  when the workspace has vault files, by vault folder (newest first by the file's date on disk);
+  a toolbar picker for scopes, the vault's folder tree and your own folders, a panel for selected
+  file details and filters for type, date, session, agent and owner. **Filters** shows the active
+  count even when collapsed. Dragging a file reveals the folder targets. A full-window viewer
+  opens images, PDFs (pdf.js, in the browser), text, Markdown, CSV, video and audio, HTML pages in
+  a sandboxed frame, and Office files through the PDF copy the import makes (without a copy they
+  download only). Files are uploaded from the
   browser, moved between folders by drag, and re-homed to another note from the panel. Sharing
   always follows the home note.
 - **Chat** — conversations on the left, the thread in the centre panel with source chips under

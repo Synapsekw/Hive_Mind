@@ -9,8 +9,14 @@ import { FindMemory } from "../shell/FindMemory";
 // files: no request. Only when more files exist than are loaded and a server-side filter is on
 // (`needsServer`) is the server asked, once per change after a 250 ms pause; an answer to an
 // earlier change, or one arriving after the server filter is gone, is dropped. A server answer
-// pages like the unfiltered list: "Load more" asks for the same filter after its last file. Every write goes through `actions`; the database decides what it
-// may do, and the screen changes only when the server agrees.
+// pages like the unfiltered list: "Load more" asks for the same filter after its last file.
+// A vault folder whose whole answer is in (asked without kinds or dates, no next page) answers
+// its type chips, date chips, name search and sort here, with no further request.
+//
+// The first view is the grid by vault folder (outputs first) when the hive has vault files, the
+// session view otherwise; files are shown and sorted by their own date, newest first. Every write
+// goes through `actions`; the database decides what it may do, and the screen changes only when
+// the server agrees.
 import {
   useEffect,
   useCallback,
@@ -29,17 +35,27 @@ import { Facts, FilePanel } from "./FilePanel";
 import { countChips, FilterBar } from "./FilterBar";
 import {
   applyFilters,
+  byVaultFolder,
+  dateOf,
   DEFAULT_FILTERS,
   folderTree,
   groupBySession,
   needsServer,
   scopeCounts,
   toServerFilter,
+  VAULT_PREFIX,
+  vaultOf,
   viewable as canView,
 } from "./filters";
 import { SessionStream } from "./SessionStream";
 import { BrowseFiles } from "./BrowseFiles";
-import { homeSharing, uploadTitle } from "./text";
+import {
+  filesLabel,
+  filesText,
+  homeSharing,
+  sectionTitle,
+  uploadTitle,
+} from "./text";
 import type {
   Cursor,
   Filters,
@@ -54,6 +70,7 @@ import type {
 } from "./types";
 import { UploadDialog } from "./UploadDialog";
 import { useGalleryUrl } from "./useGalleryUrl";
+import { vaultTree } from "./vault-tree";
 import { Viewer } from "./Viewer";
 import s from "./gallery.module.css";
 import library from "../vault/library.module.css";
@@ -95,8 +112,9 @@ function merge(list: GalleryFile[], more: GalleryFile[]): GalleryFile[] {
   return [...list, ...more.filter((f) => !have.has(f.id))];
 }
 
+/** By the file's own date (a vault file's date on disk), newest first. */
 const newestFirst = (a: GalleryFile, b: GalleryFile) =>
-  b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
+  dateOf(b).localeCompare(dateOf(a)) || b.id.localeCompare(a.id);
 
 export function Gallery({
   data,
@@ -126,7 +144,14 @@ export function Gallery({
       m.set(folder_id, (m.get(folder_id) ?? new Set()).add(file_id));
     return withFolders(m, data.files);
   });
-  const [filters, setFilters] = useGalleryUrl();
+  const vaultNodes = useMemo(
+    () => vaultTree(data.vaultFolders ?? []),
+    [data.vaultFolders],
+  );
+  // With vault files the gallery opens as the grid by folder, the deliverables first.
+  const [filters, setFilters] = useGalleryUrl(
+    vaultNodes.length > 0 ? "grid" : "session",
+  );
   const [dragging, setDragging] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const chipCount = countChips(filters);
@@ -165,10 +190,26 @@ export function Gallery({
     [tree],
   );
 
-  // The server is asked only when the loaded files cannot answer.
-  const serverKey = needsServer(filters, next === null)
-    ? JSON.stringify(toServerFilter(filters, now))
-    : null;
+  // The server is asked only when the loaded files cannot answer. A vault folder whose whole
+  // answer is in (asked without kinds or dates, no next page) answers its kind, date and name
+  // narrowing here, with no request.
+  const asServer = toServerFilter(filters, now);
+  const wideKey = JSON.stringify({
+    ...asServer,
+    kinds: [],
+    from: null,
+    to: null,
+  });
+  const settled =
+    asServer.vault !== null &&
+    serverResult?.key === wideKey &&
+    serverResult.next === null
+      ? serverResult
+      : null;
+  const serverKey =
+    settled === null && needsServer(filters, next === null)
+      ? JSON.stringify(asServer)
+      : null;
   useEffect(() => {
     // Every change of the server filter, its clearing included, outdates what is on its way.
     const turn = ++asked.current;
@@ -196,20 +237,36 @@ export function Gallery({
   }, [serverKey]);
 
   // While the server's answer is on its way, the loaded files that match stand in for it.
-  const pool =
-    serverKey !== null && serverResult?.key === serverKey
+  const pool = settled
+    ? settled.files
+    : serverKey !== null && serverResult?.key === serverKey
       ? serverResult.files
       : files;
   // Opening a file or moving through the viewer leaves the visible order intact.
-  const { shown, groups, inOrder, slides } = useMemo(() => {
+  const vaultFolder = vaultOf(filters.folder);
+  const { shown, groups, sections, inOrder, slides } = useMemo(() => {
     const shown = applyFilters(pool, filters, sessions, folderFiles, now);
     const groups =
       filters.view === "session" ? groupBySession(shown, sessions) : null;
+    const sorted = groups ? null : [...shown].sort(newestFirst);
+    // The grid by top vault folder, unless one vault folder is already chosen.
+    const sections =
+      sorted && vaultFolder === null && sorted.some((f) => f.vaultDir != null)
+        ? byVaultFolder(sorted)
+        : null;
     const inOrder = groups
       ? groups.flatMap((g) => g.files)
-      : [...shown].sort(newestFirst);
-    return { shown, groups, inOrder, slides: inOrder.filter(viewable) };
-  }, [pool, filters, sessions, folderFiles, now]);
+      : sections
+        ? sections.flatMap((x) => x.files)
+        : sorted!;
+    return {
+      shown,
+      groups,
+      sections,
+      inOrder,
+      slides: inOrder.filter(viewable),
+    };
+  }, [pool, filters, sessions, folderFiles, now, vaultFolder]);
   const slide = viewing ? slides.findIndex((f) => f.id === viewing) : -1;
   const picked = shown.find((f) => f.id === selected) ?? null;
 
@@ -474,6 +531,7 @@ export function Gallery({
       key={f.id}
       file={f}
       selected={selected === f.id}
+      now={now}
       onSelect={() => {
         if (selected === f.id) showDetails();
         setSelected(f.id);
@@ -516,8 +574,9 @@ export function Gallery({
     );
 
   // Where "Load more" continues: the unfiltered list, or the server's answer to this filter.
-  const moreAfter =
-    serverKey === null
+  const moreAfter = settled
+    ? null
+    : serverKey === null
       ? next
       : serverResult?.key === serverKey
         ? serverResult.next
@@ -572,6 +631,12 @@ export function Gallery({
                   if (!folderFiles(folderId).has(fileId))
                     void toggleFolder(folderId, fileId, true);
                 }}
+                vault={vaultNodes}
+                vaultCapped={data.vaultCapped ?? false}
+                vaultFolder={vaultFolder}
+                onVaultFolder={(path) =>
+                  change({ folder: `${VAULT_PREFIX}${path}` })
+                }
               />
               <div
                 ref={views}
@@ -677,6 +742,33 @@ export function Gallery({
                 </p>
               ) : groups ? (
                 <SessionStream groups={groups} now={now} card={card} />
+              ) : sections ? (
+                <div className={s.stream}>
+                  {sections.map((sec) => {
+                    const title = sectionTitle(sec.folder);
+                    return (
+                      <section
+                        key={sec.folder ?? "-"}
+                        aria-label={title}
+                        className={s.group}
+                      >
+                        <header className={s.groupHead}>
+                          <h3 className={s.groupTitle}>{title}</h3>
+                          <p className={s.groupMeta}>
+                            {filesText(sec.files.length)}
+                          </p>
+                        </header>
+                        <ul
+                          role="list"
+                          aria-label={filesLabel(title)}
+                          className={s.grid}
+                        >
+                          {sec.files.map(card)}
+                        </ul>
+                      </section>
+                    );
+                  })}
+                </div>
               ) : (
                 <ul role="list" aria-label="Files" className={s.grid}>
                   {inOrder.map(card)}

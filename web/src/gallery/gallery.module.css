@@ -1636,6 +1636,55 @@
   }
 }
 
+/* The Vault tree: a disclosure slot, then the row's own button, indented per level. A leaf
+   keeps an empty slot so every name in a level lines up. */
+.vaultRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.twisty {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+span.twisty {
+  cursor: default;
+}
+
+button.twisty:hover {
+  background: var(--fill);
+  color: var(--fg);
+}
+
+.twisty svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.twisty[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.vaultNote {
+  margin: 4px 8px 0 30px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .search,
   .card,
@@ -1645,7 +1694,8 @@
   .secondary,
   .quiet,
   .confirm,
-  .icon {
+  .icon,
+  .twisty svg {
     transition: none;
   }
 

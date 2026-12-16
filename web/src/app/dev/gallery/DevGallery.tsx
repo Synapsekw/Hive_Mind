@@ -13,11 +13,11 @@
 //   slowPage  loadPage answers after 1.5 s
 // loadPage answers as the server does: every filter, newest first, 200 a page after the cursor.
 import { useRef } from "react";
-import { applyFilters, DEFAULT_FILTERS } from "../../../gallery/filters";
 import {
   fixtureArchive,
   fixtureGallery,
   fixtureMore,
+  fixtureVault,
 } from "../../../gallery/fixture";
 import { Gallery } from "../../../gallery/Gallery";
 import { fileKind } from "../../../gallery/kind";
@@ -27,10 +27,10 @@ import type {
   GalleryActions,
   GalleryData,
   GalleryFile,
-  GallerySession,
   NoteChoice,
 } from "../../../gallery/types";
-import { SAMPLES } from "./samples";
+import { answerPage } from "./answer-page";
+import { openSample, PIXEL } from "./open-sample";
 
 declare global {
   interface Window {
@@ -42,43 +42,11 @@ function record(name: string, args: unknown[]) {
   (window.__galleryCalls ??= []).push({ name, args });
 }
 
-/** For an image too large to have a thumbnail: one pixel, as the fixture's thumbnails are. */
-const PIXEL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOomrQAAAM2Aa03DvZDAAAAAElFTkSuQmCC";
-
 /** The Uploads note every person has, as the server makes it on a first upload. */
 const UPLOADS = {
   id: "00000000-0000-4000-8000-000000000d07",
   title: "Uploads",
 };
-
-/**
- * The image a file opens as: its thumbnail, drawn up to the size of a photo. The fixture's
- * thumbnails are one pixel each, which would leave the viewer looking empty; the link is still
- * a PNG data link made from the thumbnail alone.
- */
-function photo(thumb: string, tall: boolean): Promise<string> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = tall ? 1000 : 1600;
-      canvas.height = tall ? 1400 : 1000;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return resolve(thumb);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/png"));
-    };
-    img.onerror = () => resolve(thumb);
-    img.src = thumb;
-  });
-}
-
-/** What a mislabelled "PDF" really holds: a page with a script, declared as a PDF. It must
- * never be drawn. */
-const PAGE = `data:application/pdf,${encodeURIComponent(
-  "<title>pwned</title><h1>mislabelled page</h1><script>try{top.document.title='pwned'}catch(e){}</script>",
-)}`;
 
 let made = 0;
 const newId = (tag: string) =>
@@ -94,6 +62,7 @@ export function DevGallery({
   failFinish,
   many,
   slowPage,
+  vault,
 }: {
   data: GalleryData;
   now: number;
@@ -104,8 +73,10 @@ export function DevGallery({
   failFinish: boolean;
   many: boolean;
   slowPage: boolean;
+  vault: boolean;
 }) {
   const everything = (): GalleryFile[] => [
+    ...(vault ? fixtureVault(now).files : []),
     ...fixtureGallery(now).files,
     ...fixtureMore(now).files,
     ...(many ? fixtureArchive(now) : []),
@@ -144,18 +115,7 @@ export function DevGallery({
   const actions: GalleryActions = {
     openFile: async (id) => {
       record("openFile", [id]);
-      const file = find(id);
-      if (fail || !file) return null;
-      if (file.kind === "pdf")
-        return { url: mislabel ? PAGE : SAMPLES.pdf, kind: "pdf" };
-      if (file.kind === "csv") return { url: SAMPLES.csv, kind: "csv" };
-      if (file.kind === "text") return { url: SAMPLES.text, kind: "text" };
-      if (file.kind === "image")
-        return {
-          url: await photo(file.thumb ?? PIXEL, file.name.includes("plan")),
-          kind: "image",
-        };
-      return null;
+      return openSample(find(id), { fail, mislabel });
     },
     downloadFile: async (id) => {
       record("downloadFile", [id]);
@@ -171,53 +131,7 @@ export function DevGallery({
       record("loadPage", [filter, cursor]);
       if (slowPage) await new Promise((go) => setTimeout(go, 1500));
       if (fail) return null;
-      const sessions = new Map<string, GallerySession>(
-        data.sessions.map((s) => [s.id, s]),
-      );
-      const from = filter.from ? Date.parse(filter.from) : -Infinity;
-      const to = filter.to ? Date.parse(filter.to) : Infinity;
-      const all = applyFilters(
-        everything(),
-        {
-          ...DEFAULT_FILTERS,
-          kinds: filter.kinds,
-          session: filter.session,
-          owner: filter.owner,
-          agent: filter.agent,
-        },
-        sessions,
-        () => new Set(),
-        now,
-      )
-        .filter((f) => {
-          const t = Date.parse(f.created_at);
-          return (
-            t >= from &&
-            t < to &&
-            (!filter.folder || f.folders.includes(filter.folder))
-          );
-        })
-        .sort(
-          (a, b) =>
-            b.created_at.localeCompare(a.created_at) ||
-            b.id.localeCompare(a.id),
-        )
-        .filter(
-          (f) =>
-            !cursor ||
-            f.created_at < cursor.created_at ||
-            (f.created_at === cursor.created_at && f.id < cursor.id),
-        );
-      const files = all.slice(0, 200);
-      const last = files[files.length - 1];
-      return {
-        files,
-        sessions: [],
-        next:
-          all.length > 200 && last
-            ? { created_at: last.created_at, id: last.id }
-            : null,
-      };
+      return answerPage(everything(), data.sessions, filter, cursor, now);
     },
     setHome: async (fileId, noteId) => {
       record("setHome", [fileId, noteId]);

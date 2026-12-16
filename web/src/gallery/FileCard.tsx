@@ -1,11 +1,14 @@
 // One file in a grid: a single button with the thumbnail or a type tile, the name, and a quiet
-// line of size and who can read it. Pressing it selects the file (the panel shows it); Enter on
+// line of size, the file's date (a vault file's date on disk) and who can read it. Pressing it selects the file (the panel shows it); Enter on
 // the selected card, or a double-click, opens the viewer when the file has one. The card can be
 // dragged onto a folder in the file picker.
 import { useState } from "react";
+import { shortDate } from "../vault/format";
+import { dateOf } from "./filters";
 import { SharingMark } from "./icons";
 import { kindLabel } from "./kind";
 import { PdfThumb } from "./preview/PdfThumb";
+import { pdfThumbOf } from "./preview/plan";
 import { sharingText, sizeText } from "./text";
 import type { GalleryFile } from "./types";
 import s from "./gallery.module.css";
@@ -36,7 +39,7 @@ export function Preview({
   const thumb = file.thumb && file.thumb !== broken ? file.thumb : null;
   // A picture on the tile replaces the big sheet; the type then sits in a small corner badge.
   const [drawn, setDrawn] = useState(false);
-  const isPdf = file.kind === "pdf" && !!file.thumb;
+  const isPdf = pdfThumbOf(file);
   const picture = isPdf ? drawn : !!thumb;
   const badge = (
     <span aria-hidden="true" className={s.badge}>
@@ -46,7 +49,8 @@ export function Preview({
   return (
     <span className={s.tile} data-large={large || undefined}>
       {isPdf ? (
-        // A PDF's thumbnail link is the PDF itself: page 1 is drawn over the type tile.
+        // A PDF's thumbnail link is the PDF itself, an Office file's is its PDF copy: page 1 is
+        // drawn over the type tile.
         <>
           {!drawn && <Sheet file={file} />}
           <PdfThumb
@@ -85,14 +89,21 @@ export function FileCard({
   selected,
   onSelect,
   onOpen,
+  now,
 }: {
   file: GalleryFile;
   selected: boolean;
+  /** The screen's clock, so server and client write the same date. */
+  now: number;
   onSelect: () => void;
   /** Opens the viewer; absent when the file has none. */
   onOpen?: () => void;
 }) {
-  const size = sizeText(file.size);
+  const line = [
+    sizeText(file.size),
+    shortDate(dateOf(file), now),
+    sharingText(file),
+  ].filter(Boolean);
   return (
     <li className={s.cell}>
       <button
@@ -120,8 +131,9 @@ export function FileCard({
         </span>
         <span className={s.sharing}>
           <SharingMark file={file} />
-          <span className={s.sharingText}>
-            {[size, sharingText(file)].filter(Boolean).join(" · ")}
+          {/* On a narrow card the end of the line is cut: the whole of it shows on hover. */}
+          <span className={s.sharingText} title={line.join(" · ")}>
+            {line.join(" · ")}
           </span>
         </span>
       </button>

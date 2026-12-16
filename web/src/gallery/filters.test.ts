@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
   applyFilters,
+  byVaultFolder,
+  cleanVaultFolder,
   dateBounds,
+  dateOf,
   DEFAULT_FILTERS,
   folderTree,
   fromQuery,
   groupBySession,
+  inVault,
   needsServer,
   toQuery,
   toServerFilter,
+  vaultOf,
+  viewable,
 } from "./filters";
 import type { Filters, GalleryFile, GallerySession } from "./types";
 
@@ -240,6 +246,7 @@ describe("toServerFilter", () => {
       owner: null,
       agent: "Mac Claude",
       folder: "fold",
+      vault: null,
       from: "2026-11-24T00:00:00.000Z",
       to: "2026-11-25T00:00:00.000Z",
     });
@@ -255,6 +262,7 @@ describe("toServerFilter", () => {
       owner: null,
       agent: null,
       folder: null,
+      vault: null,
       from: null,
       to: null,
     });
@@ -273,6 +281,136 @@ describe("folderTree", () => {
     ).toEqual([
       ["Alpha", ["child"]],
       ["beta", []],
+    ]);
+  });
+});
+
+describe("dates", () => {
+  it("dateOf is the file's own date, else when it was saved", () => {
+    expect(dateOf(f({ created_at: day(3) }))).toBe(day(3));
+    expect(dateOf(f({ created_at: day(3), date: day(400) }))).toBe(day(400));
+  });
+
+  it("the date chips read the file's date, not its upload", () => {
+    const old = f({ name: "old.pdf", created_at: day(0), date: day(90) });
+    const fresh = f({ name: "fresh.pdf", created_at: day(0), date: day(1) });
+    expect(
+      applyFilters(
+        [old, fresh],
+        with_({ date: "week" }),
+        sessions,
+        none,
+        NOW,
+      ).map((x) => x.name),
+    ).toEqual(["fresh.pdf"]);
+  });
+});
+
+describe("viewable", () => {
+  it("opens web pages, video, audio, and Office files that have a PDF copy", () => {
+    for (const kind of [
+      "image",
+      "text",
+      "csv",
+      "web",
+      "video",
+      "audio",
+    ] as const)
+      expect(viewable(f({ kind }))).toBe(true);
+    for (const kind of ["slides", "doc", "sheet"] as const) {
+      expect(viewable(f({ kind }))).toBe(false);
+      expect(viewable(f({ kind, preview: "pdf" }))).toBe(true);
+    }
+    expect(viewable(f({ kind: "pdf", size: 26 * 1024 * 1024 }))).toBe(false);
+    expect(viewable(f({ kind: "other" }))).toBe(false);
+  });
+});
+
+describe("vault folders", () => {
+  it("cleanVaultFolder takes a relative path without '.', '..', '*', backslash or empty parts", () => {
+    expect(cleanVaultFolder("outputs/decks/Aldar")).toBe("outputs/decks/Aldar");
+    expect(cleanVaultFolder("sources/e&")).toBe("sources/e&");
+    for (const bad of [
+      "",
+      "/outputs",
+      "outputs/",
+      "a//b",
+      "a/../b",
+      "./a",
+      "a/*",
+      "a\\b",
+      "x".repeat(1025),
+      7,
+      null,
+    ])
+      expect(cleanVaultFolder(bad)).toBeNull();
+  });
+
+  it("travels in the address as folder=vault:<path> and back", () => {
+    const x = with_({ view: "grid", folder: "vault:outputs/decks" });
+    const q = toQuery(x);
+    expect(new URLSearchParams(q).get("folder")).toBe("vault:outputs/decks");
+    expect(fromQuery(new URLSearchParams(q))).toEqual(x);
+    expect(
+      fromQuery(new URLSearchParams("folder=vault:../etc")).folder,
+    ).toBeNull();
+    expect(vaultOf("vault:outputs")).toBe("outputs");
+    expect(vaultOf("fold")).toBeNull();
+  });
+
+  it("the default view comes from the page; only another view is written", () => {
+    expect(fromQuery(new URLSearchParams(""), "grid").view).toBe("grid");
+    expect(toQuery(with_({ view: "grid" }), "grid")).toBe("");
+    expect(toQuery(with_({ view: "session" }), "grid")).toBe("view=session");
+    expect(fromQuery(new URLSearchParams("view=session"), "grid").view).toBe(
+      "session",
+    );
+  });
+
+  it("narrows to the folder and everything below it, and asks the server by source path", () => {
+    const files = [
+      f({ name: "a", vaultDir: "outputs/decks" }),
+      f({ name: "b", vaultDir: "outputs/decks/Aldar" }),
+      f({ name: "c", vaultDir: "outputs/decks2" }),
+      f({ name: "d", vaultDir: null }),
+      f({ name: "e" }),
+    ];
+    expect(inVault(files[1]!, "outputs/decks")).toBe(true);
+    expect(inVault(files[2]!, "outputs/decks")).toBe(false);
+    const x = with_({ folder: "vault:outputs/decks" });
+    expect(
+      applyFilters(files, x, sessions, none, NOW).map((y) => y.name),
+    ).toEqual(["a", "b"]);
+    expect(needsServer(x, false)).toBe(true);
+    expect(toServerFilter(x, NOW)).toMatchObject({
+      folder: null,
+      vault: "outputs/decks",
+    });
+    expect(toServerFilter(with_({ folder: "fold" }), NOW)).toMatchObject({
+      folder: "fold",
+      vault: null,
+    });
+  });
+
+  it("byVaultFolder: outputs, then sources, then the rest by name, then the vault's top, then the others", () => {
+    const files = [
+      f({ name: "1", vaultDir: null }),
+      f({ name: "2", vaultDir: "admin" }),
+      f({ name: "3", vaultDir: "sources/zain" }),
+      f({ name: "4", vaultDir: "" }),
+      f({ name: "5", vaultDir: "outputs/decks" }),
+      f({ name: "6", vaultDir: "Archive" }),
+      f({ name: "7", vaultDir: "outputs" }),
+    ];
+    expect(
+      byVaultFolder(files).map((s) => [s.folder, s.files.map((x) => x.name)]),
+    ).toEqual([
+      ["outputs", ["5", "7"]],
+      ["sources", ["3"]],
+      ["admin", ["2"]],
+      ["Archive", ["6"]],
+      ["", ["4"]],
+      [null, ["1"]],
     ]);
   });
 });

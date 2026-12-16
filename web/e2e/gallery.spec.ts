@@ -1154,7 +1154,7 @@ const after200 = (ids: GalleryFile[]) => {
       b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
   );
   const last = sorted[199]!;
-  return { created_at: last.created_at, id: last.id };
+  return { at: last.created_at, id: last.id };
 };
 
 test("a filtered answer of more than 200 files pages with Load more", async ({
