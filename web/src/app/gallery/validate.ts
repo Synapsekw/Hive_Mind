@@ -1,6 +1,7 @@
 // Argument checks for the gallery's server actions, which are public endpoints: every value from
 // the browser passes through here before any query. Pure, no I/O. These only reject malformed
 // input; which files a person may read or delete is the database's answer.
+import { KINDS } from "../../gallery/kind";
 import type { Cursor, Kind, ServerFilter } from "../../gallery/types";
 import { isUuid } from "../vault/validate";
 
@@ -24,17 +25,6 @@ export function cleanCursor(v: unknown): Cursor | null {
     return null;
   return { created_at, id };
 }
-
-const KINDS: readonly Kind[] = [
-  "image",
-  "pdf",
-  "slides",
-  "sheet",
-  "doc",
-  "text",
-  "csv",
-  "other",
-];
 
 /** The most ids a filter, a folder add or a page names in one request. */
 export const MAX_IDS = 200;

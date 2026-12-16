@@ -4,7 +4,7 @@ The development fixtures contain synthetic notes and never need a hosted session
 
 ## Before promoting the app
 
-- Reconcile database history first. In particular, compare the remote Gallery migration `20261215112035` against the separate Gallery task. Do not apply the migrations out of order.
+- Reconcile database history first. The Gallery migration `20261215112035` is already present on the original hosted project. Confirm a linked dry run lists only the intended pending files. Never replay Gallery or change the applied migration history.
 - Rehearse the schema changes in a disposable environment. Use two ordinary test members, two workspaces and one extra member without permission. Use only test accounts and synthetic notes. The migration files live under `supabase/migrations/`.
 - Upgrade MCP clients with the server. Reuse one `operation_id` per logical append, pass `expected_version` on replacement and supply a different `conversation_id` for each conversation sharing a local process. Refresh tool definitions before testing.
 - Existing sync devices need a new key and a one-time folder review. Keep the previous device active until its replacement confirms storage. Check desktop signing, installation and Stop on a clean Mac before advertising a download.
