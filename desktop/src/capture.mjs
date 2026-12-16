@@ -18,7 +18,13 @@ import {
   verify,
   checkIdentity,
 } from "../../scripts/mac-capture/queue.mjs";
-import { coworkPrompt, prepare } from "../../scripts/mac-capture/client.mjs";
+import { coworkPrompt } from "../../scripts/mac-capture/client.mjs";
+import {
+  installProject,
+  projectStatus,
+  collectProject,
+  deliverProject,
+} from "./codex-project.mjs";
 import { acquireLock } from "../../sync/src/lock.ts";
 
 const actions = new Set([
@@ -63,6 +69,7 @@ export function captureEngine({
   login,
   execute,
   hook,
+  inspectTurn,
   changed = () => {},
 }) {
   const pointer = join(root, ".last");
@@ -81,11 +88,12 @@ export function captureEngine({
     }
   }
   function view() {
-    const s = p ? status(p) : {};
+    const s = p?.native ? projectStatus(p) : p ? status(p) : {};
     return {
       id: p?.id,
       client: p?.client,
       folder: p?.folder,
+      chats: s.chats,
       note: s.note,
       active,
       busy,
@@ -153,6 +161,34 @@ export function captureEngine({
     { check = false, run = false, expected, initial } = {},
   ) {
     await locked(signal, async () => {
+      if (p.client === "codex") {
+        issue =
+          "Check the reviewed project hooks and the marked folder. Legacy projects require the new hook.";
+        if (!p.native) throw Error("Legacy pilot");
+        const count = projectStatus(p).prompts;
+        const s = await collectProject(p, inspectTurn, signal);
+        if (count !== s.prompts || !s.complete || check) verified = 0;
+        if (!s.pending && !check) return;
+        if (
+          !check &&
+          !p.native.chats.some((c) => c.events.some((e) => !e.receipt))
+        )
+          return;
+        const sink = initial || (await authorize(signal));
+        checkIdentity(p, sink);
+        busy = check ? "Verifying" : "Saving to Hive";
+        changed();
+        issue = check
+          ? "Check the total expected turns across all chats and any capture gaps."
+          : "Delivery pending. Check the connection and retry.";
+        verified = await deliverProject(
+          p,
+          sink,
+          signal,
+          check ? expected : undefined,
+        );
+        return;
+      }
       const s = inspect();
       if (check) verified = 0;
       if (!s.pending && !check && !run && !initial) return;
@@ -222,7 +258,7 @@ export function captureEngine({
       if (existsSync(q) && lstatSync(q).isSymbolicLink())
         throw Error("Invalid queue");
       const next = createPilot(root, client, sink.me);
-      if (client === "codex") prepare(next, hook);
+      if (client === "codex") installProject(next, hook);
       const tmp = join(next.state, "current");
       writeFileSync(tmp, next.id, { flag: "wx", mode: 0o600 });
       renameSync(tmp, pointer);

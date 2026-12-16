@@ -66,7 +66,12 @@ test("the isolated capture panel and local hooks ship in the app", () => {
   assert.ok(!preload.includes("hiveCapture"));
   assert.match(bridge, /hiveCapture/);
   assert.match(preview, /capture\.html/);
-  assert.match(readFileSync(dir + "/dist/hook.py", "utf8"), /UserPromptSubmit/);
+  assert.match(preview, /thread\/turns\/list/);
+  assert.ok(!main.includes("thread/turns/list"));
+  assert.match(
+    readFileSync(dir + "/dist/project-hook.py", "utf8"),
+    /UserPromptSubmit/,
+  );
   assert.equal(
     readFileSync(dir + "/build/icon.icns").toString("ascii", 0, 4),
     "icns",

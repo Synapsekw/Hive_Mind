@@ -53,8 +53,9 @@ const resources = [
   "capture.css",
   "capture-view.js",
   "capture.png",
-  "hook.py",
+  "project-hook.py",
 ];
+rmSync("dist/hook.py", { force: true });
 if (preview) {
   await build({
     ...common,
@@ -62,12 +63,7 @@ if (preview) {
     outfile: "dist/capture-preload.cjs",
   });
   for (const file of resources) {
-    const source =
-      file === "hook.py"
-        ? "../scripts/mac-capture/"
-        : file === "capture.png"
-          ? "build/"
-          : "src/";
+    const source = file === "capture.png" ? "build/" : "src/";
     copyFileSync(source + file, "dist/" + file);
   }
 } else {

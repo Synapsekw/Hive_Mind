@@ -32,7 +32,7 @@ node scripts/mac-capture/pilot.mjs verify ID 2
 
 Expect one note, two prompts, two final replies and two file versions. The wrapper sends stdin to the bundled Codex executable or `codex` on PATH, resumes the exact recorded thread and reads the JSON event stream. It ignores user configuration and passes a limited environment. An unconfirmed final reply leaves an incomplete turn. Each command scans the folder at the end of the run.
 
-For an experimental desktop trial, run `node scripts/mac-capture/pilot.mjs new codex`, then `node scripts/mac-capture/pilot.mjs watch ID`. Open only the new folder as a local Codex project. Review its `.codex/hooks.json` and Python hook before trusting it in the client. Test one synthetic turn, check the counters and verify as above. The desktop adapter has fixture tests. The live Codex trial used the CLI.
+For an experimental desktop trial, run `node scripts/mac-capture/pilot.mjs new codex`, then `node scripts/mac-capture/pilot.mjs watch ID`. Open only the new folder as a local Codex project. Review its `.codex/hooks.json` and Python hook before trusting it in the client. Test one synthetic turn, check the counters and verify as above. This CLI prototype still binds a folder to the first hook session, which can be a background request. Use the [private desktop preview](../../desktop/README.md#start-chats-directly-in-codex) for multi-chat Codex capture and independent turn checks. Avoid running the CLI worker on a desktop project.
 
 ## Checking delivery and stopping
 

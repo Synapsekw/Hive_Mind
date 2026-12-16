@@ -15,13 +15,15 @@ import { join, extname } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 export const hash = (b) => createHash("sha256").update(b).digest("hex");
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
-const isId = (x) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x);
+export const isId = (x) =>
+  /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x);
 const write = (path, bytes) => {
   const tmp = path + "." + randomUUID() + ".tmp";
   writeFileSync(tmp, bytes, { mode: 0o600, flag: "wx" });
   renameSync(tmp, path);
 };
-const save = (p) => write(join(p.state, "state.json"), JSON.stringify(p));
+export const save = (p) =>
+  write(join(p.state, "state.json"), JSON.stringify(p));
 export function createPilot(root, client, me) {
   if (!["codex", "cowork", "exec"].includes(client))
     throw Error("Unknown pilot client");
@@ -86,6 +88,7 @@ const safeTypes = new Set(
   ),
 );
 export function scan(p) {
+  if (p.native) throw Error("Use the desktop preview for Codex projects");
   const previousCount = p.events.length;
   const issues = [];
   const issue = (name, reason) => issues.push({ name, reason });
@@ -267,14 +270,14 @@ export async function verify(p, sink, expectedTurns) {
   }
   return { ...status(p), verified: p.events.length };
 }
-export async function flush(p, sink) {
+export async function flush(p, sink, persist = save) {
   checkIdentity(p, sink);
   for (const e of p.events) {
     if (e.receipt) continue;
     const bytes = readFileSync(join(p.state, e.id));
     if (hash(bytes) !== e.sha) throw Error("Corrupt snapshot");
     e.receipt = await sink.deliver(p, e, bytes);
-    save(p);
+    persist(p);
   }
   return status(p);
 }
