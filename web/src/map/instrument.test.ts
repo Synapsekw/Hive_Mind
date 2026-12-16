@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { drawReader, readerLayout } from "./drawReader";
+import { wheelItems } from "./wheel";
 import { fixturePayload } from "./fixture";
 import { buildModel } from "./graph";
 import { drawInstrument, pathsOf, titleEvery } from "./instrument";
@@ -28,6 +30,13 @@ function fake(w = 1000, h = 760) {
   const texts: string[] = [];
   const calls: Record<string, number> = {};
   const arcs: number[][] = [];
+  let arc: number[] | undefined;
+  const rimStrokes: {
+    radius: number;
+    from: number;
+    to: number;
+    alpha: number;
+  }[] = [];
   const target: Record<string | symbol, unknown> = {
     canvas: { width: w, height: h },
     measureText: (t: string) => ({ width: t.length * 6 }),
@@ -40,7 +49,23 @@ function fake(w = 1000, h = 760) {
         ? t[k]
         : (...a: number[]) => {
             calls[String(k)] = (calls[String(k)] ?? 0) + 1;
-            if (k === "arc") arcs.push(a);
+            if (k === "beginPath") arc = undefined;
+            if (k === "arc") {
+              arcs.push(a);
+              arc = a;
+            }
+            if (
+              k === "stroke" &&
+              !a.length &&
+              arc &&
+              t.strokeStyle === "accent"
+            )
+              rimStrokes.push({
+                radius: arc[2]!,
+                from: arc[3]!,
+                to: arc[4]!,
+                alpha: Number(t.globalAlpha),
+              });
           },
     set: (t, k, v) => {
       t[k] = v;
@@ -52,6 +77,7 @@ function fake(w = 1000, h = 760) {
     texts,
     calls,
     arcs,
+    rimStrokes,
   };
 }
 
@@ -481,4 +507,89 @@ it("keeps highlighted links on the same curve as the moving web", () => {
   );
   expect(ending.length).toBeGreaterThan(1);
   expect(ending.slice(1)).toContainEqual(ending[0]);
+});
+
+describe("outside edge of the wheel", () => {
+  const pal = { ...PAL, accent: "accent" };
+  const { model, scene, f, rim } = world();
+  const idle = { ...scene, marks: null };
+  const note = model.nodes.find((n) => n.kind === "note" && n.mine)!;
+  const agent = model.nodes.find((n) => n.kind === "agent" && n.mine)!;
+  const signals = {
+    live: new Map(),
+    trails: [{ noteId: note.id!, agentId: agent.id!, t0: 100 }],
+    through: NOW,
+  };
+  function overview(time: number, props: Partial<FrameState> = {}) {
+    const { ctx, rimStrokes } = fake();
+    drawInstrument(
+      ctx,
+      1,
+      idle,
+      model,
+      { ...f, signals, time, reducedMotion: false, ...props },
+      pal,
+      "sans-serif",
+    );
+    return rimStrokes.filter((a) => a.radius > RIM.R + RIM.BAND);
+  }
+  it("keeps a quiet theme accent outside the band with no history or motion", () => {
+    const edge = overview(0, { signals: undefined, reducedMotion: true });
+    expect(edge.some((a) => a.alpha > 0 && a.alpha < 0.6)).toBe(true);
+    expect(overview(1700, { reducedMotion: true })).toEqual(edge);
+    expect(
+      overview(1700, { lit: f.lit.map((v, i) => v && i !== note.i) }),
+    ).toEqual(edge);
+  });
+  it("sends light in both directions from the written slot, then settles", () => {
+    const a = rim.angle[note.i]!;
+    const before = overview(800);
+    const wave = overview(1750).filter((s) => s.alpha > 0.6);
+    expect(wave.some((s) => s.from < a && s.from > a - 0.5)).toBe(true);
+    expect(wave.some((s) => s.to > a && s.to < a + 0.5)).toBe(true);
+    expect(overview(2100)).not.toEqual(overview(1750));
+    expect(overview(4000)).toEqual(before);
+  });
+  const items = wheelItems(
+    rim.order,
+    model.nodes.map((n) => !n.locked),
+  );
+  const slots = new Map(items.map((n, j) => [n.i, j]));
+  const at = slots.get(note.i)!;
+  function reader(time: number, still = false, index = at) {
+    const { ctx, rimStrokes } = fake();
+    const anim = drawReader(
+      ctx,
+      1,
+      { sw: 1000, sh: 760, w: 1000, h: 760 },
+      2.25,
+      pal,
+      model,
+      idle,
+      { items, at: index, slots },
+      { current: null },
+      time,
+      still,
+      true,
+      signals,
+    );
+    const edge = rimStrokes.filter(
+      (s) => s.radius > readerLayout(1000, 760, 2.25).radius,
+    );
+    return { anim, edge };
+  }
+  it("keeps the reading wheel still when idle, including after an agent wave", () => {
+    const rest = reader(4000);
+    expect(rest.anim).toBe(false);
+    expect(rest.edge.some((s) => s.alpha > 0 && s.alpha < 0.6)).toBe(true);
+    expect(reader(1750, true)).toEqual(rest);
+    expect(reader(1750, false, (at + 80) % items.length).anim).toBe(false);
+  });
+  it("wakes up for the focused note and draws the arriving wave without turning the wheel", () => {
+    expect(reader(500).anim).toBeTruthy();
+    const wave = reader(1750);
+    expect(wave.anim).toBeTruthy();
+    expect(wave.edge.some((s) => s.alpha > 0.6)).toBe(true);
+    expect(wave.edge).not.toEqual(reader(2100).edge);
+  });
 });

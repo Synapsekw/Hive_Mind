@@ -1,7 +1,7 @@
 // Draws Rings as the instrument ring: the web of links inside, the rim band cut into one sector
 // per group with a tick or a title for every note, a spike outside the rim for each note's
-// writes in the last 24 hours, and the group names beyond. Grey at rest; the accent only where a
-// note is being written to now. Geometry that only changes with the scene, the filter or the
+// writes in the last 24 hours, and the group names beyond. A fine accent outside the band brightens
+// at the arrival of an agent write. Geometry that only changes with the scene, the filter or the
 // zoom step is kept as Path2Ds; a frame is a few dozen strokes and the titles that have room.
 import type { Animating, FrameState, Palette } from "./renderer";
 import { RIM, STUB, spikeLength, type RimLayout } from "./rim";
@@ -9,6 +9,8 @@ import type { Scene } from "./scene";
 import {
   drawCore,
   drawMark,
+  drawRimEdge,
+  drawRimWave,
   drawTrail,
   traceWire,
   wire,
@@ -457,6 +459,9 @@ function paint(
     ctx.globalAlpha = (busy ? 0.75 : 0.22) * (paths.groupOn[t] ? 1 : 0.4);
     ctx.stroke(band);
   });
+  for (const { a0, a1 } of rim.sectors)
+    drawRimEdge(ctx, pal, px, RIM.CX, RIM.CY, RIM.R + RIM.BAND, a0, a1);
+  ctx.lineWidth = px;
   // A hovered or selected hub: its links are its sector.
   for (const i of [f.hot, f.sel]) {
     if (i === null || model.nodes[i]?.kind !== "hub") continue;
@@ -568,16 +573,20 @@ function paint(
         rim.lanes === 1 ? polar(RIM.R + RIM.BAND + 6, angle) : posOf(to);
       const mark =
         f.signals.live.get(trail.agentId) ?? agentMark(trail.agentId);
+      const elapsed = f.time - trail.t0;
+      if (drawTrail(ctx, pal, px, mark, posOf(from), angle, dest, elapsed))
+        flying = true;
       if (
-        drawTrail(
+        drawRimWave(
           ctx,
           pal,
           px,
-          mark,
-          posOf(from),
+          RIM.CX,
+          RIM.CY,
+          RIM.R + RIM.BAND,
           angle,
-          dest,
-          f.time - trail.t0,
+          mark,
+          elapsed,
         )
       )
         flying = true;
