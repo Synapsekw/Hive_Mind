@@ -435,6 +435,10 @@ export function FilterBar({
   }
   return (
     <>
+      <div className={s.libraryNav}>
+        <strong>Library</strong>
+        <a href="/gallery?approved=1">Approved documents →</a>
+      </div>
       <div className={s.toolbar} data-dragging={dragging || undefined}>
         {children}
         <div className={s.search}>

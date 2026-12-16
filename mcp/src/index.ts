@@ -85,7 +85,7 @@ function db(): Promise<{ db: SupabaseClient; me: Session }> {
 const server = new McpServer({ name: "hive-mind", version: "0.1.0" });
 
 // The tools that work the same over any connection live in tools.ts.
-registerTools(server, db);
+registerTools(server, db, undefined, process.env.HIVE_SITE_URL);
 
 // The folder this server may read files from. It is a guard on the local disk,
 // not a hive permission: without it, a note that fools the agent could have any

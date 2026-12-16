@@ -108,6 +108,27 @@ export async function proxy(request: NextRequest) {
     return redirect(JOIN_AFTER_SIGN_IN);
   }
   if (!user && !isOpen) {
+    if (request.method === "GET" && pathname === "/gallery") {
+      const p = request.nextUrl.searchParams;
+      const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+      const doc = p.get("document"),
+        approval = p.get("approval"),
+        part = p.get("part");
+      if (
+        p.get("approved") === "1" &&
+        doc &&
+        uuid.test(doc) &&
+        (approval === null || uuid.test(approval)) &&
+        (part === null || (approval && /^[1-9]$/.test(part)))
+      ) {
+        const path =
+          "/gallery?approved=1&document=" +
+          doc +
+          (approval ? "&approval=" + approval : "") +
+          (part ? "&part=" + part : "");
+        return redirect("/login?next=" + encodeURIComponent(path));
+      }
+    }
     if (request.method === "GET" && pathname === "/vault") {
       const note = request.nextUrl.searchParams.get("note");
       if (note && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(note))
