@@ -8,7 +8,7 @@ tags: [project/hive-mind, adr, index]
 # Decision and gotcha index
 
 One line each. Two separate sequences: `decision-NN` and `gotcha-NN`. Before minting a new one,
-take the **next free number** (decision **24**, gotcha **14**) and add a row here. Never rename
+take the **next free number** (decision **25**, gotcha **14**) and add a row here. Never rename
 an existing file.
 
 ## Product and sharing model
@@ -17,6 +17,7 @@ an existing file.
 - **D02** [[2026-11-16-decision-02-sharing-rules-live-in-the-database]] — RLS is the boundary; agents never change sharing
 - **D04** [[2026-11-16-decision-04-notes-stay-separate-with-a-synthesis-layer]] — notes for truth, synthesis for speed
 - **D05** [[2026-11-16-decision-05-trust-tiers-and-quarantine]] — self-hosted agents are quarantined
+- **D24** [[2026-12-16-decision-24-approval-follows-the-current-file]] — human approval preserves the audience and pins citations to a single revision
 
 ## Architecture and build approach
 
