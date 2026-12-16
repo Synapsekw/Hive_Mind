@@ -16,18 +16,18 @@ export type Crypt = {
 };
 const KEY = /^hsync_[0-9a-f]{64}$/;
 
-export function keyStore(file: string, crypt: Crypt) {
+export function keyStore(file: string, crypt: Crypt, pattern: RegExp = KEY) {
   return {
     read(): string | null {
       try {
         const key = crypt.decrypt(readFileSync(file));
-        return KEY.test(key) ? key : null;
+        return pattern.test(key) ? key : null;
       } catch {
         return null;
       }
     },
     write(key: string): boolean {
-      if (!KEY.test(key) || !crypt.available()) return false;
+      if (!pattern.test(key) || !crypt.available()) return false;
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(`${file}.tmp`, crypt.encrypt(key), { mode: 0o600 });
       renameSync(`${file}.tmp`, file);

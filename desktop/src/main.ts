@@ -43,6 +43,15 @@ import { createScheduler } from "./scheduler.ts";
 import { PUBLISHABLE_KEY, SITE_ORIGIN, SUPABASE_URL } from "./site.ts";
 import { afterRun, stateOf, statusOf, type SetUp } from "./status.ts";
 import { makeTray } from "./tray.ts";
+import { captureWindow } from "./capture-window.mjs";
+declare const __PRIVATE_PREVIEW__: boolean;
+const preview = __PRIVATE_PREVIEW__;
+if (preview) {
+  const dir = join(app.getPath("appData"), "Hive Mind Preview");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  app.setPath("userData", dir);
+}
+let capture: ReturnType<typeof captureWindow>;
 
 const primary = app.requestSingleInstanceLock();
 if (!primary) app.quit();
@@ -401,6 +410,21 @@ function setMenu() {
         label: "Hive Mind",
         submenu: [{ role: "about" }, { type: "separator" }, { role: "quit" }],
       },
+      ...(__PRIVATE_PREVIEW__
+        ? [
+            {
+              label: "Capture",
+              submenu: [
+                {
+                  label: "Session capture…",
+                  accelerator: "CmdOrCtrl+Shift+C",
+                  click: () => capture.open(),
+                },
+                { label: "Open Hive Mind", click: () => openWindow() },
+              ],
+            },
+          ]
+        : []),
       {
         label: "Edit",
         submenu: [
@@ -435,27 +459,43 @@ function setMenu() {
 
 app.on("before-quit", () => {
   quitting = true;
+  capture?.stop();
 });
-app.on("second-instance", () => openWindow());
-app.on("activate", () => openWindow());
+app.on("second-instance", () => (preview ? capture.open() : openWindow()));
+app.on("activate", () => {
+  if (!app.isReady()) return;
+  if (preview && !win?.isVisible()) capture?.open();
+  else openWindow();
+});
 void app.whenReady().then(() => {
   if (!primary) return;
   // Only the installed app opens at login; a dev run must not register the bare Electron binary.
   // Opened at login, it stays in the menu bar until asked (openAsHidden is gone on recent macOS).
-  const atLogin = app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin;
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
+  const atLogin =
+    !__PRIVATE_PREVIEW__ &&
+    app.isPackaged &&
+    app.getLoginItemSettings().wasOpenedAtLogin;
+  if (!__PRIVATE_PREVIEW__ && app.isPackaged)
+    app.setLoginItemSettings({ openAtLogin: true });
+  if (__PRIVATE_PREVIEW__)
+    capture = captureWindow({
+      openNote: openWindow,
+      onState: (line) => tray?.capture(line),
+    });
   setMenu();
   tray = makeTray({
+    onCapture: preview ? () => capture.open() : undefined,
     onSyncNow: () => void scheduler.trigger(),
     onOpen: (p) => openWindow(p),
     onQuit: () => app.quit(),
   });
   status = statusOf(IDLE, setUp());
   tray.update(status);
-  if (!atLogin) openWindow();
+  if (preview) capture.open();
+  else if (!atLogin) openWindow();
   if (isSetUp()) scheduler.start();
   powerMonitor.on("resume", () => void scheduler.trigger());
-  if (app.isPackaged) {
+  if (!__PRIVATE_PREVIEW__ && app.isPackaged) {
     // At launch and every 6 hours: the app can stay open in the menu bar for weeks.
     const check = () =>
       void autoUpdater

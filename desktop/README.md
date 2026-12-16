@@ -9,6 +9,19 @@ sync engine as `sync/`. The sync key lives in the Keychain. The app never writes
 - On a Mac that used the sync CLI, run `node sync/src/cli.ts uninstall` before setting up the app,
   so the launchd agent and the app do not both sync the same folder.
 
+## Private capture preview on Mac
+
+The private preview adds a Session capture window to the same desktop app. Regular builds omit the capture bridge and controls. The private app has a separate identity and settings directory. It does not register for login, check for updates or publish a release.
+
+1. Open **Hive Mind Preview** and choose the Hive Mind setup file (`.env`) or use a copied vendor agent token from **Settings → Agents**. Only the agent token is saved, encrypted using the Mac Keychain. The agent determines the destination independently of web sign-in. The setup file must use the same project URL as the signed app.
+2. Choose **Run Codex test**. This uses the installed Codex command-line executable behind the scenes with its existing subscription sign-in. Wait for delivery, then **Run follow-up** and **Verify in Hive** with two expected turns. Expect six items, including both versions of mint.txt. The separate **Create folder** action creates a project with reviewable Codex hooks. Open that folder in Codex and review the project hooks before using it. This option requires Python 3.
+3. **Pause** and choose **New session → Start Cowork → Copy starter**. Open Claude, start a new conversation and paste once. Allow only the indicated subfolder. Wait for a prompt, reply and file. Ask Claude to change the quantity in plum.csv to 82, then set expected turns to two and verify six items. Claude can miss or paraphrase messages. Compare to the chat.
+4. **Open note** opens the corresponding private note inside Hive Mind. The web window can require its own sign-in. Reopen capture from the menu bar or with Shift-Command-C. Closing the window keeps capture running. Pause stops subsequent transfers. Resume rescans the folder, including changes made while paused. Quit stops capture. After relaunch, the last session starts paused. Starting a new session replaces the resume shortcut. Disconnect removes the local token and shortcut.
+
+Keep this preview to synthetic work. Each scan covers one marked subfolder of `~/HivePilot` and sends eligible files added there. Local snapshots remain in plain text. Use **Retry** for a delivery problem. No files or notes are removed in Hive. The worker cannot see missed sessions, intermediate messages or rapid file overwrites. See the [pilot limits](../scripts/mac-capture/README.md).
+
+For maintainers, `node preview.mjs` in `desktop/` builds a signed app for the current Mac architecture under `release/private`. It requires the installed Electron runtime, a Developer ID Application certificate and the repository’s local public project settings. Submit the resulting app archive to Apple separately with a Keychain profile, staple the accepted ticket and check the bundle with codesign, stapler and Gatekeeper. Keep the app inside the testing user’s Applications folder.
+
 ## Reviewed setup
 
 The browser offers Vault import while the Mac app is in testing. This build requires the

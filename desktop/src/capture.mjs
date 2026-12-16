@@ -1,0 +1,275 @@
+import {
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  renameSync,
+  realpathSync,
+  lstatSync,
+} from "node:fs";
+import { join } from "node:path";
+import { parseEnv } from "node:util";
+import {
+  createPilot,
+  loadPilot,
+  scan,
+  flush,
+  status,
+  verify,
+  checkIdentity,
+} from "../../scripts/mac-capture/queue.mjs";
+import { coworkPrompt, prepare } from "../../scripts/mac-capture/client.mjs";
+import { acquireLock } from "../../sync/src/lock.ts";
+
+const actions = new Set([
+  "status",
+  "import",
+  "paste",
+  "forget",
+  "exec",
+  "cowork",
+  "codex",
+  "next",
+  "copy",
+  "folder",
+  "claude",
+  "note",
+  "pause",
+  "resume",
+  "verify",
+  "retry",
+]);
+export function allowedCapture(expected, url, main, action) {
+  return (
+    main === true &&
+    expected === url &&
+    expected.startsWith("file:") &&
+    actions.has(action)
+  );
+}
+export function importToken(source, project) {
+  const { HIVE_AGENT_TOKEN: token, SUPABASE_URL: url } = parseEnv(source);
+  if (url !== project || !/^hive_[0-9a-f]{64}$/.test(token))
+    throw Error("Invalid setup");
+  return token;
+}
+
+const example = [
+  "Synthetic Hive capture test. Create only mint.txt in the current folder containing mint 83. Reply only MINT-83 ready.",
+  "Change mint.txt in the same folder to contain mint 84. Reply only MINT-84 ready.",
+];
+export function captureEngine({
+  root,
+  login,
+  execute,
+  hook,
+  changed = () => {},
+}) {
+  const pointer = join(root, ".last");
+  let p,
+    active = false,
+    busy = "",
+    error = "",
+    verified = 0,
+    controller,
+    issue = "";
+  if (existsSync(pointer)) {
+    try {
+      p = loadPilot(root, readFileSync(pointer, "utf8"));
+    } catch {
+      error = "The last session could not be opened. Start a new session.";
+    }
+  }
+  function view() {
+    const s = p ? status(p) : {};
+    return {
+      id: p?.id,
+      client: p?.client,
+      folder: p?.folder,
+      note: s.note,
+      active,
+      busy,
+      error,
+      verified,
+      prompts: s.prompts || 0,
+      replies: s.replies || 0,
+      files: s.files || 0,
+      pending: s.pending || 0,
+      interrupts: s.interrupts || 0,
+      issues: s.issues?.length || 0,
+      paired: !!s.complete,
+    };
+  }
+  function pause() {
+    active = false;
+    controller?.abort();
+    changed();
+  }
+  async function work(label, fn) {
+    if (busy) return;
+    busy = label;
+    error = "";
+    controller = new AbortController();
+    const signal = controller.signal;
+    changed();
+    try {
+      await fn(signal);
+    } catch {
+      if (!signal.aborted) error = issue || "Check the connection and retry.";
+    } finally {
+      controller = undefined;
+      busy = "";
+      issue = "";
+      changed();
+    }
+  }
+  function inspect() {
+    issue = "The pilot folder changed or is missing. Check it in Finder.";
+    const before = p.events.length;
+    const s = scan(p);
+    if (before !== p.events.length || !s.complete) verified = 0;
+    return s;
+  }
+  async function locked(signal, fn) {
+    const release = acquireLock(join(p.state, "lock"));
+    if (!release) throw Error("Another process is capturing");
+    try {
+      p = loadPilot(root, p.id);
+      signal.throwIfAborted();
+      await fn();
+    } finally {
+      release();
+    }
+  }
+  async function authorize(signal) {
+    issue =
+      "Check the Hive connection. Reconnect if the agent or workspace changed.";
+    const sink = await login(signal);
+    signal.throwIfAborted();
+    return sink;
+  }
+  async function sync(
+    signal,
+    { check = false, run = false, expected, initial } = {},
+  ) {
+    await locked(signal, async () => {
+      const s = inspect();
+      if (check) verified = 0;
+      if (!s.pending && !check && !run && !initial) return;
+      const sink = initial || (await authorize(signal));
+      checkIdentity(p, sink);
+      signal.throwIfAborted();
+      if (run) {
+        const turn = s.prompts;
+        if (p.client !== "exec" || turn > 1 || (turn === 1 && !s.complete))
+          throw Error("Invalid turn");
+        busy = "Running Codex";
+        changed();
+        issue =
+          "Codex could not finish. Check the installed app and subscription sign-in.";
+        let failed = false;
+        try {
+          await execute(p, example[turn], signal);
+        } catch {
+          failed = true;
+        }
+        signal.throwIfAborted();
+        inspect();
+        if (failed)
+          error =
+            "Codex could not finish. Check the installed app and subscription sign-in.";
+      }
+      if (status(p).pending) {
+        busy = "Saving to Hive";
+        changed();
+        issue =
+          "Delivery pending. Check the connection and that the note is private. Retry to continue.";
+        await flush(p, sink);
+      }
+      if (check) {
+        verified = 0;
+        const current = status(p);
+        issue =
+          "The counts differ or an item is missing. Compare the session with your conversation.";
+        if (
+          !current.complete ||
+          expected !== current.prompts ||
+          !Number.isSafeInteger(expected) ||
+          expected < 1
+        )
+          throw Error("Incomplete");
+        busy = "Verifying";
+        changed();
+        issue =
+          "Could not verify all items in Hive. Check the note and try again.";
+        const result = await verify(p, sink, expected);
+        signal.throwIfAborted();
+        verified = result.verified;
+      }
+    });
+  }
+  async function start(client) {
+    if (active || busy || !["cowork", "codex", "exec"].includes(client)) return;
+    return work("Connecting", async (signal) => {
+      const sink = await authorize(signal);
+      issue = "Could not create a private session folder.";
+      if (
+        existsSync(root) &&
+        (lstatSync(root).isSymbolicLink() || realpathSync(root) !== root)
+      )
+        throw Error("Invalid root");
+      const q = join(root, ".queue");
+      if (existsSync(q) && lstatSync(q).isSymbolicLink())
+        throw Error("Invalid queue");
+      const next = createPilot(root, client, sink.me);
+      if (client === "codex") prepare(next, hook);
+      const tmp = join(next.state, "current");
+      writeFileSync(tmp, next.id, { flag: "wx", mode: 0o600 });
+      renameSync(tmp, pointer);
+      p = next;
+      verified = 0;
+      active = true;
+      changed();
+      if (client === "exec") await sync(signal, { run: true, initial: sink });
+    });
+  }
+  return {
+    start,
+    view,
+    pause,
+    instruction: () => (p?.client === "cowork" ? coworkPrompt(p) : ""),
+    tick: () =>
+      active && !busy && !error
+        ? work("Checking folder", (signal) => sync(signal))
+        : undefined,
+    resume: () =>
+      p && !active
+        ? work("Connecting", async (signal) => {
+            const sink = await authorize(signal);
+            checkIdentity(p, sink);
+            active = true;
+            await sync(signal, { initial: sink });
+          })
+        : undefined,
+    retry: () =>
+      active ? work("Retrying", (signal) => sync(signal)) : undefined,
+    next: () =>
+      active && p.client === "exec" && view().prompts === 1 && view().paired
+        ? work("Running Codex", (signal) => sync(signal, { run: true }))
+        : undefined,
+    verify: (n) =>
+      active
+        ? work("Verifying", (signal) =>
+            sync(signal, { check: true, expected: n }),
+          )
+        : undefined,
+    clear: () => {
+      pause();
+      rmSync(pointer, { force: true });
+      p = undefined;
+      verified = 0;
+      error = "";
+      changed();
+    },
+  };
+}

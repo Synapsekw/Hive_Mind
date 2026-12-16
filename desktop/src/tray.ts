@@ -7,12 +7,14 @@ import { desktopState } from "../../web/src/settings/text.ts";
 
 export function makeTray(o: {
   onSyncNow: () => void;
+  onCapture?: () => void;
   onOpen: (path?: string) => void;
   onQuit: () => void;
 }) {
   const icon = nativeImage.createFromPath(join(__dirname, "trayTemplate.png"));
   icon.setTemplateImage(true);
   const tray = new Tray(icon);
+  let captureLine = "";
   let status: DesktopStatus = IDLE;
 
   const openPath = () =>
@@ -21,9 +23,15 @@ export function makeTray(o: {
   function update(next: DesktopStatus) {
     status = next;
     const line = desktopState(next);
-    tray.setToolTip(line);
+    tray.setToolTip(captureLine || line);
     tray.setContextMenu(
       Menu.buildFromTemplate([
+        ...(o.onCapture
+          ? [
+              { label: captureLine || "Session capture…", click: o.onCapture },
+              { type: "separator" as const },
+            ]
+          : []),
         { label: line, enabled: false },
         { label: "Sync now", click: () => o.onSyncNow() },
         { label: "Open Hive Mind", click: () => o.onOpen(openPath()) },
@@ -34,5 +42,11 @@ export function makeTray(o: {
   }
 
   update(IDLE);
-  return { update };
+  return {
+    update,
+    capture: (line: string) => {
+      captureLine = line;
+      update(status);
+    },
+  };
 }
