@@ -12,13 +12,7 @@
 // cannot be fetched again, the page is inert from Create until Done, leaving asks first, and
 // Back stays here while the dialog is open.
 import { useRouter } from "next/navigation";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Shell } from "../shell/Shell";
 import { AgentsTab } from "./AgentsTab";
 import { HiveTab } from "./HiveTab";
@@ -636,18 +630,17 @@ export function Settings({
   });
 
   return (
-    <div className={s.root}>
+    <>
       {/* Inert while the agent is being created too: a press on a rail link then would take
           the screen away before the token arrives, and the token is answered only once. */}
-      <div className={s.page} inert={creating || shown || undefined}>
+      <div
+        data-workspace=""
+        className={s.page}
+        inert={creating || shown || undefined}
+      >
         <Shell current="settings" inbox={inbox} />
-        <main
-          ref={panel}
-          aria-label="Settings"
-          className={`${s.panel} rise`}
-          style={{ "--rise-delay": "0.08s" } as CSSProperties}
-        >
-          <header className={s.bar}>
+        <main ref={panel} aria-label="Settings" className={s.panel}>
+          <header className={`${s.bar} rise`}>
             <h1 ref={heading} tabIndex={-1} className={s.title}>
               {data.hiveName}
               <span className={s.titleSub}> · Settings</span>
@@ -789,6 +782,6 @@ export function Settings({
           onDone={done}
         />
       )}
-    </div>
+    </>
   );
 }
