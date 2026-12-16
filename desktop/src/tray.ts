@@ -7,7 +7,7 @@ import { desktopState } from "../../web/src/settings/text.ts";
 
 export function makeTray(o: {
   onSyncNow: () => void;
-  onCapture?: () => void;
+  onSettings?: () => void;
   onOpen: (path?: string) => void;
   onQuit: () => void;
 }) {
@@ -26,15 +26,21 @@ export function makeTray(o: {
     tray.setToolTip(captureLine || line);
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        ...(o.onCapture
+        {
+          label: "Open Hive Mind",
+          click: () => o.onOpen(o.onSettings ? undefined : openPath()),
+        },
+        ...(o.onSettings
           ? [
-              { label: captureLine || "Session capture…", click: o.onCapture },
-              { type: "separator" as const },
+              { label: "Sync settings…", click: o.onSettings },
+              ...(captureLine
+                ? [{ label: captureLine, click: o.onSettings }]
+                : []),
             ]
           : []),
+        { type: "separator" },
         { label: line, enabled: false },
         { label: "Sync now", click: () => o.onSyncNow() },
-        { label: "Open Hive Mind", click: () => o.onOpen(openPath()) },
         { type: "separator" },
         { label: "Quit Hive Mind", click: () => o.onQuit() },
       ]),

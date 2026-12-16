@@ -1,26 +1,15 @@
-import {
-  BrowserWindow,
-  app,
-  dialog,
-  ipcMain,
-  safeStorage,
-  shell,
-  clipboard,
-} from "electron";
+import { app, dialog, ipcMain, safeStorage, shell, clipboard } from "electron";
 import { existsSync, readFileSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, basename } from "node:path";
-import { pathToFileURL } from "node:url";
 import { keyStore } from "./keystore.ts";
-import { SUPABASE_URL, PUBLISHABLE_KEY } from "./site.ts";
+import { SITE_ORIGIN, SUPABASE_URL, PUBLISHABLE_KEY } from "./site.ts";
 import { inspectCodex } from "./codex-check.mjs";
 import { allowedCapture, importToken, captureEngine } from "./capture.mjs";
 import { connect } from "../../scripts/mac-capture/hive.mjs";
 import { runExec } from "../../scripts/mac-capture/client.mjs";
 
-export function captureWindow({ openNote, onState }) {
-  const page = join(__dirname, "capture.html");
-  const url = pathToFileURL(page).href;
+export function startCaptureService({ getWindow, openNote, onState }) {
   const pattern = /^hive_[0-9a-f]{64}$/;
   const slot = keyStore(
     join(app.getPath("userData"), "capture", "agent.bin"),
@@ -45,8 +34,7 @@ export function captureWindow({ openNote, onState }) {
     "/opt/homebrew/bin/codex",
     "/usr/local/bin/codex",
   ].find((f) => existsSync(f));
-  let panel = null,
-    connected = false,
+  let connected = !!slot.read(),
     connecting = false,
     warning = "",
     previous = "",
@@ -70,7 +58,7 @@ export function captureWindow({ openNote, onState }) {
     changed: publish,
   });
   function state() {
-    const s = engine.view();
+    const { folder, ...s } = engine.view();
     return {
       ...s,
       connected,
@@ -94,7 +82,13 @@ export function captureWindow({ openNote, onState }) {
       onState(line);
     }
     const next = JSON.stringify(s);
-    if (panel && !panel.isDestroyed() && next !== previous) {
+    const panel = getWindow();
+    if (
+      panel &&
+      !panel.isDestroyed() &&
+      next !== previous &&
+      allowedCapture(SITE_ORIGIN, panel.webContents.getURL(), true, "status")
+    ) {
       previous = next;
       panel.webContents.send("capture:update", s);
     }
@@ -112,7 +106,7 @@ export function captureWindow({ openNote, onState }) {
         key = clipboard.readText().trim();
         if (!pattern.test(key)) throw Error("Invalid agent");
       } else {
-        const result = await dialog.showOpenDialog(panel, {
+        const result = await dialog.showOpenDialog(getWindow(), {
           title: "Select your Hive Mind .env file",
           message:
             "Select the Hive Mind .env for your agent. Only its agent token is saved, encrypted on this Mac.",
@@ -138,19 +132,25 @@ export function captureWindow({ openNote, onState }) {
     }
   }
   ipcMain.handle("capture:action", async (event, action, value) => {
-    const wc = panel?.webContents;
+    const panel = getWindow();
+    const wc = panel && !panel.isDestroyed() && panel.webContents;
     if (
       !wc ||
       event.sender !== wc ||
       !allowedCapture(
-        url,
+        SITE_ORIGIN,
         event.senderFrame?.url,
         event.senderFrame === wc.mainFrame,
         action,
       )
     )
       throw Error("Not allowed");
-    if (action === "status") return state();
+    if (action === "status") {
+      // The worker may have changed while the Sync tab was unmounted.
+      const current = state();
+      previous = JSON.stringify(current);
+      return current;
+    }
     warning = "";
     try {
       const s = engine.view();
@@ -215,46 +215,7 @@ export function captureWindow({ openNote, onState }) {
     publish();
     return state();
   });
-  function open() {
-    if (panel && !panel.isDestroyed()) {
-      panel.show();
-      panel.focus();
-      return;
-    }
-    connected = !!slot.read();
-    panel = new BrowserWindow({
-      title: "Capture · Hive Mind",
-      width: 660,
-      height: 698,
-      minWidth: 565,
-      minHeight: 565,
-      show: false,
-      backgroundColor: "#161719",
-      webPreferences: {
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        webSecurity: true,
-        devTools: false,
-        partition: "capture-local",
-        preload: join(__dirname, "capture-preload.cjs"),
-      },
-    });
-    const wc = panel.webContents;
-    wc.setWindowOpenHandler(() => ({ action: "deny" }));
-    wc.session.setPermissionRequestHandler((_wc, _permission, cb) => cb(false));
-    wc.session.setPermissionCheckHandler(() => false);
-    wc.on("will-navigate", (e) => e.preventDefault());
-    wc.on("will-attach-webview", (e) => e.preventDefault());
-    panel.once("ready-to-show", () => panel?.show());
-    panel.once("closed", () => {
-      panel = null;
-      previous = "";
-    });
-    void panel.loadFile(page);
-  }
   return {
-    open,
     stop: () => {
       clearInterval(timer);
       engine.pause();

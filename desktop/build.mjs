@@ -41,32 +41,23 @@ await build({
 });
 await build({
   ...common,
-  entryPoints: ["src/preload.ts"],
+  entryPoints: [preview ? "src/capture-preload.ts" : "src/preload.ts"],
+  loader: { ".html": "text", ".css": "text" },
   outfile: "dist/preload.cjs",
 });
 // The menu-bar icon travels next to the bundles, so the app finds it the same way when packaged.
 mkdirSync("dist", { recursive: true });
 for (const f of ["trayTemplate.png", "trayTemplate@2x.png"])
   copyFileSync(`build/${f}`, `dist/${f}`);
-const resources = [
+// Remove stale standalone panel assets when switching build variants.
+for (const file of [
+  "hook.py",
+  "capture-preload.cjs",
   "capture.html",
   "capture.css",
   "capture-view.js",
   "capture.png",
-  "project-hook.py",
-];
-rmSync("dist/hook.py", { force: true });
-if (preview) {
-  await build({
-    ...common,
-    entryPoints: ["src/capture-preload.ts"],
-    outfile: "dist/capture-preload.cjs",
-  });
-  for (const file of resources) {
-    const source = file === "capture.png" ? "build/" : "src/";
-    copyFileSync(source + file, "dist/" + file);
-  }
-} else {
-  for (const file of [...resources, "capture-preload.cjs"])
-    rmSync("dist/" + file, { force: true });
-}
+])
+  rmSync("dist/" + file, { force: true });
+if (preview) copyFileSync("src/project-hook.py", "dist/project-hook.py");
+else rmSync("dist/project-hook.py", { force: true });

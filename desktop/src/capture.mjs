@@ -25,6 +25,7 @@ import {
   collectProject,
   deliverProject,
 } from "./codex-project.mjs";
+import { isSyncPage } from "./sync-page.mjs";
 import { acquireLock } from "../../sync/src/lock.ts";
 
 const actions = new Set([
@@ -46,12 +47,7 @@ const actions = new Set([
   "retry",
 ]);
 export function allowedCapture(expected, url, main, action) {
-  return (
-    main === true &&
-    expected === url &&
-    expected.startsWith("file:") &&
-    actions.has(action)
-  );
+  return main === true && isSyncPage(expected, url) && actions.has(action);
 }
 export function importToken(source, project) {
   const { HIVE_AGENT_TOKEN: token, SUPABASE_URL: url } = parseEnv(source);

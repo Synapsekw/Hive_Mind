@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const dir = fileURLToPath(new URL("..", import.meta.url));
@@ -48,7 +48,7 @@ test("no secret names are in the app", () => {
     assert.ok(!/service_role|SUPABASE_SERVICE|JWT_SECRET/i.test(f));
   }
 });
-test("the isolated capture panel and local hooks ship in the app", () => {
+test("only the preview integrates capture into the single workspace window", () => {
   assert.ok(!main.includes("capture:action"));
   assert.ok(!main.includes("CmdOrCtrl+Shift+C"));
   bundle("--preview");
@@ -56,16 +56,18 @@ test("the isolated capture panel and local hooks ship in the app", () => {
   assert.ok(preview.includes("CmdOrCtrl+Shift+C"));
   assert.ok(!preview.includes("setLoginItemSettings"));
   assert.ok(!preview.includes("checkForUpdatesAndNotify"));
-  const local = readFileSync(dir + "/dist/capture.html", "utf8");
-  const bridge = readFileSync(dir + "/dist/capture-preload.cjs", "utf8");
-  assert.match(local, /Content-Security-Policy/);
-  assert.match(local, /default-src 'none'/);
-  assert.ok(
-    !bridge.includes("node:fs") && !bridge.includes("HIVE_AGENT_TOKEN"),
-  );
-  assert.ok(!preload.includes("hiveCapture"));
-  assert.match(bridge, /hiveCapture/);
-  assert.match(preview, /capture\.html/);
+  const isolated = readFileSync(dir + "/dist/preload.cjs", "utf8");
+  assert.equal(preview.match(/new [\w.]*BrowserWindow\(/g)?.length, 1);
+  assert.ok(!preview.includes("capture.html"));
+  assert.ok(!existsSync(dir + "/dist/capture-preload.cjs"));
+  assert.ok(!existsSync(dir + "/dist/capture.html"));
+  assert.ok(preview.includes("/settings?tab=sync"));
+  assert.ok(!/hiveCapture|capture:action|Session capture/.test(preload));
+  assert.ok(!/hiveCapture|node:fs|HIVE_AGENT_TOKEN/.test(isolated));
+  assert.ok(isolated.includes("Session capture"));
+  assert.ok(isolated.includes("capture:action"));
+  assert.ok(isolated.includes("isTrusted"));
+  assert.ok(isolated.includes("hiveDesktop"));
   assert.match(preview, /thread\/turns\/list/);
   assert.ok(!main.includes("thread/turns/list"));
   assert.match(
