@@ -68,6 +68,8 @@ describe("the tally", () => {
       created: 1,
       updated: 1,
       unchanged: 1,
+      skipped: [],
+      changed: [],
       failed: ["d.md"],
     });
     expect(handled(t)).toBe(4);
@@ -92,6 +94,8 @@ describe("the tally", () => {
       created: 1,
       updated: 0,
       unchanged: 0,
+      skipped: [],
+      changed: [],
       failed: ["b.md"],
     });
   });
@@ -106,6 +110,8 @@ describe("the tally", () => {
       created: 0,
       updated: 0,
       unchanged: 0,
+      skipped: [],
+      changed: [],
       failed: ["a.md"],
     });
     expect(second.created).toBe(1);

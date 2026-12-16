@@ -32,6 +32,7 @@ const BYTES = "application/octet-stream";
 
 export function mimeFor(name: string): string {
   const m = /\.([^./]+)$/.exec(name);
-  const mime = (m && MIME[m[1]!.toLowerCase()]) || BYTES;
+  const ext = m?.[1]?.toLowerCase();
+  const mime = ext && Object.hasOwn(MIME, ext) ? MIME[ext]! : BYTES;
   return PAGES.has(mime) ? BYTES : mime;
 }

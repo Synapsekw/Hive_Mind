@@ -133,6 +133,19 @@ describe("applyFilters", () => {
       (id) => new Set(id === "fold" ? ["c.png"] : []),
       NOW,
     ).map((v) => v.name);
+  it("finds canonically equivalent names and preserves their original spelling", () => {
+    const originals = [
+      f({ name: "Cafe\u0301.pdf" }),
+      f({ name: "café.pdf" }),
+      f({ name: "الملف.pdf" }),
+      f({ name: "文档.pdf" }),
+    ];
+    const matching = (q: string) =>
+      applyFilters(originals, with_({ q }), sessions, none, NOW);
+    expect(matching("CAFÉ")).toEqual(originals.slice(0, 2));
+    expect(matching("الملف")).toEqual([originals[2]]);
+    expect(matching("文档")).toEqual([originals[3]]);
+  });
   it("kinds are OR within, AND with the rest", () => {
     expect(names(with_({ kinds: ["pdf", "slides"] }))).toEqual([
       "a.pdf",

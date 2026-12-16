@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PDF_THUMB_MAX, THUMB_MAX } from "../../gallery/kind";
 import type {
+  Audience,
   Cursor,
   GalleryData,
   GalleryFile,
@@ -14,6 +15,8 @@ import type {
   NoteRef,
   ServerFilter,
 } from "../../gallery/types";
+import { homeSharing } from "../../gallery/text";
+import { memberLabels } from "../../lib/member-labels";
 import { ownHive, sessionUserId } from "../own-hive";
 
 export type GalleryLoad =
@@ -28,7 +31,7 @@ type Res = { data: unknown; error: { code?: string; message: string } | null };
 /** The file index. `storage_path`, `workspace_id` and `member_id` are used here and not returned. */
 export const FILE_COLUMNS =
   "id,member_id,workspace_id,note_id,storage_path,name,mime,size_bytes,created_at,kind,session_id,vault_path";
-export const NOTE_COLUMNS = "id,title,member_id,effective:note_visibility";
+export const NOTE_COLUMNS = "id,title,member_id,access:gallery_access";
 /** Never `client_key`: it is the agent's own handle on the session. */
 const SESSION_COLUMNS =
   "id,title,agent_name,started_at,ended_at,note_id,member_id";
@@ -87,7 +90,29 @@ export function kindOf(r: Row): Kind {
   return typeof k === "string" && KINDS.has(k as Kind) ? (k as Kind) : "other";
 }
 
-type NoteInfo = { title: string; effective: string };
+type NoteInfo = { title: string; access?: Audience };
+export function checkedAudience(value: unknown): Audience | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const a = value as Audience;
+  if (
+    !Array.isArray(a.readers) ||
+    !a.readers.every(
+      (r) =>
+        r &&
+        typeof r.id === "string" &&
+        typeof r.name === "string" &&
+        typeof r.linked === "boolean",
+    ) ||
+    (a.rule !== null && typeof a.rule !== "string") ||
+    typeof a.held !== "boolean" ||
+    !["group", "members", "private"].includes(a.scope) ||
+    !validStamp(a.stamp)
+  )
+    return undefined;
+  return a;
+}
+export const validStamp = (v: unknown): v is string =>
+  typeof v === "string" && /^[a-f0-9]{32}$/.test(v);
 
 /** What a page of rows is read against: whose they are and what could be looked up for them. */
 export type Context = {
@@ -123,7 +148,13 @@ export function toFile(r: Row, ctx: Context): GalleryFile {
   const mine = ctx.mine.has(owner);
   const noteId = text(r.note_id);
   const found = noteId ? ctx.notes.get(noteId) : undefined;
-  const shared = found?.effective === "group" || found?.effective === "members";
+  const note = found
+    ? {
+        id: noteId,
+        title: found.title,
+        ...(mine && found.access ? { access: found.access } : {}),
+      }
+    : null;
   const size = r.size_bytes;
   return {
     id,
@@ -135,8 +166,12 @@ export function toFile(r: Row, ctx: Context): GalleryFile {
     owner: ctx.names.get(owner) ?? "",
     owner_id: owner,
     mine,
-    note: found ? { id: noteId, title: found.title } : null,
-    sharing: !mine ? "shared-with-me" : shared ? "through-note" : "private",
+    note,
+    sharing: !mine
+      ? "shared-with-me"
+      : noteId && !note
+        ? "unknown"
+        : homeSharing(note),
     thumb: (hasThumb(r) && ctx.thumbs.get(text(r.storage_path))) || null,
     session_id: text(r.session_id) || null,
     // Only the caller's own files say so; a colleague's are sent as plain files.
@@ -170,7 +205,7 @@ export async function notesFor(
     for (const n of rows(res))
       notes.set(text(n.id), {
         title: text(n.title),
-        effective: text(n.effective),
+        access: checkedAudience(n.access),
       });
   }
   return notes;
@@ -365,8 +400,11 @@ async function page(
     memberRows.filter((m) => m.user_id === userId).map((m) => text(m.id)),
   );
   if (mine.size === 0) return { state: "error" };
-  const names = new Map(
-    memberRows.map((m) => [text(m.id), text(m.display_name)]),
+  const names = memberLabels(
+    memberRows.map((m) => ({
+      id: text(m.id),
+      display_name: text(m.display_name),
+    })),
   );
 
   const inFolders = new Map<string, string[]>();
@@ -426,6 +464,7 @@ async function page(
   return {
     state: "ok",
     data: {
+      hiveId,
       files: shown.map((r) =>
         toFile(r, { mine, names, notes, thumbs, refs, folders: inFolders }),
       ),
@@ -437,7 +476,7 @@ async function page(
       })),
       members: memberRows.map((m) => ({
         id: text(m.id),
-        name: text(m.display_name),
+        name: names.get(text(m.id))!,
       })),
       memberships: first ? pairs : [],
       next:

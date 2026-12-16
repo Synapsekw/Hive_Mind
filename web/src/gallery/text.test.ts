@@ -200,3 +200,25 @@ describe("folderPath", () => {
     expect(folderPath("z", folders)).toBe("");
   });
 });
+
+it("carries the actual linked reader to the card and the panel", () => {
+  const linked = file({
+    sharing: "through-note",
+    note: {
+      id: "n",
+      title: "Only linked",
+      access: {
+        scope: "private",
+        held: false,
+        rule: null,
+        stamp: "abc",
+        readers: [{ id: "aaaaaa2", name: "Alex", linked: true }],
+      },
+    },
+  });
+  expect(sharingText(linked)).toContain("Alex · aaaaa2 (linked)");
+  expect(whoCanRead(linked)).toContain("Alex · aaaaa2 (linked)");
+  expect(whoCanRead(file({ sharing: "unknown" }))).toContain(
+    "Access unavailable",
+  );
+});

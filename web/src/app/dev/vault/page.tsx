@@ -36,6 +36,13 @@ export default async function DevVaultPage({
         ? { note: query.note, ws: note.workspace_id }
         : { note: query.note, tab: "shared" },
     );
+  if (one(q.twins) === "1")
+    data = {
+      ...data,
+      members: data.members.map((m) =>
+        m.id === data.me ? m : { ...m, display_name: "Alex" },
+      ),
+    };
   return (
     <DevVault
       data={data}

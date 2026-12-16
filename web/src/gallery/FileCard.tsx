@@ -115,7 +115,7 @@ export function FileCard({
         }}
       >
         <Preview file={file} />
-        <span className={s.name} title={file.name}>
+        <span className={s.name} dir="auto" title={file.name}>
           {file.name}
         </span>
         <span className={s.sharing}>

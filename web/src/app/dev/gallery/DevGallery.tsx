@@ -21,6 +21,7 @@ import {
 } from "../../../gallery/fixture";
 import { Gallery } from "../../../gallery/Gallery";
 import { fileKind } from "../../../gallery/kind";
+import { homeSharing } from "../../../gallery/text";
 import { mimeFor } from "../../../gallery/mime";
 import type {
   GalleryActions,
@@ -118,10 +119,26 @@ export function DevGallery({
       if (f.mine && f.note) seen.set(f.note.id, f.note.title);
     for (const s of data.sessions)
       if (s.mine && s.note) seen.set(s.note.id, s.note.title);
-    return [...seen].map(([id, title]) => ({ id, title, path: `${title}.md` }));
+    return [...seen].map(([id, title]) => ({
+      id,
+      title,
+      path: title + ".md",
+      access: {
+        scope: everything().some(
+          (f) => f.note?.id === id && f.sharing === "through-note",
+        )
+          ? ("group" as const)
+          : ("private" as const),
+        held: false,
+        readers: [],
+        rule: null,
+        stamp: id,
+      },
+    }));
   };
   const ok = () => (fail ? { ok: false as const } : { ok: true as const });
-  const uploads = useRef(new Map<string, string | null>()).current; // batch -> folder
+  const uploads = useRef(new Map<string, string | null>()).current; // batch -> home
+  const closeRefused = useRef(false);
   const finishRefused = useRef(false);
 
   const actions: GalleryActions = {
@@ -204,10 +221,13 @@ export function DevGallery({
     },
     setHome: async (fileId, noteId) => {
       record("setHome", [fileId, noteId]);
-      return ok();
+      const note = myNotes().find((n) => n.id === noteId) ?? null;
+      return fail ? { ok: false } : { ok: true, note };
     },
     findMyNotes: async (query) => {
       record("findMyNotes", [query]);
+      if (query === "slow")
+        await new Promise((resolve) => setTimeout(resolve, 900));
       if (fail) return [];
       const needle = query.trim().toLowerCase();
       return myNotes().filter((n) => n.title.toLowerCase().includes(needle));
@@ -238,50 +258,60 @@ export function DevGallery({
       if (slowStart) await new Promise((go) => setTimeout(go, 1500));
       if (fail) return null;
       const batch = newId("5");
-      uploads.set(batch, req.folderId);
-      const taken = new Set<string>();
+      uploads.set(batch, req.noteId);
       const slots = req.files.map(({ name }) => {
-        // The server keeps names unique within a batch: "a.png", "a (2).png".
-        let stored = name;
-        for (let n = 2; taken.has(stored); n++)
-          stored = name.replace(/(\.[^.]*)?$/, (ext) => ` (${n})${ext}`);
-        taken.add(stored);
+        const id = newId("4");
         return {
-          name: stored,
-          url: `/dev/upload-sink?name=${encodeURIComponent(stored)}`,
+          name,
+          id,
+          url: location.search.includes("failsign=1")
+            ? null
+            : "/dev/upload-sink?id=" + id + "&name=" + encodeURIComponent(name),
         };
       });
-      return { batch, slots, noteId: req.noteId ?? UPLOADS.id };
+      return { batch, slots, noteId: req.noteId };
     },
-    finishUpload: async (batch, name, noteId, folderId) => {
-      record("finishUpload", [batch, name, noteId, folderId]);
-      if (fail || !uploads.has(batch)) return null;
+    finishUpload: async (batch, slot, name, folderId) => {
+      record("finishUpload", [batch, slot, name, folderId]);
+      if (fail || !uploads.has(batch)) return { state: "retry" };
       if (failFinish && !finishRefused.current) {
         finishRefused.current = true;
-        return null;
+        return { state: "retry" };
       }
-      const note = myNotes().find((n) => n.id === noteId);
+      if (location.search.includes("failsign=1") && !finishRefused.current) {
+        finishRefused.current = true;
+        return { state: "missing", url: "/dev/upload-sink?id=" + slot };
+      }
+      const noteId = uploads.get(batch);
+      const note = myNotes().find((n) => n.id === noteId) ?? null;
       const kind = fileKind(name, mimeFor(name));
       return {
-        id: newId("f"),
-        name,
-        kind,
-        size: 1024,
-        created_at: new Date(now).toISOString(),
-        owner: "Danijel",
-        owner_id: "m-me",
-        mine: true,
-        note: note ? { id: note.id, title: note.title } : null,
-        sharing: "private",
-        thumb: kind === "image" ? PIXEL : null,
-        session_id: batch,
-        fromVault: false,
-        refs: [],
-        folders: folderId ? [folderId] : [],
+        state: "recorded",
+        file: {
+          id: slot,
+          name,
+          kind,
+          size: 1024,
+          created_at: new Date(now).toISOString(),
+          owner: "Danijel",
+          owner_id: "m-me",
+          mine: true,
+          note,
+          sharing: homeSharing(note),
+          thumb: kind === "image" ? PIXEL : null,
+          session_id: batch,
+          fromVault: false,
+          refs: [],
+          folders: folderId ? [folderId] : [],
+        },
       };
     },
     endUpload: async (batch, noteId) => {
       record("endUpload", [batch, noteId]);
+      if (location.search.includes("failclose=1") && !closeRefused.current) {
+        closeRefused.current = true;
+        return { ok: false };
+      }
       return ok();
     },
   };

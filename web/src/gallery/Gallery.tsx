@@ -39,7 +39,7 @@ import {
 } from "./filters";
 import { SessionStream } from "./SessionStream";
 import { BrowseFiles } from "./BrowseFiles";
-import { uploadTitle } from "./text";
+import { homeSharing, uploadTitle } from "./text";
 import type {
   Cursor,
   Filters,
@@ -351,23 +351,36 @@ export function Gallery({
     return true;
   }
 
-  async function setHome(id: string, note: NoteChoice | null) {
-    let ok = false;
+  async function setHome(file: GalleryFile, note: NoteChoice | null) {
+    if (
+      (file.note && !file.note.access) ||
+      (note && !note.access) ||
+      file.sharing === "unknown"
+    )
+      return false;
     try {
-      ok = (await actions.setHome(id, note ? note.id : null)).ok;
+      const moved = await actions.setHome(
+        file.id,
+        note?.id ?? null,
+        file.note?.access?.stamp ?? null,
+        note?.access?.stamp ?? null,
+      );
+      if (moved.ok) {
+        patchFile(file.id, (f) => ({
+          ...f,
+          note: moved.note,
+          sharing: homeSharing(moved.note),
+        }));
+        return true;
+      }
     } catch {
-      ok = false;
+      // A lost response may have followed a successful move. Re-read before another change.
     }
-    // Who can read it stays as loaded until the next load: the database works that out.
-    if (ok)
-      patchFile(id, (f) => ({
-        ...f,
-        note: note ? { id: note.id, title: note.title } : null,
-      }));
-    return ok;
+    patchFile(file.id, (f) => ({ ...f, note: null, sharing: "unknown" }));
+    return false;
   }
 
-  function added(file: GalleryFile, batch: string, note: NoteRef) {
+  function added(file: GalleryFile, batch: string, note: NoteRef | null) {
     setFiles((list) => merge([file], list));
     // Shown under a server filter too, when it matches (applyFilters decides, as for any file).
     setServerResult((r) => (r ? { ...r, files: merge([file], r.files) } : r));
@@ -709,7 +722,7 @@ export function Gallery({
               onToggleFolder={(folderId, on) =>
                 toggleFolder(folderId, picked.id, on)
               }
-              onSetHome={(note) => setHome(picked.id, note)}
+              onSetHome={(note) => setHome(picked, note)}
             />
           )}
         </main>

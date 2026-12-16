@@ -291,7 +291,7 @@ export function Viewer({
     >
       <header className={s.viewerBar}>
         <div className={s.viewerTitle}>
-          <h2 className={s.viewerName} title={file.name}>
+          <h2 className={s.viewerName} dir="auto" title={file.name}>
             {file.name}
           </h2>
           <p className={s.viewerMeta}>

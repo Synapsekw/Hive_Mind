@@ -13,6 +13,7 @@ import {
   deleteNote,
   detachTopic,
   importBatch,
+  reviewBatch,
   openNote,
   preview,
   release,
@@ -99,7 +100,8 @@ export default async function VaultPage({
       importer={{
         // Bound to the hive this page shows, as inviting a member is.
         createWorkspace: createImportWorkspace.bind(null, result.data.hive.id),
-        importBatch,
+        importBatch: importBatch.bind(null, result.data.hive.id),
+        reviewBatch: reviewBatch.bind(null, result.data.hive.id),
         connect: connectWikiLinks,
         attach: attachTopics,
       }}

@@ -1734,3 +1734,31 @@
   line-height: 1.4;
   scrollbar-width: thin;
 }
+
+.review {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.reviewPath {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.reviewPath > div {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.reviewPath > .search {
+  flex: 0 1 170px;
+  min-height: 40px;
+  max-width: 100%;
+}
+.reviewPath .path {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
