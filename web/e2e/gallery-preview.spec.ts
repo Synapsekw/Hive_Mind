@@ -17,7 +17,6 @@ async function open(page: Page) {
 }
 async function view(page: Page, name: string) {
   await card(page, name).click();
-  await card(page, name).press("Enter");
   const dialog = page.getByRole("dialog", { name });
   await expect(dialog).toBeVisible();
   return dialog;

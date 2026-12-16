@@ -68,3 +68,39 @@ it("folder operations require a folder in the displayed membership", async () =>
   ]);
   expect(guards.from).toHaveBeenCalledTimes(1);
 });
+
+it("binds index writes to the displayed library and the original revision", async () => {
+  const id = "00000000-0000-4000-8000-000000000012";
+  const version = "00000000-0000-4000-8000-000000000013";
+  const value = { text: "readable", status: "ready" as const, version };
+  expect(await gallery.indexPage(id, null)).toBeNull();
+  expect(await gallery.indexPage(guards.current, "no")).toBeNull();
+  expect(await gallery.saveIndex(id, id, value)).toEqual({ ok: false });
+  for (const bad of [
+    { ...value, version: undefined },
+    { ...value, text: "x".repeat(65537) },
+    { ...value, text: "a\0b" },
+    { ...value, status: "unavailable" as const },
+    { ...value, text: "" },
+  ])
+    expect(await gallery.saveIndex(guards.current, id, bad)).toEqual({
+      ok: false,
+    });
+  expect(guards.rpc).not.toHaveBeenCalled();
+  guards.rpc
+    .mockResolvedValueOnce({ data: false, error: null })
+    .mockResolvedValueOnce({ data: true, error: null });
+  expect(await gallery.saveIndex(guards.current, id, value)).toEqual({
+    ok: false,
+  });
+  expect(await gallery.saveIndex(guards.current, id, value)).toEqual({
+    ok: true,
+  });
+  expect(guards.rpc).toHaveBeenCalledWith("gallery_save_index", {
+    p_hive: guards.current,
+    p_file: id,
+    p_version: version,
+    p_text: "readable",
+    p_status: "ready",
+  });
+});

@@ -5,7 +5,11 @@ branch: develop
 trigger: wrapup
 status: complete
 tags: [session]
-related: ["[[2026-12-15-1405-vault-files-in-the-gallery]]"]
+related:
+  [
+    "[[2026-12-16-1440-live-memory-and-gallery-release]]",
+    "[[2026-12-15-1405-vault-files-in-the-gallery]]",
+  ]
 ---
 
 # Gallery tidy merged: vault folders, deliverables, previews for every document
@@ -51,11 +55,13 @@ viewable in place.
 
 ## Open threads
 
-- Two oversized PDF copies from before the 25 MB limit are still stored (about 2 GB): "2 slides
-  Use case -Confined space inspecion.pptx" and "Railway use cases.pptx". Offered to remove them.
+- The two oversized PDF copies made before the 25 MB limit were removed afterwards (about 2 GB);
+  438 copies remain.
 - The gallery tidy has not been checked in a browser against the hosted data, and the deployed
   site has not been redeployed with it.
-- Vault sync and the importer still overlap: `source_path` is the key sync could adopt files by.
+- Vault sync and the importer overlap: decided that sync adopts imported files by path, size and
+  date ([[2026-12-16-decision-21-vault-sync-adopts-imported-files]]); not built, so file sync stays
+  off for the DRA vault.
 - Deferred review minors (lost with the task workspace): quadratic regex on adversarial HTML,
   backfill matching by key alone, previews from a file changed on disk, section count against
   the total, the `MediaView` url prop.

@@ -5653,6 +5653,9 @@ test("every function refuses an app pass except connector_login", async () => {
   // Made for a person: an app pass is refused before any file is looked up.
   const forPeople = [
     "manage_membership",
+    "gallery_search",
+    "gallery_save_index",
+    "gallery_facets",
     "file_set_home",
     "file_set_source",
     "file_set_preview",
@@ -5759,6 +5762,9 @@ test("every function refuses an app pass except connector_login", async () => {
     "select public.agent_edit('x', gen_random_uuid(), 'line')",
     "select public.verify_memory_client()",
     "select public.manage_membership(gen_random_uuid(),gen_random_uuid(),'leave')",
+    "select public.gallery_search(null,null,null)",
+    "select public.gallery_save_index(null,null,null,null,null)",
+    "select public.gallery_facets(null)",
     "select public.gallery_move(null,null,null,null,null)",
     "select public.gallery_begin(null,null,null,null,null)",
     "select public.gallery_record(null,null,null,null,null,null)",
@@ -7109,6 +7115,7 @@ const HD_OPEN = [
   "file_references", // rows go with their file or note; the insert trigger refuses a closing hive
   "gallery_folder_files", // rows go with their folder or file; the insert trigger refuses a closing hive
   "gallery_folders", // rows go with their member; the insert trigger refuses a closing hive
+  "gallery_text", // erased with its file. Owner writes check hive_is_closing.
   "hives",
   "memory_pulses",
   "note_recovery", // server-only. Manual deletion checks the freeze, archival rows cascade on erase.
@@ -12932,4 +12939,288 @@ test("a preview copy is read exactly when its file is", async () => {
   // Clearing the preview takes the copy out of reach again.
   await as(person("dani"), `select public.file_set_preview($1, null)`, [f.id]);
   assert.equal(await sees("sara", copy), false);
+});
+
+// Gallery search — use the same file identity for the index, RLS and the result.
+const galleryHits = (who, filter, cursor = null) =>
+  as(who, "select * from public.gallery_search($1,$2::jsonb,$3::jsonb)", [
+    hive,
+    JSON.stringify(filter),
+    cursor && JSON.stringify(cursor),
+  ]);
+const galleryVersion = async (who, file) =>
+  (
+    await as(
+      who,
+      "select coalesce(index_version,id) as version from public.files where id=$1",
+      [file],
+    )
+  )[0].version;
+const gallerySave = async (
+  who,
+  file,
+  version,
+  text,
+  status = "ready",
+  hiveId = hive,
+) =>
+  (
+    await as(who, "select public.gallery_save_index($1,$2,$3,$4,$5) as saved", [
+      hiveId,
+      file,
+      version,
+      text,
+      status,
+    ])
+  )[0].saved;
+
+test("gallery search and indexed text disappear with the file's audience", async () => {
+  const owner = person("dani"),
+    peer = person("ahmed");
+  const [note] = await addNote("dani", "Gallery visible", {
+    visibility: "group",
+  });
+  const shared = await addFile(owner, "dani", "gallery-visible.md", note.id);
+  const hidden = await addFile(owner, "dani", "gallery-secret.md");
+  const held = await agentWrites(
+    await agentFor("dani", "self_hosted"),
+    "dani",
+    "gallery-held.md",
+    "held",
+  );
+  const heldFile = await addFile(owner, "dani", "gallery-held.md", held.id);
+  const q = "Frostorchard";
+  const match = (who) => galleryHits(who, { q, searchIn: "content" });
+  const text = (who) =>
+    as(
+      who,
+      "select file_id from public.gallery_text where file_id = any($1::uuid[])",
+      [[shared, hidden, heldFile]],
+    );
+  for (const file of [shared, hidden, heldFile]) {
+    assert.equal(
+      await gallerySave(
+        owner,
+        file,
+        await galleryVersion(owner, file),
+        "hello ".repeat(100) +
+          "<img src=x> Frostorchard valuable <script> " +
+          "world ".repeat(100),
+        "partial",
+      ),
+      true,
+    );
+  }
+  assert.equal((await match(owner)).length, 3);
+  const hits = await match(peer);
+  assert.deepEqual(
+    hits.map((r) => r.id),
+    [shared],
+  );
+  assert.equal(hits[0].text_status, "partial");
+  assert.match(hits[0].excerpt, /Frostorchard/);
+  assert.doesNotMatch(hits[0].excerpt, /[<>]/);
+  assert.ok(hits[0].excerpt.length <= 240);
+  assert.deepEqual(await text(peer), [{ file_id: shared }]);
+  assert.deepEqual(await match(person("outsider")), []);
+  assert.deepEqual(await text(person("outsider")), []);
+  await assert.rejects(match(null), /permission denied/);
+  await as(owner, "update public.notes set visibility='private' where id=$1", [
+    note.id,
+  ]);
+  assert.deepEqual(await match(peer), []);
+  assert.deepEqual(await text(peer), []);
+  assert.equal((await match(owner)).length, 3);
+});
+
+test("gallery index writes require a person, the owning hive and the current source", async () => {
+  const owner = person("sara");
+  const [note] = await addNote("sara", "Gallery owner", {
+    visibility: "group",
+  });
+  const id = await addFile(owner, "sara", "gallery-owned.pdf", note.id);
+  const version = await galleryVersion(owner, id);
+  const q = "Plumehearth";
+  assert.equal(await gallerySave(owner, id, version, q), true);
+  assert.equal(
+    await gallerySave(owner, id, version, q, "ready", crypto.randomUUID()),
+    false,
+  );
+  for (const who of [
+    person("ahmed"),
+    person("outsider"),
+    await agentFor("sara"),
+    { ...owner, sync_key_id: crypto.randomUUID() },
+    { ...owner, trust_tier: "self_hosted" },
+  ]) {
+    assert.equal(await gallerySave(who, id, version, "replacement"), false);
+    if (who.sub === owner.sub) {
+      assert.deepEqual(await galleryHits(who, { q }), []);
+      assert.deepEqual(
+        await as(
+          who,
+          "select file_id from public.gallery_text where file_id=$1",
+          [id],
+        ),
+        [],
+      );
+    }
+  }
+  await assert.rejects(
+    as(owner, "delete from public.gallery_text where file_id=$1", [id]),
+    /permission denied/,
+  );
+  await assert.rejects(
+    as(owner, "update public.gallery_text set body='forged' where file_id=$1", [
+      id,
+    ]),
+    /permission denied/,
+  );
+  for (const [value, status] of [
+    ["X".repeat(65537), "ready"],
+    ["", "ready"],
+    [q, "unavailable"],
+    [q, "unexpected"],
+  ])
+    assert.equal(await gallerySave(owner, id, version, value, status), false);
+  assert.equal((await galleryHits(owner, { q })).length, 1);
+  // A sync replacement can keep the id. Neither the old text nor an in-flight save can survive.
+  await db.query("update public.files set storage_path=$1 where id=$2", [
+    filePath("sara", "gallery-new.pdf"),
+    id,
+  ]);
+  assert.deepEqual(await galleryHits(owner, { q }), []);
+  assert.equal(await gallerySave(owner, id, version, q), false);
+  const current = await galleryVersion(owner, id);
+  assert.notEqual(current, version);
+  assert.equal(await gallerySave(owner, id, current, "", "unavailable"), true);
+  const [hit] = await galleryHits(owner, { q: "gallery-owned" });
+  assert.equal(hit.text_status, "unavailable");
+  assert.equal(hit.excerpt, null);
+  await as(owner, "delete from public.files where id=$1", [id]);
+  assert.deepEqual(
+    (
+      await db.query(
+        "select file_id from public.gallery_text where file_id=$1",
+        [id],
+      )
+    ).rows,
+    [],
+  );
+});
+
+test("gallery search combines exact extensions, local dates, folder, author, session, scope and partial names", async () => {
+  const who = person("dani");
+  const [folder] = await as(
+    who,
+    "insert into public.gallery_folders(member_id,name) values($1,'Glacier board') returning id",
+    [members.dani],
+  );
+  const [{ id: session }] = await as(
+    who,
+    "select public.upload_session_open($1) id",
+    [ws.dani],
+  );
+  const stamp = "2026-12-14T20:00:00Z";
+  const ids = [];
+  for (const [i, name] of [
+    "Cabinet_42.PDF",
+    "Cabinet_42.docx",
+    "Cabinet_42.pdfx",
+    "Cabinet_42b.pdf",
+  ].entries()) {
+    const id = await addFile(who, "dani", name);
+    ids.push(id);
+    await db.query(
+      "update public.files set file_date=$1,source_path=$2,session_id=$3 where id=$4",
+      [
+        i === 3 ? "2026-12-15T20:00:00Z" : stamp,
+        "Plans_A/Books/" + name,
+        session,
+        id,
+      ],
+    );
+    await as(
+      who,
+      "insert into public.gallery_folder_files(folder_id,file_id) values($1,$2)",
+      [folder.id, id],
+    );
+  }
+  const filter = {
+    extensions: ["pdf", "docx"],
+    folder: folder.id,
+    session,
+    owner: members.dani,
+    agent: "Browser upload",
+    scope: "mine",
+    from: stamp,
+    to: "2026-12-15T20:00:00Z",
+    sort: "name",
+  };
+  const find = async (patch) =>
+    (await galleryHits(who, { ...filter, ...patch })).map((r) => r.id);
+  for (const q of ["BiNeT_4", "Glacier", "Plans_A", "Dani", "Browser upload"])
+    assert.deepEqual(await find({ q }), [ids[1], ids[0]], q);
+  assert.deepEqual(await find({ q: "Bin%t_4" }), []);
+  assert.deepEqual(await find({ q: "Glacier", searchIn: "name" }), []);
+  assert.deepEqual(await find({ q: "Cabinet", searchIn: "content" }), []);
+  assert.deepEqual(await find({ scope: "shared" }), []);
+  assert.deepEqual(await find({ kinds: ["doc"] }), [ids[1]]);
+  assert.deepEqual(await find({ agent: "Another agent" }), []);
+  assert.deepEqual(await find({ folder: null, vault: "PlansXA" }), []);
+  assert.deepEqual(await find({ folder: null, vault: "Plans_A" }), [
+    ids[1],
+    ids[0],
+  ]);
+  const facets = async (who) =>
+    (await as(who, "select public.gallery_facets($1) as f", [hive]))[0].f;
+  assert.ok((await facets(who)).extensions.includes("pdfx"));
+  assert.ok((await facets(who)).agents.includes("Browser upload"));
+  assert.equal(
+    (await facets(person("ahmed"))).extensions.includes("pdfx"),
+    false,
+  );
+});
+
+test("gallery search keysets page past 200 equal dates, names and folder keys", async () => {
+  const owner = person("sara");
+  const inserted = await as(
+    owner,
+    `insert into public.files (hive_id,member_id,workspace_id,storage_path,name,file_date)
+      select $1,$2,$3,$4 || i::text,'Springbook.pdf','2024-12-03T02:01:00.123456Z' from generate_series(1,205) i
+      returning id`,
+    [hive, members.sara, ws.sara, filePath("sara", "gallery-bulk-")],
+  );
+  const ids = inserted.map((r) => r.id).sort();
+  for (const sort of ["latest", "oldest", "name", "folder"]) {
+    const filter = { q: "ringbook", sort };
+    const first = await galleryHits(owner, filter);
+    assert.equal(first.length, 201);
+    const { id, sort_key: key } = first[199];
+    const second = await galleryHits(owner, filter, {
+      id,
+      key,
+      at: "2024-12-03T02:01:00.123456Z",
+    });
+    assert.equal(second.length, 5);
+    assert.deepEqual(
+      [...first.slice(0, 200), ...second].map((f) => f.id),
+      sort === "latest" ? ids.slice().reverse() : ids,
+    );
+  }
+  assert.equal(
+    await gallerySave(
+      owner,
+      ids[0],
+      await galleryVersion(owner, ids[0]),
+      "summer cobblestone",
+    ),
+    true,
+  );
+  assert.deepEqual(
+    (await galleryHits(owner, { q: "cobblestone", searchIn: "content" })).map(
+      (r) => r.id,
+    ),
+    [ids[0]],
+  );
 });

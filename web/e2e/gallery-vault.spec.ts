@@ -43,7 +43,7 @@ test("the Vault tree mirrors the vault: outputs open first, counts beside each f
   expect(await loads(page)).toHaveLength(0);
 });
 
-test("with vault files the gallery opens as the grid by folder, outputs first", async ({
+test("vault files appear in one continuous grid by original date", async ({
   page,
 }) => {
   await open(page);
@@ -52,23 +52,28 @@ test("with vault files the gallery opens as the grid by folder, outputs first", 
       .getByRole("group", { name: "View" })
       .getByRole("button", { name: "Grid" }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(main(page).locator("section h3").first()).toHaveText("outputs");
+  const files = main(page).getByRole("list", { name: "Files", exact: true });
+  await expect(files).toHaveCount(1);
   expect(new URL(page.url()).searchParams.get("view")).toBeNull();
-  // Newest file date first inside a section: the pitch is two days old on disk.
   await expect(
-    main(page)
-      .getByRole("list", { name: "Files from outputs" })
-      .locator("[data-file]")
-      .first(),
-  ).toContainText("Aldar pitch.html");
+    files.getByRole("button", { name: "Aldar pitch.html", exact: true }),
+  ).toBeVisible();
+  const order = await files
+    .locator("[data-file]")
+    .evaluateAll((items) => items.map((n) => n.getAttribute("aria-label")));
+  expect(order.indexOf("Aldar pitch.html")).toBeLessThan(
+    order.indexOf("Brief.pdf"),
+  );
 });
 
-test("without vault files the gallery opens by session", async ({ page }) => {
+test("without vault files the gallery still opens in Grid", async ({
+  page,
+}) => {
   await open(page, "");
   await expect(
     page
       .getByRole("group", { name: "View" })
-      .getByRole("button", { name: "By session" }),
+      .getByRole("button", { name: "Grid" }),
   ).toHaveAttribute("aria-pressed", "true");
   await main(page)
     .getByRole("button", { name: /^Browse files/ })
@@ -98,16 +103,16 @@ test("a vault folder loads with one request; kind and name then narrow it with n
   await main(page)
     .getByRole("button", { name: /^Filters/ })
     .click();
-  await page
-    .getByRole("group", { name: "Filters" })
-    .getByRole("button", { name: /^Type\b/ })
-    .click();
-  const types = page.getByRole("group", { name: "Type" });
-  await expect(types.getByRole("checkbox", { name: "Video" })).toBeVisible();
-  await expect(types.getByRole("checkbox", { name: "Audio" })).toBeVisible();
-  await types.getByRole("checkbox", { name: "Web" }).check();
+  const types = page.getByRole("group", { name: "Filters" });
+  for (const name of ["Video", "Audio"])
+    await expect(
+      types.getByRole("button", { name, exact: true }),
+    ).toBeVisible();
+  await types.getByRole("button", { name: "Web", exact: true }).click();
   await page.keyboard.press("Escape");
-  await page.getByRole("searchbox", { name: "Filter by name" }).fill("pitch");
+  await page.getByRole("button", { name: "Search in", exact: true }).click();
+  await page.getByRole("button", { name: "File name", exact: true }).click();
+  await page.getByRole("searchbox").fill("pitch");
   await expect(main(page).locator("[data-file]")).toHaveCount(1);
   await page.waitForTimeout(600); // longer than the 250 ms pause before a request
   expect(await loads(page)).toHaveLength(1);

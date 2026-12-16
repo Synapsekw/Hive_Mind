@@ -16,7 +16,16 @@ export type Kind =
   | "video"
   | "other";
 export type Scope = "all" | "mine" | "shared";
-export type View = "session" | "grid";
+export type View = "session" | "grid" | "list" | "focus";
+export type SearchFields = {
+  searchIn?: "all" | "name" | "content";
+  extensions?: string[];
+  sort?: "latest" | "oldest" | "name" | "folder";
+};
+export type IndexedText = {
+  text: string;
+  status: "ready" | "partial" | "unavailable";
+};
 export type DatePreset = "any" | "today" | "week" | "month" | "range";
 export type Sharing = "unknown" | "private" | "through-note" | "shared-with-me";
 
@@ -41,6 +50,13 @@ export type GalleryFile = {
   note: NoteRef | null; // home note, only when the caller may read it
   sharing: Sharing;
   thumb: string | null; // signed link: images ≤ 2 MB, PDFs ≤ 5 MB
+  /** Ten-minute source link for lazy previews beyond the thumbnail formats. */
+  sampleUrl?: string | null;
+  /** Plain text only. An absent or null status means the file hasn't been indexed. */
+  excerpt?: string | null;
+  textStatus?: IndexedText["status"] | null;
+  /** Owner only. Send this with extracted text so replaced sources cannot be indexed late. */
+  indexVersion?: string;
   session_id: string | null;
   fromVault: boolean; // kept by a vault sync; its path never leaves the server
   refs: NoteRef[]; // notes that reference it and the caller may read
@@ -72,7 +88,7 @@ export type GalleryFolder = {
   parent_id: string | null;
 };
 
-export type Filters = {
+export type Filters = SearchFields & {
   view: View;
   scope: Scope;
   folder: string | null;
@@ -87,7 +103,9 @@ export type Filters = {
 };
 
 /** The subset of filters the server can apply on indexed columns. */
-export type ServerFilter = {
+export type ServerFilter = SearchFields & {
+  q?: string;
+  scope?: Scope;
   kinds: Kind[];
   session: string | null;
   owner: string | null;
@@ -101,8 +119,8 @@ export type ServerFilter = {
   to: string | null; // ISO instant, exclusive
 };
 
-/** Where the next page starts: the last file's `dated_at`, exactly as the database wrote it. */
-export type Cursor = { at: string; id: string };
+/** Keep database microseconds and the exact text sort key for name and folder order. */
+export type Cursor = { at: string; id: string; key?: string };
 /** A folder of the vault and how many readable files sit at or below it. */
 export type VaultFolderCount = { folder: string; n: number };
 /** A link the viewer may show; `copy` says it is the preview copy, not the file itself. */
@@ -119,6 +137,9 @@ export type GalleryData = GalleryPage & {
   /** Every folder membership of the caller (up to 5000), including files not loaded yet, so a
    * folder's server filter can name all of its files. */
   memberships: { folder_id: string; file_id: string }[];
+  /** Distinct readable values across the library, including files beyond page one. */
+  extensions?: string[];
+  agents?: string[];
   vaultFolders?: VaultFolderCount[];
   /** The database answered as many folders as it gives: the tree may be missing some. */
   vaultCapped?: boolean;
@@ -144,6 +165,13 @@ export type UploadRequest = {
 };
 
 export type GalleryActions = {
+  indexPage?(
+    after: string | null,
+  ): Promise<{ files: GalleryFile[]; next: string | null } | null>;
+  saveIndex?(
+    id: string,
+    value: IndexedText & { version?: string },
+  ): Promise<Result>;
   openFile(id: string): Promise<OpenLink | null>;
   downloadFile(id: string): Promise<{ url: string } | null>;
   deleteFile(id: string): Promise<Result>;

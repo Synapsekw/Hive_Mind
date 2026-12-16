@@ -56,7 +56,12 @@ export function UploadDialog({
     "startUpload" | "finishUpload" | "endUpload" | "findMyNotes"
   >;
   /** A file has landed: show it in the gallery. */
-  onAdded(file: GalleryFile, batch: string, note: NoteRef | null): void;
+  onAdded(
+    file: GalleryFile,
+    batch: string,
+    note: NoteRef | null,
+    source: File,
+  ): void;
   onEnded(batch: string): void;
   onClose(): void;
 }) {
@@ -166,7 +171,7 @@ export function UploadDialog({
           );
         throw new Error();
       }
-      onAdded(result.file, b.id, result.file.note);
+      onAdded(result.file, b.id, result.file.note, row.file);
       setStatus(i, "done");
       return true;
     } catch {
