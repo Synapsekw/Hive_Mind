@@ -104,3 +104,14 @@ describe("folderMark", () => {
     ).toBe("Private");
   });
 });
+
+it("disambiguates a single recipient among two people with the same name in a saved mark", () => {
+  const twins = [
+    { id: "0000002", display_name: "Alex" },
+    { id: "0000003", display_name: "Alex" },
+  ];
+  expect(
+    noteMark(note({ effective: "members", effective_with: ["0000003"] }), twins)
+      .label,
+  ).toBe("Alex · 000003");
+});

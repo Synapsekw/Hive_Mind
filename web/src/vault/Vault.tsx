@@ -30,7 +30,7 @@ import { folderMark } from "./marks";
 import { NoteList } from "./NoteList";
 import { noteOfClick, openFrom, reduceOpen } from "./openNote";
 import { Summary } from "./Summary";
-import { overview, sharedOverview } from "./overview";
+import { byOwner, overview, sharedOverview } from "./overview";
 import { Preview } from "./Preview";
 import { ScopePicker } from "./ScopePicker";
 import {
@@ -495,7 +495,7 @@ export function Vault({
     [data.notes, scope, local.q],
   );
   const groups = useMemo(
-    () => (shared ? byOwner(listed, data) : null),
+    () => (shared ? byOwner(listed, data.members) : null),
     [shared, listed, data],
   );
 
@@ -820,23 +820,4 @@ export function Vault({
       </main>
     </div>
   );
-}
-
-/** Owners by name; each owner's notes newest first. */
-function byOwner(notes: VaultNote[], data: VaultData) {
-  const name = (id: string) =>
-    data.members.find((m) => m.id === id)?.display_name ?? "Someone";
-  const map = new Map<string, VaultNote[]>();
-  for (const n of notes) {
-    const key = name(n.member_id);
-    map.set(key, [...(map.get(key) ?? []), n]);
-  }
-  return [...map.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([owner, list]) => ({
-      owner,
-      notes: [...list].sort((a, b) =>
-        a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0,
-      ),
-    }));
 }

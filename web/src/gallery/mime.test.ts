@@ -22,3 +22,8 @@ it("stores anything a browser would render as a page as a plain byte stream", ()
   ])
     expect(mimeFor(name)).toBe("application/octet-stream");
 });
+
+it("unknown extensions cannot resolve keys from the object prototype", () => {
+  expect(mimeFor("文档.constructor")).toBe("application/octet-stream");
+  expect(mimeFor("report.__proto__")).toBe("application/octet-stream");
+});

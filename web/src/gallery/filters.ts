@@ -141,7 +141,7 @@ export function applyFilters(
   folderFiles: (folderId: string) => Set<string>,
   now: number,
 ): GalleryFile[] {
-  const needle = f.q.trim().toLowerCase();
+  const needle = f.q.trim().normalize().toLowerCase();
   const bounds = dateBounds(f, now);
   const inFolder = f.folder ? folderFiles(f.folder) : null;
   return files.filter((x) => {
@@ -160,7 +160,8 @@ export function applyFilters(
     )
       return false;
     if (f.owner && x.owner_id !== f.owner) return false;
-    if (needle && !x.name.toLowerCase().includes(needle)) return false;
+    if (needle && !x.name.normalize().toLowerCase().includes(needle))
+      return false;
     return true;
   });
 }

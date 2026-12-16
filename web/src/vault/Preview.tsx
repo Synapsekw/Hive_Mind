@@ -1,4 +1,5 @@
 "use client";
+import { memberLabels } from "../lib/member-labels";
 
 // The open note: its title, one meta line (path, last change, who it is from), one action row
 // (the sharing control on the person's own notes, the topic chips and + Topic, and ⋯ with Copy
@@ -373,8 +374,7 @@ function Head({
   }, [asking]);
 
   const mine = n.member_id === data.me && n.access === "own";
-  const owner =
-    data.members.find((m) => m.id === n.member_id)?.display_name ?? "Someone";
+  const owner = memberLabels(data.members).get(n.member_id) ?? "Someone";
   const rule = n.rule_folder
     ? (data.folders.find((f) => f.path === n.rule_folder) ?? null)
     : null;

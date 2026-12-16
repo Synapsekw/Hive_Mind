@@ -46,23 +46,24 @@ export default async function GalleryPage() {
   }
   return (
     <Gallery
+      key={result.data.hiveId}
       data={result.data}
       now={Date.now()}
       actions={{
         openFile,
         downloadFile,
-        deleteFile,
-        loadPage,
-        setHome,
-        findMyNotes,
-        createFolder,
-        renameFolder,
-        deleteFolder,
-        addToFolder,
-        removeFromFolder,
-        startUpload,
-        finishUpload,
-        endUpload,
+        deleteFile: deleteFile.bind(null, result.data.hiveId),
+        loadPage: loadPage.bind(null, result.data.hiveId),
+        setHome: setHome.bind(null, result.data.hiveId),
+        findMyNotes: findMyNotes.bind(null, result.data.hiveId),
+        createFolder: createFolder.bind(null, result.data.hiveId),
+        renameFolder: renameFolder.bind(null, result.data.hiveId),
+        deleteFolder: deleteFolder.bind(null, result.data.hiveId),
+        addToFolder: addToFolder.bind(null, result.data.hiveId),
+        removeFromFolder: removeFromFolder.bind(null, result.data.hiveId),
+        startUpload: startUpload.bind(null, result.data.hiveId),
+        finishUpload: finishUpload.bind(null, result.data.hiveId),
+        endUpload: endUpload.bind(null, result.data.hiveId),
       }}
       inbox={inbox}
     />

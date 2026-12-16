@@ -5,6 +5,7 @@
 // Cancel. Nothing is written before Save, and whether a change is allowed is the database's
 // answer: a refusal is shown, never worked around.
 import { useEffect, useId, useRef, useState } from "react";
+import { memberLabels } from "../lib/member-labels";
 import { useRouter } from "next/navigation";
 import type { Mark } from "./marks";
 import { Glyph, markText } from "./MarkTag";
@@ -77,7 +78,10 @@ export function ShareControl(props: Props) {
   const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState(false);
 
-  const others = props.members.filter((m) => m.id !== props.me);
+  const labels = memberLabels(props.members);
+  const others = props.members
+    .filter((m) => m.id !== props.me)
+    .map((m) => ({ ...m, display_name: labels.get(m.id)! }));
   const options: { key: Key; label: string }[] = [
     { key: "private", label: "Private" },
     { key: "group", label: `Everyone in ${props.hive.name}` },
@@ -177,7 +181,11 @@ export function ShareControl(props: Props) {
     uncounted = true;
   }
   const blocked =
-    same || nobody || saving || (props.subject === "folder" && uncounted);
+    same ||
+    nobody ||
+    (key === "members" && names.length !== ticked.length) ||
+    saving ||
+    (props.subject === "folder" && uncounted);
 
   async function save() {
     setSaving(true);

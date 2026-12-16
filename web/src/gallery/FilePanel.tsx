@@ -22,6 +22,7 @@ import {
   HOME_FROM_VAULT,
   metaLine,
   spanText,
+  audienceText,
   whoCanRead,
 } from "./text";
 import type {
@@ -63,7 +64,7 @@ export function Facts({
   folders: GalleryFolder[];
   holding: Set<string>;
   now: number;
-  /** In place of the sentence on who can read it, e.g. after a change. */
+  /** Confirmation shown beside the verified readers after a change. */
   who?: string | null;
   /** The control to change the home note, on the person's own files. */
   home?: ReactNode;
@@ -74,7 +75,10 @@ export function Facts({
       <Section title="Who can read it">
         <p className={s.sharing} data-wrap>
           <SharingMark file={file} />
-          <span>{who ?? whoCanRead(file)}</span>
+          <span>
+            {who && <span role="status">{who} </span>}
+            {whoCanRead(file)}
+          </span>
         </p>
         {file.note && (
           <Link
@@ -164,6 +168,18 @@ export function FilePanel({
   const download = useDownload(actions.downloadFile, file.id);
   const [asking, setAsking] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [pending, setPending] = useState<NoteChoice | null | undefined>(
+    undefined,
+  );
+  const [moving, setMoving] = useState(false);
+  const gains =
+    !!pending?.access &&
+    ((pending.access.scope === "group" &&
+      file.note?.access?.scope !== "group") ||
+      pending.access.readers.some(
+        (r) =>
+          !file.note?.access?.readers.some((existing) => existing.id === r.id),
+      ));
   const [said, setSaid] = useState<string | null>(null);
   const [changed, setChanged] = useState<string | null>(null);
   const questionId = useId();
@@ -189,10 +205,14 @@ export function FilePanel({
   }
 
   async function pick(note: NoteChoice | null) {
-    setPicking(false);
+    if (moving) return;
+    setMoving(true);
+    const moved = await onSetHome(note);
+    setMoving(false);
+    setPending(undefined);
     setFocus("home");
-    if (!(await onSetHome(note))) {
-      setSaid("Couldn't change the home note.");
+    if (!moved) {
+      setSaid("Couldn't verify the home note. Refresh and check access again.");
       return;
     }
     setSaid(null);
@@ -219,7 +239,9 @@ export function FilePanel({
       </div>
       <Preview file={file} large />
       <div>
-        <h2 className={s.panelName}>{file.name}</h2>
+        <h2 dir="auto" className={s.panelName}>
+          {file.name}
+        </h2>
         <p className={s.factQuiet}>
           {metaLine(file, now)}
           {!file.mine && ` · ${file.owner}`}
@@ -311,14 +333,48 @@ export function FilePanel({
               <NotePicker
                 findMyNotes={actions.findMyNotes}
                 allowNone
-                onPick={pick}
+                onPick={(n) => {
+                  setPending(n);
+                  setPicking(false);
+                }}
                 onCancel={() => {
                   setPicking(false);
                   setFocus("home");
                 }}
               />
+            ) : pending !== undefined ? (
+              <div role="group" aria-label="Review access" className={s.picker}>
+                <p className={s.factText}>{pending?.title ?? "No home note"}</p>
+                <p role="status" className={s.factQuiet}>
+                  {file.note ? audienceText(file.note.access) : "Only you"} →{" "}
+                  {pending ? audienceText(pending.access) : "Only you"}
+                </p>
+                <button
+                  className={s.primary}
+                  type="button"
+                  disabled={moving}
+                  onClick={() => pick(pending)}
+                >
+                  {gains ? "Move and share" : "Confirm change"}
+                </button>
+                <button
+                  className={s.quiet}
+                  autoFocus
+                  type="button"
+                  disabled={moving}
+                  onClick={() => {
+                    setPending(undefined);
+                    setFocus("home");
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
             ) : (
               <button
+                disabled={
+                  file.sharing === "unknown" || !!file.note?.access?.held
+                }
                 ref={homeButton}
                 type="button"
                 className={s.textButton}

@@ -283,6 +283,7 @@ describe("loadGallery: states", () => {
     expect(await loadGallery(t.db)).toEqual({
       state: "ok",
       data: {
+        hiveId: HIVE,
         files: [],
         sessions: [],
         folders: [],
@@ -502,7 +503,7 @@ describe("loadGallery: notes and sharing", () => {
     const [q] = table(t, "notes");
     expect(table(t, "notes")).toHaveLength(1);
     expect(args(q!, "select")).toEqual([
-      "id,title,member_id,effective:note_visibility",
+      "id,title,member_id,access:gallery_access",
     ]);
     expect(args(q!, "in")).toEqual(["id", [N1, N2]]);
   });
@@ -528,7 +529,18 @@ describe("loadGallery: notes and sharing", () => {
     expect(table(t, "notes")).toHaveLength(0);
   });
 
-  it("works out sharing from whose file it is and what the note's sharing is", async () => {
+  it("requires an owner audience and respects links even under a private rule", async () => {
+    const base = {
+      scope: "private",
+      readers: [],
+      held: false,
+      rule: null,
+      stamp: "c".repeat(32),
+    };
+    const linked = {
+      ...base,
+      readers: [{ id: AHMED, name: "Ahmed", linked: true }],
+    };
     const data = await loaded(
       stub(
         world({
@@ -539,28 +551,25 @@ describe("loadGallery: notes and sharing", () => {
             file(4, { note_id: N3 }),
             file(5, { note_id: GONE }),
             file(6, { member_id: AHMED, note_id: N2 }),
-            file(7, { member_id: AHMED, note_id: GONE }),
-            file(8, { member_id: AHMED }),
           ],
           notes: [
-            { id: N1, title: "Quiet", member_id: ME, effective: "private" },
-            { id: N2, title: "Team", member_id: ME, effective: "group" },
-            { id: N3, title: "Named", member_id: ME, effective: "members" },
+            { id: N1, title: "Quiet", access: base },
+            { id: N2, title: "Team", access: linked },
+            { id: N3, title: "No audience" },
           ],
         }),
       ),
     );
-    const got = data.files.map((f) => [f.sharing, f.note]);
-    expect(got).toEqual([
-      ["private", null],
-      ["private", { id: N1, title: "Quiet" }],
-      ["through-note", { id: N2, title: "Team" }],
-      ["through-note", { id: N3, title: "Named" }],
-      ["private", null],
-      ["shared-with-me", { id: N2, title: "Team" }],
-      ["shared-with-me", null],
-      ["shared-with-me", null],
+    expect(data.files.map((f) => f.sharing)).toEqual([
+      "private",
+      "private",
+      "through-note",
+      "unknown",
+      "unknown",
+      "shared-with-me",
     ]);
+    expect(data.files[2]!.note?.access).toEqual(linked);
+    expect(data.files[5]!.note?.access).toBeUndefined();
   });
 });
 
@@ -765,7 +774,20 @@ describe("loadGallery: sessions, references and folders", () => {
       world({
         files: [file(1, { note_id: N1, session_id: S1 }), file(2)],
         sessions: [session(S1, { note_id: N1 })],
-        notes: [{ id: N1, title: "Acme", member_id: ME, effective: "group" }],
+        notes: [
+          {
+            id: N1,
+            title: "Acme",
+            member_id: ME,
+            access: {
+              scope: "group",
+              stamp: "e".repeat(32),
+              held: false,
+              readers: [],
+              rule: null,
+            },
+          },
+        ],
       }),
     );
     const data = await loaded(t);
@@ -964,7 +986,20 @@ describe("loadGallery: sessions, references and folders", () => {
       world({
         fail: "file_references",
         files: [file(1, { note_id: N1 })],
-        notes: [{ id: N1, title: "Acme", member_id: ME, effective: "group" }],
+        notes: [
+          {
+            id: N1,
+            title: "Acme",
+            member_id: ME,
+            access: {
+              scope: "group",
+              stamp: "e".repeat(32),
+              held: false,
+              readers: [],
+              rule: null,
+            },
+          },
+        ],
       }),
     );
     const data = await loaded(t);

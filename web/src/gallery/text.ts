@@ -1,8 +1,14 @@
+import { memberLabels } from "../lib/member-labels";
 // Small pure helpers for the gallery's text. Dates are formatted in UTC from the file's own
 // timestamp (see `vault/format.ts`), so server and client render alike.
 import { shortDate } from "../vault/format";
 import { kindLabel } from "./kind";
-import type { GalleryFile, GalleryFolder, GallerySession } from "./types";
+import type {
+  Audience,
+  GalleryFile,
+  GalleryFolder,
+  GallerySession,
+} from "./types";
 
 const UNITS = ["KB", "MB", "GB", "TB"];
 
@@ -25,12 +31,41 @@ export function sizeText(bytes: number): string {
 export const HOME_FROM_VAULT = "Home note set by your vault";
 export const VAULT_GROUP = "From your vault";
 
+export function audienceText(a?: Audience) {
+  if (!a) return "Access unavailable";
+  if (a.held) return "Only you while on hold";
+  if (a.scope === "group") return "Everyone in this hive";
+  if (!a.readers.length) return "Only you";
+  const labels = memberLabels(
+    a.readers.map((r) => ({ id: r.id, display_name: r.name })),
+    true,
+  );
+  return (
+    "You and " +
+    a.readers
+      .map((r) => labels.get(r.id)! + (r.linked ? " (linked)" : ""))
+      .join(", ")
+  );
+}
+
+export function homeSharing(note: GalleryFile["note"]): GalleryFile["sharing"] {
+  if (!note) return "private";
+  if (!note.access) return "unknown";
+  return note.access.scope === "group" || note.access.readers.length > 0
+    ? "through-note"
+    : "private";
+}
+
 /** One line on who can read the file. */
 export function sharingText(f: GalleryFile): string {
   switch (f.sharing) {
+    case "unknown":
+      return "Access unavailable";
     case "private":
       return "Private";
     case "through-note":
+      if (f.note?.access)
+        return audienceText(f.note.access) + " · " + f.note.title;
       return f.note
         ? `Shared through ${f.note.title}`
         : "Shared through a note";
@@ -53,6 +88,9 @@ export function metaLine(f: GalleryFile, now: number): string {
 /** The panel's sentence on who can read a file. */
 export function whoCanRead(f: GalleryFile): string {
   if (!f.mine) return `Shared with you by ${f.owner}.`;
+  if (f.sharing === "unknown")
+    return "Access unavailable. Refresh before changing this file.";
+  if (f.note?.access) return audienceText(f.note.access) + ".";
   if (!f.note) return "Only you. It has no home note.";
   return f.sharing === "through-note"
     ? `Whoever can read “${f.note.title}”.`

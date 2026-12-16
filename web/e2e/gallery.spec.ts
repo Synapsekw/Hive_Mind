@@ -547,9 +547,7 @@ test("selecting a card opens the panel with what is known about the file", async
   await expect(p).toContainText(metaLine(PROPOSAL, NOW));
   for (const name of ["Open", "Download", "Add to folder", "Delete"])
     await expect(p.getByRole("button", { name, exact: true })).toBeVisible();
-  await expect(p).toContainText(
-    "Whoever can read “Harbour Logistics proposal”.",
-  );
+  await expect(p).toContainText("Everyone in this hive.");
   await expect(
     p.getByRole("link", { name: "Northwind renewal" }),
   ).toHaveAttribute("href", `/vault?note=${PROPOSAL.refs[0]!.id}`);
@@ -767,6 +765,7 @@ test("Change home note picks one of my notes, or none", async ({ page }) => {
   ]);
   await find.press("ArrowDown");
   await find.press("Enter");
+  await p.getByRole("button", { name: "Move and share" }).click();
   await expect(p).toContainText(
     "Changed. Sharing now follows “Site visit, 18 November”.",
   );
@@ -776,11 +775,54 @@ test("Change home note picks one of my notes, or none", async ({ page }) => {
 
   await p.getByRole("button", { name: "Change home note" }).click();
   await p.getByRole("option", { name: "No home note (only you)" }).click();
+  await p.getByRole("button", { name: "Confirm change" }).click();
   expect((await calls(page, "setHome")).at(-1)).toEqual({
     name: "setHome",
     args: [SOW.id, null],
   });
   await expect(p).toContainText("Changed. It has no home note now.");
+});
+
+test("typing a new home query clears stale hits and requires review before sharing", async ({
+  page,
+}) => {
+  await open(page);
+  await card(page, SOW).click();
+  const p = panel(page);
+  await p.getByRole("button", { name: "Change home note" }).click();
+  const find = p.getByRole("combobox", { name: "Find a note" });
+  await find.fill("site");
+  await expect(p.getByRole("option", { name: /^Site visit/ })).toBeVisible();
+  await find.press("ArrowDown");
+  await find.fill("harbour");
+  await find.press("Enter");
+  await expect(p.getByRole("option", { name: /^Site visit/ })).toHaveCount(0);
+  await expect(p.getByRole("option", { name: /^Harbour/ })).toBeVisible();
+  expect(await calls(page, "setHome")).toHaveLength(0);
+  await find.press("Enter");
+  await expect(p).toContainText("Everyone in this hive");
+  expect(await calls(page, "setHome")).toHaveLength(0);
+  await p.getByRole("button", { name: "Move and share" }).click();
+  await expect(p).toContainText("Changed.");
+  await p.getByRole("button", { name: "Close details" }).click();
+  await card(page, SOW).click();
+  await expect(p).toContainText("Everyone in this hive");
+});
+
+test("a failed move retires the old audience until a refresh", async ({
+  page,
+}) => {
+  await open(page, "?fail=1");
+  await card(page, PROPOSAL).click();
+  const p = panel(page);
+  const change = p.getByRole("button", { name: "Change home note" });
+  await change.click();
+  await p.getByRole("option", { name: "No home note (only you)" }).click();
+  await p.getByRole("button", { name: "Confirm change" }).click();
+  await expect(p.getByRole("alert")).toContainText("Couldn't verify");
+  await expect(p).toContainText("Access unavailable");
+  await expect(p).not.toContainText("Everyone in this hive");
+  await expect(change).toBeDisabled();
 });
 
 test("a single letter does not search", async ({ page }) => {
@@ -876,7 +918,7 @@ test("uploading two files shows their progress and adds them under an upload gro
   const dialog = uploader(page);
   await expect(dialog).toBeVisible();
   // The browser's own type is not what is sent: the PUT declares mimeFor(stored name). Two
-  // files of one name are stored under distinct names, and those are what finishUpload gets.
+  // files of one name get distinct slots and retain their exact names.
   await dialog.getByLabel("Choose files").setInputFiles([
     {
       name: "report.pdf",
@@ -895,11 +937,11 @@ test("uploading two files shows their progress and adds them under an upload gro
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("report.pdf");
   await expect(rows.nth(0)).toContainText("2 KB");
-  await expect(dialog).toContainText("Uploads (private)");
+  await expect(dialog).toContainText("No home note · Only you");
   await dialog.getByRole("button", { name: "Upload 2 files" }).click();
   await expect(rows.nth(0)).toContainText("Uploaded");
   await expect(rows.nth(1)).toContainText("Uploaded");
-  await expect(rows.nth(1)).toContainText("report (2).pdf");
+  await expect(rows.nth(1)).toContainText("report.pdf");
   await expect
     .poll(async () => (await calls(page, "endUpload")).length)
     .toBe(1);
@@ -926,10 +968,10 @@ test("uploading two files shows their progress and adds them under an upload gro
   ]);
   expect(
     puts.map((p) => new URL(p.url).searchParams.get("name")).sort(),
-  ).toEqual(["report (2).pdf", "report.pdf"]);
-  expect(
-    (await calls(page, "finishUpload")).map((c) => c.args[1]).sort(),
-  ).toEqual(["report (2).pdf", "report.pdf"]);
+  ).toEqual(["report.pdf", "report.pdf"]);
+  const finishes = await calls(page, "finishUpload");
+  expect(new Set(finishes.map((c) => c.args[1])).size).toBe(2);
+  expect(finishes.map((c) => c.args[2])).toEqual(["report.pdf", "report.pdf"]);
 
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(uploader(page)).toHaveCount(0);
@@ -959,7 +1001,7 @@ test("an upload can go to a chosen note and folder", async ({ page }) => {
     .click();
   await expect(dialog).toContainText("Harbour Logistics proposal");
   await dialog.getByLabel("Folder").selectOption({ label: "Inspiration" });
-  await dialog.getByRole("button", { name: "Upload 1 file" }).click();
+  await dialog.getByRole("button", { name: "Upload and share" }).click();
   await expect(dialog.getByRole("listitem")).toContainText("Uploaded");
   const [start] = await calls(page, "startUpload");
   expect(start!.args[0]).toMatchObject({
@@ -1409,4 +1451,52 @@ test("the keyboard reaches every control in order, each with a visible outline",
     "Delete",
     "Change home note",
   ]);
+});
+
+test("failed signing recovers a missing object and a failed batch close stays visible", async ({
+  page,
+}) => {
+  await open(page, "?failsign=1&failclose=1");
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  const dialog = uploader(page);
+  await dialog.getByLabel("Choose files").setInputFiles([
+    {
+      name: "文档.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("a"),
+    },
+  ]);
+  await dialog.getByRole("button", { name: "Upload 1 file" }).click();
+  await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Session close pending",
+  );
+  expect(await calls(page, "startUpload")).toHaveLength(1);
+  await dialog.getByRole("button", { name: "Retry close" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await calls(page, "endUpload")).toHaveLength(2);
+  await expect(main(page).getByRole("button", { name: /^文档/ })).toHaveCount(
+    1,
+  );
+});
+
+test("a delayed earlier home query cannot replace the latest touch selection", async ({
+  page,
+}) => {
+  await open(page);
+  await card(page, SOW).click();
+  const p = panel(page);
+  await p.getByRole("button", { name: "Change home note" }).click();
+  const find = p.getByRole("combobox");
+  await find.fill("slow");
+  await expect
+    .poll(async () => (await calls(page, "findMyNotes")).length)
+    .toBe(1);
+  await find.fill("site");
+  const option = p.getByRole("option", { name: /^Site visit/ });
+  await expect(option).toBeVisible();
+  await page.waitForTimeout(980);
+  await option.click();
+  await expect(p.getByRole("button", { name: "Move and share" })).toBeVisible();
+  expect(await calls(page, "setHome")).toEqual([]);
 });

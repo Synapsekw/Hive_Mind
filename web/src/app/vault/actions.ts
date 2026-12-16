@@ -8,6 +8,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ImportNote } from "../../import/plan";
 import type {
+  Review,
+  Decision,
   BatchResult,
   ConnectResult,
   WorkspaceMade,
@@ -22,7 +24,12 @@ import type {
 } from "../../vault/types";
 import { attachBatchIn } from "./attach";
 import { connectBatchIn } from "./connect";
-import { createImportWorkspaceIn, importBatchIn } from "./import";
+import { ownHive } from "../own-hive";
+import {
+  createImportWorkspaceIn,
+  reviewBatchIn,
+  importBatchIn,
+} from "./import";
 import { openNoteIn } from "./load-vault";
 import {
   addTopicIn,
@@ -123,8 +130,12 @@ export async function createImportWorkspace(
   hiveId: string,
   name: string,
 ): Promise<WorkspaceMade> {
-  return withSession<WorkspaceMade>({ ok: false, reason: "failed" }, (db) =>
-    createImportWorkspaceIn(db, hiveId, name),
+  return withSession<WorkspaceMade>(
+    { ok: false, reason: "failed" },
+    async (db) =>
+      (await activeImportHive(db, hiveId))
+        ? createImportWorkspaceIn(db, hiveId, name)
+        : { ok: false, reason: "failed" },
   );
 }
 
@@ -132,12 +143,31 @@ export async function createImportWorkspace(
  * One batch of a folder import: at most 25 notes and 3 MB, checked again in `import.ts`
  * whatever the browser checked. The hive and the member come from the workspace's own row.
  */
-export async function importBatch(
+async function activeImportHive(db: SupabaseClient, hiveId: string) {
+  const hive = await ownHive(db);
+  return hive && hive !== "error" && hive.id === hiveId;
+}
+export async function reviewBatch(
+  hiveId: string,
   workspaceId: string,
   notes: ImportNote[],
+): Promise<Review[] | null> {
+  return withSession<Review[] | null>(null, async (db) =>
+    (await activeImportHive(db, hiveId))
+      ? reviewBatchIn(db, workspaceId, notes, hiveId)
+      : null,
+  );
+}
+
+export async function importBatch(
+  hiveId: string,
+  workspaceId: string,
+  notes: (ImportNote & Partial<Decision>)[],
 ): Promise<BatchResult> {
-  return withSession<BatchResult>({ ok: false }, (db) =>
-    importBatchIn(db, workspaceId, notes),
+  return withSession<BatchResult>({ ok: false }, async (db) =>
+    (await activeImportHive(db, hiveId))
+      ? importBatchIn(db, workspaceId, notes, hiveId)
+      : { ok: false },
   );
 }
 

@@ -28,6 +28,7 @@ export default async function DevGalleryPage({
   let data =
     one(q.empty) === "1"
       ? {
+          hiveId: "demo-hive",
           files: [],
           sessions: [],
           folders: [],

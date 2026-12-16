@@ -382,7 +382,24 @@ function build(rows: Row[], now: number, offset: number): GalleryFile[] {
       owner: OWNERS[row.owner],
       owner_id: MEMBER_ID[row.owner],
       mine: row.owner === "me",
-      note: row.note ? { ...NOTES[row.note] } : null,
+      note: row.note
+        ? {
+            ...NOTES[row.note],
+            ...(row.owner === "me"
+              ? {
+                  access: {
+                    scope: row.noteShared
+                      ? ("group" as const)
+                      : ("private" as const),
+                    readers: [],
+                    held: false,
+                    rule: null,
+                    stamp: NOTES[row.note].id,
+                  },
+                }
+              : {}),
+          }
+        : null,
       sharing: sharingOf(row),
       thumb:
         kind === "image" && size <= THUMB_MAX
@@ -401,6 +418,7 @@ export function fixtureGallery(now: number): GalleryData {
   const files = build(FIRST, now, 0);
   const last = files[files.length - 1]!;
   return {
+    hiveId: "demo-hive",
     files,
     sessions: sessionsOf(now),
     folders: FOLDERS.map((f) => ({ ...f })),

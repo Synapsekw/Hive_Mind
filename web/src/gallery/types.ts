@@ -8,9 +8,16 @@ export type Kind =
 export type Scope = "all" | "mine" | "shared";
 export type View = "session" | "grid";
 export type DatePreset = "any" | "today" | "week" | "month" | "range";
-export type Sharing = "private" | "through-note" | "shared-with-me";
+export type Sharing = "unknown" | "private" | "through-note" | "shared-with-me";
 
-export type NoteRef = { id: string; title: string };
+export type Audience = {
+  scope: "private" | "group" | "members";
+  readers: { id: string; name: string; linked: boolean }[];
+  held: boolean;
+  rule: string | null;
+  stamp: string;
+};
+export type NoteRef = { id: string; title: string; access?: Audience };
 
 export type GalleryFile = {
   id: string;
@@ -80,6 +87,7 @@ export type GalleryPage = {
   next: Cursor | null;
 };
 export type GalleryData = GalleryPage & {
+  hiveId: string;
   folders: GalleryFolder[];
   members: { id: string; name: string }[];
   /** Every folder membership of the caller (up to 5000), including files not loaded yet, so a
@@ -87,12 +95,23 @@ export type GalleryData = GalleryPage & {
   memberships: { folder_id: string; file_id: string }[];
 };
 export type Result = { ok: true } | { ok: false };
-export type NoteChoice = { id: string; title: string; path: string };
+export type NoteChoice = NoteRef & { path: string };
+export type MoveResult = { ok: true; note: NoteRef | null } | { ok: false };
+export type Slot = { id: string; name: string; url: string | null };
 export type UploadStart = {
   batch: string;
-  /** One per file, in order: the name it is stored under (pass it to finishUpload) and its
-   * signed upload link; null when the link could not be signed. */
-  slots: ({ name: string; url: string } | null)[];
+  noteId: string | null;
+  slots: Slot[];
+};
+export type UploadFinish =
+  | { state: "recorded"; file: GalleryFile }
+  | { state: "missing"; url: string }
+  | { state: "retry" | "changed" | "invalid" };
+export type UploadRequest = {
+  files: { name: string; size: number }[];
+  noteId: string | null;
+  stamp?: string;
+  folderId: string | null;
 };
 
 export type GalleryActions = {
@@ -103,7 +122,12 @@ export type GalleryActions = {
     filter: ServerFilter,
     cursor: Cursor | null,
   ): Promise<GalleryPage | null>;
-  setHome(fileId: string, noteId: string | null): Promise<Result>;
+  setHome(
+    fileId: string,
+    noteId: string | null,
+    before: string | null,
+    after: string | null,
+  ): Promise<MoveResult>;
   findMyNotes(query: string): Promise<NoteChoice[]>;
   createFolder(
     name: string,
@@ -113,19 +137,14 @@ export type GalleryActions = {
   deleteFolder(id: string): Promise<Result>;
   addToFolder(folderId: string, fileIds: string[]): Promise<Result>;
   removeFromFolder(folderId: string, fileId: string): Promise<Result>;
-  startUpload(req: {
-    files: { name: string; size: number }[];
-    noteId: string | null; // null: the person's private Uploads note
-    folderId: string | null;
-  }): Promise<(UploadStart & { noteId: string }) | null>; // noteId: the resolved home note
-  // The screen passes the batch's home note and folder again; the server re-checks them.
+  startUpload(req: UploadRequest): Promise<UploadStart | null>;
   finishUpload(
     batch: string,
-    name: string, // the slot's name
-    noteId: string,
+    slotId: string,
+    name: string,
     folderId: string | null,
-  ): Promise<GalleryFile | null>;
-  endUpload(batch: string, noteId: string): Promise<Result>;
+  ): Promise<UploadFinish>;
+  endUpload(batch: string, noteId: string | null): Promise<Result>;
 };
 
 export type ViewerProps = {

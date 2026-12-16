@@ -7,7 +7,7 @@
 // is refused and the folder count is unavailable; with `slow`, deleting, unlinking and changing a note's topics take over
 // a second.
 // The import's stand-ins keep what was imported in memory, per workspace, with each note's two
-// dates, so a second import answers "unchanged", and "updated" when only a date is another. `failbatch` refuses a batch by its number ("2"), or every batch ("all");
+// dates. Identical content remains unchanged. `failbatch` refuses a batch by its number ("2"), or every batch ("all");
 // `taken` and `limit` refuse a new workspace with that reason; with `slow` a batch takes most
 // of a second.
 // Connecting wiki links answers from memory too: 90 notes, 40 a step, each step 7 links made, 2
@@ -227,6 +227,36 @@ export function DevVault({
       setMadeWorkspaces((list) => [...list, { id, name }]);
       return { ok: true, id };
     },
+    reviewBatch: async (workspaceId, notes) => {
+      record("reviewBatch", [workspaceId, notes.map((n) => n.path)]);
+      return notes.map((n) => {
+        const key = workspaceId + "\n" + n.path;
+        const before = imported.current.get(key);
+        const status =
+          before === undefined
+            ? "new"
+            : before === JSON.stringify([n.title, n.body, n.frontmatter])
+              ? "identical"
+              : "conflict";
+        const shared = n.path.startsWith("Team/");
+        return {
+          path: n.path,
+          status,
+          copy:
+            status === "conflict"
+              ? n.path.slice(0, -3) + " (private copy).md"
+              : null,
+          stamp: "a".repeat(32),
+          access: {
+            scope: shared ? "group" : "private",
+            readers: [],
+            stamp: "a".repeat(32),
+            held: false,
+            rule: shared ? "Team" : null,
+          },
+        };
+      });
+    },
     importBatch: async (workspaceId, notes): Promise<BatchResult> => {
       record("importBatch", [workspaceId, notes]);
       batchNo.current += 1;
@@ -240,23 +270,20 @@ export function DevVault({
       return {
         ok: true,
         outcomes: notes.map((n) => {
-          const key = `${workspaceId}\n${n.path}`;
-          // The dates count: the same note with another date answers "updated".
-          const sent = JSON.stringify([
-            n.title,
-            n.body,
-            n.frontmatter,
-            n.written_at ?? null,
-            n.modified_at ?? null,
-          ]);
+          let key = workspaceId + "\n" + n.path;
+          if (n.choice === "copy")
+            key = key.slice(0, -3) + " (private copy).md";
+          const sent = JSON.stringify([n.title, n.body, n.frontmatter]);
           const before = imported.current.get(key);
-          imported.current.set(key, sent);
           const outcome: Outcome =
-            before === undefined
-              ? "created"
-              : before === sent
-                ? "unchanged"
-                : "updated";
+            n.choice === "skip"
+              ? "skipped"
+              : before === undefined
+                ? "created"
+                : before === sent
+                  ? "unchanged"
+                  : "skipped";
+          if (outcome === "created") imported.current.set(key, sent);
           return { path: n.path, outcome };
         }),
       };

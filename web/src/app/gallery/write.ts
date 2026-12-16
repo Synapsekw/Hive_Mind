@@ -3,12 +3,18 @@
 // which rows can be read and deleted: a file the caller cannot read and one that does not exist
 // both come back as no row, and are answered the same way. A file's place in storage is used to
 // sign or remove it and is never returned. Only an error's code and message are logged. Moving a
-// file's home note is the database's `file_set_home`, which decides whose file and note it is.
+// file's home note uses `gallery_move`, which checks the reviewed audiences and ownership.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Kind, NoteChoice, Result } from "../../gallery/types";
+import type { MoveResult, Kind, NoteChoice, Result } from "../../gallery/types";
 import { ownHive } from "../own-hive";
-import { BUCKET, kindOf, LINK_SECONDS } from "./load-gallery";
-import { cleanQuery, isUuid } from "./validate";
+import {
+  checkedAudience,
+  validStamp,
+  BUCKET,
+  kindOf,
+  LINK_SECONDS,
+} from "./load-gallery";
+import { cleanQuery, isUuid, safeFilename } from "./validate";
 
 type Db = Pick<SupabaseClient, "from" | "auth" | "storage" | "rpc">;
 type Row = Record<string, unknown>;
@@ -99,7 +105,9 @@ export async function downloadIn(
   // not part of what is signed. An empty value saves the file under the object's own name.
   const url = await sign(db, file.path);
   return url
-    ? { url: `${url}&download=${encodeURIComponent(file.name)}` }
+    ? {
+        url: `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(safeFilename(file.name) ? file.name : "")}`,
+      }
     : null;
 }
 
@@ -146,17 +154,35 @@ export async function deleteIn(db: Db, id: unknown): Promise<Result> {
  */
 export async function setHomeIn(
   db: Db,
+  hive: unknown,
   fileId: unknown,
   noteId: unknown,
-): Promise<Result> {
-  if (!isUuid(fileId)) return NO;
-  if (noteId !== null && !isUuid(noteId)) return NO;
-  const res = (await db.rpc("file_set_home", {
+  before: unknown,
+  after: unknown,
+): Promise<MoveResult> {
+  if (
+    !isUuid(hive) ||
+    !isUuid(fileId) ||
+    (noteId !== null && !isUuid(noteId)) ||
+    (before !== null && !validStamp(before)) ||
+    (noteId === null ? after !== null : !validStamp(after))
+  )
+    return { ok: false };
+  const res = await db.rpc("gallery_move", {
+    p_hive: hive,
     p_file: fileId,
     p_note: noteId,
-  })) as Res;
-  if (failed("setHome", res)) return NO;
-  return YES;
+    p_before: before,
+    p_after: after,
+  });
+  if (res.error || !res.data) return { ok: false };
+  if (noteId === null && res.data.note === null)
+    return { ok: true, note: null };
+  const n = res.data.note;
+  const access = checkedAudience(n?.access);
+  return n?.id === noteId && access && access.stamp === after
+    ? { ok: true, note: { id: n.id, title: text(n.title), access } }
+    : { ok: false };
 }
 
 /** The query as a case-blind "contains" pattern; `*` is PostgREST's own wildcard, so it goes. */
@@ -175,7 +201,10 @@ export async function findNotesIn(
   if (q === null) return [];
   const mine = await myMember(db);
   if (!mine) return [];
-  let search = db.from("notes").select("id,title,path").in("member_id", [mine]);
+  let search = db
+    .from("notes")
+    .select("id,title,path,access:gallery_access")
+    .in("member_id", [mine]);
   if (q) search = search.ilike("title", pattern(q));
   const res = (await search
     .order("updated_at", { ascending: false })
@@ -185,5 +214,6 @@ export async function findNotesIn(
     id: text(n.id),
     title: text(n.title),
     path: text(n.path),
+    access: checkedAudience(n.access),
   }));
 }

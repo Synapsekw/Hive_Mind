@@ -1772,6 +1772,7 @@ test("importing into an existing workspace makes none; a second import changes n
   // The open workspace is offered first.
   await expect(select).toHaveValue(DATA.workspaces[0]!.id);
   await select.selectOption({ label: "Operations" });
+  await panel.getByRole("button", { name: "Review import" }).click();
   await panel.getByRole("button", { name: T.START, exact: true }).click();
   const done = panelNamed(page, T.FINISHED);
   await expect(done.getByText("Created 2", { exact: true })).toBeVisible();
@@ -1789,12 +1790,13 @@ test("importing into an existing workspace makes none; a second import changes n
   await panel.getByLabel(T.WORKSPACE, { exact: true }).selectOption({
     label: "Operations",
   });
+  await panel.getByRole("button", { name: "Review import" }).click();
   await panel.getByRole("button", { name: T.START, exact: true }).click();
   await expect(done.getByText("Unchanged 2", { exact: true })).toBeVisible();
   await expect(done.getByText("Created 0", { exact: true })).toBeVisible();
 });
 
-test("each note travels with its dates; importing again with only a date corrected counts as updated", async ({
+test("each note travels with its dates; a different timestamp cannot alter an identical target", async ({
   page,
 }) => {
   await open(page);
@@ -1816,6 +1818,7 @@ test("each note travels with its dates; importing again with only a date correct
     await panel.getByLabel(T.WORKSPACE, { exact: true }).selectOption({
       label: "Operations",
     });
+    await panel.getByRole("button", { name: "Review import" }).click();
     await panel.getByRole("button", { name: T.START, exact: true }).click();
   };
   const sentDates = async () => {
@@ -1828,7 +1831,10 @@ test("each note travels with its dates; importing again with only a date correct
       modified_at?: string;
     }[];
     return Object.fromEntries(
-      notes.map((n) => [n.path, [n.written_at, n.modified_at]]),
+      notes.map((n) => [
+        n.path.slice("Journal/".length),
+        [n.written_at, n.modified_at],
+      ]),
     );
   };
 
@@ -1849,8 +1855,8 @@ test("each note travels with its dates; importing again with only a date correct
   touch("plain.md", SECOND);
   await page.getByLabel(T.FOLDER_INPUT).setInputFiles(dir);
   await run();
-  await expect(done.getByText("Updated 2", { exact: true })).toBeVisible();
-  await expect(done.getByText("Unchanged 1", { exact: true })).toBeVisible();
+  await expect(done.getByText("Updated 0", { exact: true })).toBeVisible();
+  await expect(done.getByText("Unchanged 3", { exact: true })).toBeVisible();
   await expect(done.getByText("Created 0", { exact: true })).toBeVisible();
   await expect(done.getByText("Failed 0", { exact: true })).toBeVisible();
   expect(await sentDates()).toEqual({
@@ -2030,7 +2036,7 @@ test("a refused batch fails its notes and the import goes on", async ({
   expect((await sentPaths(page)).length).toBe(3);
 });
 
-test("three refused batches in a row stop the import; the list of failures is cut at 50", async ({
+test("three refused batches stop the import and every failed path can be inspected", async ({
   page,
 }) => {
   await open(page, "?failbatch=all");
@@ -2047,7 +2053,8 @@ test("three refused batches in a row stop the import; the list of failures is cu
     .getByRole("region", { name: T.FAILED_PATHS })
     .getByRole("listitem");
   await expect(failed).toHaveCount(51);
-  await expect(failed.last()).toHaveText(T.andMore(25));
+  await failed.last().getByRole("button", { name: "Show 25 more" }).click();
+  await expect(failed).toHaveCount(75);
   expect((await sentPaths(page)).length).toBe(3);
 });
 
@@ -3367,4 +3374,91 @@ test("Shared with me says how many notes from how many colleagues", async ({
 }) => {
   await open(page, "?tab=shared");
   await expect(preview(page)).toContainText(/\d+ notes? from \d+ colleagues?/);
+});
+
+test("review keeps root folders distinct, offers inherited sharing, and skips conflicting originals", async ({
+  page,
+}) => {
+  await open(page);
+  const panel = importPanel(page);
+  await pick(page, folder("Team", { "index.md": "First" }));
+  await panel.getByRole("radio", { name: T.EXISTING_WORKSPACE }).check();
+  await expect(panel.getByLabel("Destination folder")).toHaveValue("Team");
+  await panel.getByRole("button", { name: "Review import" }).click();
+  const choice = panel.getByRole("combobox", { name: "Team/index.md" });
+  await expect(choice).toHaveValue("private");
+  expect(await importCalls(page)).toHaveLength(0);
+  await expect(panel).toContainText("Everyone in this hive");
+  await choice.selectOption("inherit");
+  await panel.getByRole("button", { name: "Import and share 1" }).click();
+  const done = panelNamed(page, T.FINISHED);
+  await expect(done).toContainText("Created 1");
+  expect(await sentPaths(page)).toEqual([["Team/index.md"]]);
+  await page
+    .getByLabel(T.FOLDER_INPUT)
+    .setInputFiles(folder("Team", { "index.md": "Changed" }));
+  await panel.getByRole("button", { name: "Review import" }).click();
+  await expect(choice).toHaveValue("skip");
+  await choice.selectOption("copy");
+  await expect(panel).toContainText("Team/index (private copy).md");
+  await panel.getByRole("button", { name: T.START, exact: true }).click();
+  await expect(done).toContainText("Created 1");
+  await done.getByText("Saved paths", { exact: true }).click();
+  await expect(
+    done.getByText("Team/index (private copy).md", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByLabel(T.FOLDER_INPUT)
+    .setInputFiles(folder("B", { "index.md": "Sibling" }));
+  await panel.getByRole("button", { name: "Review import" }).click();
+  await expect(panel.getByRole("combobox", { name: "B/index.md" })).toHaveValue(
+    "private",
+  );
+});
+
+test("retry sends failed paths only and keeps successful counts", async ({
+  page,
+}) => {
+  await open(page, "?failbatch=2");
+  await pick(page, folder("Retry", many(28)));
+  await importPanel(page)
+    .getByRole("button", { name: T.START, exact: true })
+    .click();
+  const done = panelNamed(page, T.FINISHED);
+  await expect(done).toContainText("Failed 3");
+  await done.getByRole("button", { name: "Retry failed files" }).click();
+  await expect(done).toContainText("Created 28");
+  expect((await sentPaths(page)).map((b) => b.length)).toEqual([25, 3, 3]);
+});
+
+test("equal names have distinct recipient previews and Shared with me groups", async ({
+  page,
+}) => {
+  await open(page, "?twins=1&note=" + README);
+  await page.getByRole("button", { name: /^Sharing: / }).click();
+  const group = noteControl(page);
+  await group.getByRole("radio", { name: "Specific people" }).check();
+  await group.getByRole("checkbox", { name: "Alex · 000003" }).check();
+  await expect(group).toContainText(
+    "Alex · 000003 will be able to read this note.",
+  );
+  await group.getByRole("button", { name: "Save" }).click();
+  expect(await calls(page)).toContainEqual({
+    name: "saveNote",
+    args: [
+      README,
+      {
+        visibility: "members",
+        shared_with: ["00000000-0000-4000-8000-000000000003"],
+      },
+    ],
+  });
+  await open(page, "?twins=1&tab=shared");
+  const list = page.getByRole("navigation", { name: "Notes" });
+  await expect(
+    list.getByRole("heading", { name: "Alex · 000002" }),
+  ).toBeVisible();
+  await expect(
+    list.getByRole("heading", { name: "Alex · 000003" }),
+  ).toBeVisible();
 });

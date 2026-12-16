@@ -44,6 +44,8 @@ export type Tally = {
   updated: number;
   unchanged: number;
   failed: string[];
+  skipped: string[];
+  changed: string[];
 };
 
 export const emptyTally = (): Tally => ({
@@ -51,11 +53,18 @@ export const emptyTally = (): Tally => ({
   updated: 0,
   unchanged: 0,
   failed: [],
+  skipped: [],
+  changed: [],
 });
 
 /** How many notes have an answer, whatever it was. */
 export const handled = (t: Tally) =>
-  t.created + t.updated + t.unchanged + t.failed.length;
+  t.created +
+  t.updated +
+  t.unchanged +
+  t.failed.length +
+  t.skipped.length +
+  t.changed.length;
 
 /**
  * The tally with one batch added. A batch that was refused (`{ ok: false }`) or never answered
@@ -67,7 +76,12 @@ export function addBatch(
   paths: readonly string[],
   result: BatchResult | null,
 ): Tally {
-  const next: Tally = { ...t, failed: [...t.failed] };
+  const next: Tally = {
+    ...t,
+    failed: [...t.failed],
+    skipped: [...t.skipped],
+    changed: [...t.changed],
+  };
   const answers = new Map(
     result?.ok ? result.outcomes.map((o) => [o.path, o.outcome]) : [],
   );
@@ -76,6 +90,8 @@ export function addBatch(
     if (outcome === "created") next.created += 1;
     else if (outcome === "updated") next.updated += 1;
     else if (outcome === "unchanged") next.unchanged += 1;
+    else if (outcome === "changed" || outcome === "skipped")
+      next[outcome].push(path);
     else next.failed.push(path);
   }
   return next;
