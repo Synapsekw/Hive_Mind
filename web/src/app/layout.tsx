@@ -10,6 +10,7 @@ import { LookProvider } from "../shell/LookProvider";
 import { FOLD_COOKIE, parseFold } from "../shell/fold";
 import { LOOK_COOKIE, parseLook } from "../theme/look";
 import { loadAccount, type Account } from "./account";
+import { HiveChange } from "../shell/HiveChange";
 import { cancelHiveDeletion, createHive, switchHive } from "./hives/actions";
 import "./globals.css";
 
@@ -68,6 +69,7 @@ export default async function RootLayout({
               >
                 {/* Draws nothing unless the hive on show is being deleted. */}
                 <ClosingBanner />
+                <HiveChange />
                 {children}
               </HiveActionsProvider>
             </AccountProvider>

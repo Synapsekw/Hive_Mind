@@ -1,4 +1,5 @@
 "use server";
+import { inCurrentHive } from "../current-target";
 
 // The vault's writes, and the one read that opens a note, as server actions. These are public
 // HTTP endpoints: each one signs in as the person behind the session cookie (never a service
@@ -69,7 +70,7 @@ export async function saveNote(
   choice: unknown,
 ): Promise<Result> {
   return withSession<Result>({ ok: false }, (db) =>
-    saveNoteIn(db, noteId, choice),
+    inCurrentHive(db, "notes", noteId, () => saveNoteIn(db, noteId, choice)),
   );
 }
 
@@ -79,7 +80,9 @@ export async function saveFolder(
   choice: unknown,
 ): Promise<Result> {
   return withSession<Result>({ ok: false }, (db) =>
-    saveFolderIn(db, workspaceId, path, choice),
+    inCurrentHive(db, "workspaces", workspaceId, () =>
+      saveFolderIn(db, workspaceId, path, choice),
+    ),
   );
 }
 
@@ -92,7 +95,9 @@ export async function deleteNote(noteId: string): Promise<Result> {
 }
 
 export async function unlink(linkId: string): Promise<Result> {
-  return withSession<Result>({ ok: false }, (db) => unlinkIn(db, linkId));
+  return withSession<Result>({ ok: false }, (db) =>
+    inCurrentHive(db, "links", linkId, () => unlinkIn(db, linkId)),
+  );
 }
 
 export async function detachTopic(
@@ -100,7 +105,9 @@ export async function detachTopic(
   topicId: string,
 ): Promise<Result> {
   return withSession<Result>({ ok: false }, (db) =>
-    detachTopicIn(db, noteId, topicId),
+    inCurrentHive(db, "notes", noteId, () =>
+      detachTopicIn(db, noteId, topicId),
+    ),
   );
 }
 
@@ -109,7 +116,7 @@ export async function addTopic(
   topicId: string,
 ): Promise<TopicChange> {
   return withSession<TopicChange>({ ok: false, reason: "failed" }, (db) =>
-    addTopicIn(db, noteId, topicId),
+    inCurrentHive(db, "notes", noteId, () => addTopicIn(db, noteId, topicId)),
   );
 }
 
@@ -158,7 +165,9 @@ export async function connectWikiLinks(
   after: string | null,
 ): Promise<ConnectResult> {
   return withSession<ConnectResult>({ ok: false }, (db) =>
-    connectBatchIn(db, workspaceId, after),
+    inCurrentHive(db, "workspaces", workspaceId, () =>
+      connectBatchIn(db, workspaceId, after),
+    ),
   );
 }
 
@@ -172,6 +181,8 @@ export async function attachTopics(
   after: string | null,
 ): Promise<AttachResult> {
   return withSession<AttachResult>({ ok: false }, (db) =>
-    attachBatchIn(db, workspaceId, after),
+    inCurrentHive(db, "workspaces", workspaceId, () =>
+      attachBatchIn(db, workspaceId, after),
+    ),
   );
 }

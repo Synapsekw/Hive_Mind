@@ -16,6 +16,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useAccount } from "./AccountContext";
+import { announceHive } from "./HiveChange";
 import { useFold } from "./FoldProvider";
 import type { HiveActions } from "./HiveActions";
 import {
@@ -227,6 +228,7 @@ export function HiveSwitcher({ actions }: { actions?: HiveActions | null }) {
     }
     // A full load, so the rail and the page both show the hive now chosen. Stays busy until
     // the page is replaced.
+    if (ok && !location.pathname.startsWith("/dev/")) announceHive(hive.id);
     if (ok)
       return window.location.replace(
         window.location.pathname.startsWith("/dev/")

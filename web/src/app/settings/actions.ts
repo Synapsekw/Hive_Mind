@@ -1,4 +1,5 @@
 "use server";
+import { inCurrentHive } from "../current-target";
 
 // The settings server actions. These are public HTTP endpoints: each one signs in as the person
 // behind the session cookie (never a service key), checks its arguments before any query, and
@@ -46,11 +47,20 @@ async function withSession<T>(
 }
 
 export async function createAgent(input: NewAgent): Promise<Created> {
-  return withSession<Created>((db) => createIn(db, input), { ok: false });
+  return withSession<Created>(
+    (db) =>
+      inCurrentHive(db, "workspaces", input?.workspaceId, () =>
+        createIn(db, input),
+      ),
+    { ok: false },
+  );
 }
 
 export async function revokeAgent(id: string): Promise<Result> {
-  return withSession<Result>((db) => revokeIn(db, id), { ok: false });
+  return withSession<Result>(
+    (db) => inCurrentHive(db, "agents", id, () => revokeIn(db, id)),
+    { ok: false },
+  );
 }
 
 /** A sync key passes through here once, like a token: answered to the caller, never logged. */
@@ -82,7 +92,10 @@ export async function createSyncKey(
   adopt: Approval[] = [],
 ): Promise<Created> {
   return withSession<Created>(
-    (db) => createSyncKeyIn(db, workspaceId, expected, adopt),
+    (db) =>
+      inCurrentHive(db, "workspaces", workspaceId, () =>
+        createSyncKeyIn(db, workspaceId, expected, adopt),
+      ),
     {
       ok: false,
     },
@@ -90,9 +103,13 @@ export async function createSyncKey(
 }
 
 export async function revokeSyncKey(keyId: string): Promise<Result> {
-  return withSession<Result>((db) => revokeSyncKeyIn(db, keyId), {
-    ok: false,
-  });
+  return withSession<Result>(
+    (db) =>
+      inCurrentHive(db, "sync_keys", keyId, () => revokeSyncKeyIn(db, keyId)),
+    {
+      ok: false,
+    },
+  );
 }
 
 /**
@@ -111,21 +128,32 @@ export async function inviteMember(
 }
 
 export async function resendInvitation(id: string): Promise<Sent> {
-  return withSession<Sent>((db) => resendIn(db, id, fetch), {
-    ok: false,
-    reason: "failed",
-  });
+  return withSession<Sent>(
+    (db) => inCurrentHive(db, "invitations", id, () => resendIn(db, id, fetch)),
+    {
+      ok: false,
+      reason: "failed",
+    },
+  );
 }
 
 export async function revokeInvitation(id: string): Promise<Result> {
-  return withSession<Result>((db) => revokeInvitationIn(db, id), { ok: false });
+  return withSession<Result>(
+    (db) =>
+      inCurrentHive(db, "invitations", id, () => revokeInvitationIn(db, id)),
+    { ok: false },
+  );
 }
 
 export async function deleteWorkspace(id: string): Promise<WorkspaceDeleted> {
-  return withSession<WorkspaceDeleted>((db) => deleteWorkspaceIn(db, id), {
-    ok: false,
-    reason: "failed",
-  });
+  return withSession<WorkspaceDeleted>(
+    (db) =>
+      inCurrentHive(db, "workspaces", id, () => deleteWorkspaceIn(db, id)),
+    {
+      ok: false,
+      reason: "failed",
+    },
+  );
 }
 
 export async function scanTopics(
@@ -148,5 +176,8 @@ export async function saveTopics(
 }
 
 export async function deleteTopic(id: string): Promise<Result> {
-  return withSession<Result>((db) => deleteTopicIn(db, id), { ok: false });
+  return withSession<Result>(
+    (db) => inCurrentHive(db, "entities", id, () => deleteTopicIn(db, id)),
+    { ok: false },
+  );
 }
