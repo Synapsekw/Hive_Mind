@@ -294,10 +294,11 @@ describe("MCP server against a live database", { skip }, () => {
     assert.deepEqual(await myTestFiles(), [], "test files were left behind");
   });
 
-  test("offers exactly the seven tools, none that share, accept or delete", async () => {
+  test("offers exactly the eight tools, none that share, accept or delete", async () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
       "hive_append",
+      "hive_end_session",
       "hive_overview",
       "hive_propose_link",
       "hive_read",
@@ -336,6 +337,7 @@ describe("MCP server against a live database", { skip }, () => {
       path: `${DIR}a.md`,
       title: "Integration A",
       body: `second body ${WORD}`,
+      expected_version: 1,
     });
     assert.ok(!updated.isError, text(updated));
     assert.match(text(updated), /^Updated /);
@@ -360,6 +362,7 @@ describe("MCP server against a live database", { skip }, () => {
     const r = await call("hive_append", {
       path: `${DIR}a.md`,
       text: "a durable fact",
+      operation_id: crypto.randomUUID(),
     });
     assert.ok(!r.isError, text(r));
     const note = data(await call("hive_read", { path: `${DIR}a.md` }));

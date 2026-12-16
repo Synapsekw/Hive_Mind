@@ -25,6 +25,7 @@ import { ATTACH, ATTACH_LINE } from "./attachText";
 import { Folders } from "./Folders";
 import dynamic from "next/dynamic";
 import { IMPORT, IMPORT_LINE } from "./importText";
+import { Recovery } from "./Recovery";
 import { PanelDialog } from "./PanelDialog";
 import { folderMark } from "./marks";
 import { NoteList } from "./NoteList";
@@ -160,6 +161,11 @@ export function Vault({
   const [panel, setPanel] = useState<"import" | "connect" | "attach" | null>(
     null,
   );
+  const [recovery, setRecovery] = useState<{
+    source: string | null;
+    workspace: string;
+  } | null>(null);
+  const recoveryRef = useRef<HTMLButtonElement>(null);
   const [panelBusy, setPanelBusy] = useState(false);
   // The workspace the connect and attach panels were opened on: they keep it, whatever tab is
   // opened meanwhile.
@@ -298,14 +304,18 @@ export function Vault({
 
   // The tab on screen when Delete was pressed.
   const shown = served.tab;
-  function deleteNote(id: string): Promise<boolean> {
+  function deleteNote(
+    id: string,
+    token: string,
+    keep: boolean,
+  ): Promise<boolean> {
     const pending = deleting.current.get(id);
     if (pending) return pending;
     const run = (async () => {
       setSaid(null);
       let ok = false;
       try {
-        ok = (await actions.deleteNote(id)).ok === true;
+        ok = (await actions.deleteNote(id, token, keep)).ok === true;
       } catch {
         ok = false;
       }
@@ -673,6 +683,31 @@ export function Vault({
               }}
             />
           </label>
+          {wsId && (
+            <button
+              ref={recoveryRef}
+              type="button"
+              className={`${s.quiet} ${s.archiveButton}`}
+              title="Recently deleted"
+              aria-label="Recently deleted"
+              onClick={() => setRecovery({ source: null, workspace: wsId })}
+            >
+              <svg
+                aria-hidden="true"
+                width="17"
+                height="17"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.5"
+              >
+                <path d="M2 3v5h5M2.6 8a7.5 7.5 0 1 1 .8 6M10 6v4l3 2" />
+              </svg>
+              <span>Recently deleted</span>
+            </button>
+          )}
           {importer && !shared && (
             <AddNotes
               buttonRef={addRef}
@@ -692,6 +727,17 @@ export function Vault({
             />
           )}
         </div>
+        {recovery && recovery.workspace === wsId && (
+          <Recovery
+            key={wsId}
+            {...recovery}
+            actions={actions}
+            onClose={() => {
+              setRecovery(null);
+              recoveryRef.current?.focus();
+            }}
+          />
+        )}
         {/* How the last delete or unlink went. The status element is always here, so it is announced. */}
         <div
           className={said ? s.said : s.srOnly}
@@ -778,7 +824,12 @@ export function Vault({
             failed={opening.failed}
             onSave={actions.saveNote}
             onRelease={actions.release}
+            onReview={actions.reviewNote}
             onDelete={deleteNote}
+            onDeletePreview={actions.deletePreview}
+            onHistory={(source) => {
+              if (wsId) setRecovery({ source, workspace: wsId });
+            }}
             onUnlink={unlink}
             onRemoveTopic={removeTopic}
             onAddTopic={addTopic}

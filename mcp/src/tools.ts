@@ -39,7 +39,53 @@ export const fail = (text: string) => ({
   isError: true,
 });
 
-export function registerTools(server: McpServer, session: GetSession): void {
+const conversation = z
+  .string()
+  .uuid()
+  .optional()
+  .describe(
+    "Opaque UUID for this conversation. Reuse the same value across its writes and close.",
+  );
+export function inConversation<
+  T extends { setHeader(name: string, value: string): T },
+>(query: T, key?: string): T {
+  return key ? query.setHeader("x-hive-session", key) : query;
+}
+
+function saved(action: string, row: unknown, key?: string) {
+  const receipt = row as {
+    version?: number;
+    session_id?: string;
+    held?: boolean;
+    quarantined?: boolean;
+  } | null;
+  if (!receipt || !Number.isSafeInteger(receipt.version) || !receipt.session_id)
+    return fail("No confirmed revision. Use hive_read to check the note.");
+  return done(
+    `${action} revision ${receipt.version}.` +
+      (receipt.held || receipt.quarantined
+        ? " Held for the owner's review."
+        : "") +
+      ` session_id ${receipt.session_id}.` +
+      (key ? ` conversation_id ${key}.` : ""),
+  );
+}
+
+export function registerTools(
+  server: McpServer,
+  session: GetSession,
+  defaultConversation?: string | null,
+): void {
+  // Local clients already send a process header. A stateless request without
+  // a valid header passes null, so it gets a fresh handle. An unkeyed retry
+  // can still close its original session using the append's stable UUID.
+  const keyFor = (explicit?: string, operation?: string) =>
+    (
+      explicit ??
+      (defaultConversation === null
+        ? (operation ?? crypto.randomUUID())
+        : defaultConversation)
+    )?.toLowerCase();
   server.tool(
     "hive_overview",
     "Start here. Shows your workspace, the notes changed most recently, and the topics the hive knows about.",
@@ -63,6 +109,14 @@ export function registerTools(server: McpServer, session: GetSession): void {
           .order("canonical_name"),
       ]);
       if (recent.error) return fail(recent.error.message);
+      if (!ws.error && !entities.error) {
+        // Only a completed overview proves a connected client can read.
+        try {
+          await s.rpc("verify_memory_client");
+        } catch {
+          /* best effort */
+        }
+      }
       return asData({
         workspace: ws.data?.name ?? null,
         trust_tier: me.trust_tier,
@@ -98,7 +152,7 @@ export function registerTools(server: McpServer, session: GetSession): void {
       if (!id && !path) return fail("Give an id or a path.");
       const { db: s, me } = await session();
       let q = s
-        .from("notes")
+        .from("agent_note_heads")
         .select(
           "id, path, title, frontmatter, body, member_id, version, updated_at",
         );
@@ -120,6 +174,12 @@ export function registerTools(server: McpServer, session: GetSession): void {
           .select("files(id, name, kind, size_bytes)")
           .eq("note_id", data.id)
           .limit(50),
+        // A failed acknowledgement never turns a successful read into an error.
+        Promise.resolve()
+          .then(() =>
+            s.rpc("touch_memory", { p_hive: me.hive_id, p_note: data.id }),
+          )
+          .catch(() => undefined),
       ]);
       const list = files.error
         ? null
@@ -164,69 +224,86 @@ export function registerTools(server: McpServer, session: GetSession): void {
 
   server.tool(
     "hive_write",
-    "Create a note in your workspace, or replace one that exists at the same path. Sharing is set by the person, never here.",
+    "Create a note or replace it with expected_version from hive_read. Without a version this can only create. Sharing belongs to the owner.",
     {
       path: z.string().min(1).describe("For example clients/acme/pricing.md"),
       title: z.string().min(1),
       body: z.string(),
       frontmatter: z.record(z.unknown()).optional(),
+      expected_version: z.number().int().min(1).optional(),
+      conversation_id: conversation,
     },
-    async ({ path, title, body, frontmatter }) => {
+    async ({
+      path,
+      title,
+      body,
+      frontmatter,
+      expected_version,
+      conversation_id,
+    }) => {
       const { db: s, me } = await session();
-      const existing = await s
-        .from("notes")
-        .select("id")
-        .eq("workspace_id", me.workspace_id)
-        .eq("path", path)
-        .maybeSingle();
-      if (existing.error) return fail(existing.error.message);
-      if (existing.data) {
-        const { error } = await s
-          .from("notes")
-          .update({ title, body, frontmatter: frontmatter ?? {} })
-          .eq("id", existing.data.id);
-        return error ? fail(error.message) : done(`Updated ${path}.`);
+      const key = keyFor(conversation_id);
+      if (expected_version !== undefined) {
+        const { data, error } = await inConversation(
+          s.rpc("agent_edit", {
+            p_path: path,
+            p_operation: null,
+            p_expected: expected_version,
+            p_title: title,
+            p_body: body,
+            p_frontmatter: frontmatter ?? {},
+          }),
+          key,
+        );
+        return error ? fail(error.message) : saved("Updated to", data, key);
       }
-      const { error } = await s.from("notes").insert({
-        hive_id: me.hive_id,
-        member_id: me.member_id,
-        workspace_id: me.workspace_id,
-        path,
-        title,
-        body,
-        frontmatter: frontmatter ?? {},
-      });
-      if (error) return fail(error.message);
-      return done(
-        me.trust_tier === "self_hosted"
-          ? `Created ${path}. It is held for the owner's review before anyone else can see it.`
-          : `Created ${path}.`,
+      const { data, error } = await inConversation(
+        s
+          .from("notes")
+          .insert({
+            hive_id: me.hive_id,
+            member_id: me.member_id,
+            workspace_id: me.workspace_id,
+            path,
+            title,
+            body,
+            frontmatter: frontmatter ?? {},
+          })
+          .select("version, session_id, quarantined")
+          .single(),
+        key,
       );
+      if (error)
+        return fail(
+          error.code === "23505"
+            ? "Revision conflict. Use hive_read, then send expected_version to replace."
+            : error.message,
+        );
+      return saved("Created", data, key);
     },
   );
 
   server.tool(
     "hive_append",
-    "Add a dated line to the end of a note in your workspace. Use it the moment a durable fact is stated.",
-    { path: z.string().min(1), text: z.string().min(1) },
-    async ({ path, text }) => {
-      const { db: s, me } = await session();
-      const { data, error } = await s
-        .from("notes")
-        .select("id, body")
-        .eq("workspace_id", me.workspace_id)
-        .eq("path", path)
-        .maybeSingle();
-      if (error) return fail(error.message);
-      if (!data)
-        return fail(`No note at ${path}. Create it with hive_write first.`);
-      const line = `- ${new Date().toISOString().slice(0, 10)}: ${text.trim()}`;
-      const body =
-        data.body.endsWith("\n") || data.body === ""
-          ? data.body + line
-          : `${data.body}\n${line}`;
-      const res = await s.from("notes").update({ body }).eq("id", data.id);
-      return res.error ? fail(res.error.message) : done(`Appended to ${path}.`);
+    "Atomically add a dated line. Generate a fresh operation_id UUID for each addition and reuse it on retries.",
+    {
+      path: z.string().min(1),
+      text: z.string().min(1),
+      operation_id: z.string().uuid(),
+      conversation_id: conversation,
+    },
+    async ({ path, text, operation_id, conversation_id }) => {
+      const { db: s } = await session();
+      const key = keyFor(conversation_id, operation_id);
+      const { data, error } = await inConversation(
+        s.rpc("agent_edit", {
+          p_path: path,
+          p_operation: operation_id,
+          p_append: text.trim(),
+        }),
+        key,
+      );
+      return error ? fail(error.message) : saved("Appended in", data, key);
     },
   );
 
@@ -273,22 +350,27 @@ export function registerTools(server: McpServer, session: GetSession): void {
 
   server.tool(
     "hive_end_session",
-    "Close your working session when a piece of work is finished: give it a short title and a summary of what you did. The hive writes a session note with counts of the notes and files you produced, and that note becomes the home of the files you saved without a note. Your next write starts a new session.",
+    "Close the exact session_id returned by a write, using its conversation_id if present. The hive creates a session note and groups the files from that session.",
     {
       title: z.string().min(1).max(120),
       summary: z.string().max(4000),
+      session_id: z.string().uuid(),
+      conversation_id: conversation,
     },
-    async ({ title, summary }) => {
+    async ({ title, summary, session_id, conversation_id }) => {
       const { db: s } = await session();
-      const { data, error } = await s.rpc("session_end", {
-        p_title: title,
-        p_summary: summary,
-      });
-      if (error) return fail(error.message);
-      const path = (data as { note_path?: unknown } | null)?.note_path;
-      return done(
-        `Session closed. Its note is ${typeof path === "string" ? path : "in Sessions/"}; it is shared the way the person's notes are by default.`,
+      const { data, error } = await inConversation(
+        s.rpc("session_end", {
+          p_title: title,
+          p_summary: summary,
+          p_session: session_id,
+        }),
+        keyFor(conversation_id),
       );
+      if (error) return fail(error.message);
+      if (!data || data.session_id !== session_id)
+        return fail("Session close was not confirmed.");
+      return asData({ status: "Session closed", note_path: data.note_path });
     },
   );
 }

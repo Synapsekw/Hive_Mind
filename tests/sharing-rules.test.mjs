@@ -1442,7 +1442,7 @@ test("every sharing change leaves one audit row", async () => {
   assert.deepEqual(await auditSince(mark), [], "an agent's write");
   await as(
     person("dani"),
-    `update public.notes set quarantined = false where id = $1`,
+    `select public.release_review($1,public.note_review($1)->>'token')`,
     [held.id],
   );
   rows = await auditSince(mark);
@@ -2037,7 +2037,9 @@ const respond = (who, link, accept) =>
     (r) => r[0].s,
   );
 const release = (who, id) =>
-  as(who, `update public.notes set quarantined = false where id = $1`, [id]);
+  as(who, `select public.release_review($1,public.note_review($1)->>'token')`, [
+    id,
+  ]);
 const ib = { links: [] };
 
 test("a link proposed by an agent waits in both owners' inboxes", async () => {
@@ -2059,6 +2061,7 @@ test("a link proposed by an agent waits in both owners' inboxes", async () => {
   const dani = linkIn(await inbox(person("dani")), link);
   assert.deepEqual(Object.keys(dani).sort(), [
     "created_at",
+    "files",
     "id",
     "mine",
     "proposed_by",
@@ -2248,6 +2251,8 @@ test("others see nothing in the inbox", async () => {
   assert.deepEqual(await inbox(person("outsider"), other), {
     links: [],
     links_total: 0,
+    waiting: [],
+    waiting_total: 0,
     held: [],
     held_total: 0,
   });
@@ -5325,6 +5330,7 @@ test("an app pass reads and writes nothing", async () => {
   // and a visitor alike, before row-level security is asked.
   const serverOnly = {
     deleted_hives: "name",
+    note_recovery: "title",
     sync_manifest: "path",
     sync_orphans: "storage_path",
   };
@@ -5621,9 +5627,19 @@ test("every function refuses an app pass except connector_login", async () => {
 
   // Made for an agent: a person is refused for another reason, so the proof
   // for an app pass is its own check below.
-  const forAgents = ["session_end"];
+  const forAgents = ["session_end", "agent_edit"];
   // Made for a person: an app pass is refused before any file is looked up.
-  const forPeople = ["file_set_home"];
+  const forPeople = [
+    "file_set_home",
+    "note_review",
+    "release_review",
+    "note_held",
+    "delete_preview",
+    "delete_reviewed_note",
+    "recently_deleted",
+    "recovery_version",
+    "restore_private_copy",
+  ];
 
   const known = [
     ...pure,
@@ -5702,6 +5718,21 @@ test("every function refuses an app pass except connector_login", async () => {
     );
   }
 
+  for (const sql of [
+    "select public.delete_preview(gen_random_uuid(),gen_random_uuid())",
+    "select public.delete_reviewed_note(gen_random_uuid(),gen_random_uuid(),'x',true)",
+    "select public.recently_deleted(gen_random_uuid(),gen_random_uuid())",
+    "select public.recovery_version(gen_random_uuid(),gen_random_uuid(),true)",
+    "select public.restore_private_copy(gen_random_uuid(),gen_random_uuid(),false,1)",
+    "select public.note_review(gen_random_uuid())",
+    "select public.release_review(gen_random_uuid(),'x')",
+    "select public.agent_edit('x', gen_random_uuid(), 'line')",
+  ])
+    assert.match((await trial(pass, sql)).error?.message ?? "", APP_REFUSED);
+  assert.equal(
+    first(await trial(pass, `select public.note_held(${asRow})`, [row])),
+    false,
+  );
   const homed = await trial(
     pass,
     `select public.file_set_home(gen_random_uuid(), null)`,
@@ -7022,6 +7053,7 @@ const HD_OPEN = [
   "gallery_folder_files", // rows go with their folder or file; the insert trigger refuses a closing hive
   "gallery_folders", // rows go with their member; the insert trigger refuses a closing hive
   "hives",
+  "note_recovery", // server-only. Manual deletion checks the freeze, archival rows cascade on erase.
   "notifications",
   "sessions", // written only by the session functions, none of which writes a note into a closing hive
   "sync_keys", // made and revoked only by a person's own functions; goes with its workspace
@@ -7406,7 +7438,7 @@ const hdAttempts = (h) => {
   add(
     "a member releases a held note",
     h.member,
-    `update public.notes set quarantined = false where id = $1 returning 1`,
+    `select public.release_review($1,public.note_review($1)->>'token')`,
     [h.heldNote],
   );
   add("a member makes a folder", h.member, newFolder, [
@@ -10419,17 +10451,22 @@ test("an agent's change of content is stamped now, whatever date is sent", async
   );
   await check(5, null, "an app pass");
   await back();
-  await ndSet(
-    selfHosted("dani"),
-    id,
-    "body = 'five', updated_at = $2",
-    [sent],
-    asDbOwner,
+  // A self-hosted claim without an author can no longer replace content,
+  // even when a privileged connection has bypassed RLS.
+  await assert.rejects(
+    ndSet(
+      selfHosted("dani"),
+      id,
+      "body = 'five', updated_at = $2",
+      [sent],
+      asDbOwner,
+    ),
+    /note unavailable/,
   );
-  await check(6, null, "a self-hosted claim");
+  assert.equal((await ndRow(id)).version, 5);
   await back();
   await ndSet(null, id, "body = 'six', updated_at = $2", [sent], asDbOwner);
-  await check(7, null, "the server");
+  await check(6, null, "the server");
   await asDbOwner(null, `select 1`);
 });
 
@@ -11856,4 +11893,448 @@ test("your own note in another hive is not in this hive's answer", async () => {
   )[0].id;
   assert.equal((await writes(person("dani"), second)).counts[id], 1);
   assert.ok(!JSON.stringify(await writes(person("dani"))).includes(id));
+});
+
+const reviewFor = async (who, id) =>
+  (await as(who, "select public.note_review($1) as r", [id]))[0].r;
+const publishReview = (who, id, token) =>
+  as(who, "select public.release_review($1,$2) as r", [id, token]);
+const editBy = (who, path, op, extra = {}) =>
+  as(who, "select public.agent_edit($1, $2, $3, $4, $5, $6, $7::jsonb) as r", [
+    path,
+    op,
+    extra.text ?? null,
+    extra.version ?? null,
+    extra.title ?? null,
+    extra.body ?? null,
+    extra.frontmatter ?? {},
+  ]).then(([x]) => x.r);
+
+test("review integrity: every edit is held and release pins content, destination, readers and files", async () => {
+  const owner = person("sara"),
+    peer = person("ahmed");
+  const agent = await agentFor("sara", "self_hosted");
+  const folder = await addFolder("sara", "000-review", "group");
+  const path = "000-review/a.md";
+  const { id } = await agentWrites(agent, "sara", path, "v1");
+  const first = await reviewFor(owner, id);
+  assert.equal(first.proposed.version, 1);
+  assert.equal(first.previous, null);
+  for (const wrong of [
+    agent,
+    peer,
+    person("outsider"),
+    { ...owner, sync_key_id: crypto.randomUUID() },
+  ]) {
+    await assert.rejects(reviewFor(wrong, id));
+    await assert.rejects(publishReview(wrong, id, first.token));
+  }
+  await as(agent, "update notes set title='v2',body='approved' where id=$1", [
+    id,
+  ]);
+  await assert.rejects(publishReview(owner, id, first.token), /changed/);
+  await assert.rejects(
+    as(owner, "update notes set quarantined=false where id=$1", [id]),
+    /review/,
+  );
+  const second = await reviewFor(owner, id);
+  await as(
+    owner,
+    "update folders set visibility='members', shared_with=array[$1::uuid] where id=$2",
+    [members.ahmed, folder],
+  );
+  await assert.rejects(publishReview(owner, id, second.token), /changed/);
+  const restricted = await reviewFor(owner, id);
+  assert.deepEqual(
+    restricted.readers.map((r) => r.name),
+    ["Ahmed"],
+  );
+  const file = await addFile(owner, "sara", "held.pdf", id);
+  await assert.rejects(publishReview(owner, id, restricted.token), /changed/);
+  const withFile = await reviewFor(owner, id);
+  assert.equal(withFile.files[0].name, "held.pdf");
+  assert.equal(await canRead(peer, id), false);
+  await publishReview(owner, id, withFile.token);
+  assert.equal(await canRead(peer, id), true);
+  assert.equal(
+    (await as(peer, "select id from files where id=$1", [file])).length,
+    1,
+  );
+  for (const other of [person("dani"), person("outsider")]) {
+    assert.equal(await canRead(other, id), false);
+    assert.deepEqual(
+      await as(other, "select id from files where id=$1", [file]),
+      [],
+    );
+  }
+  assert.deepEqual(
+    await as(peer, "select title from note_versions where note_id=$1", [id]),
+    [{ title: "v2" }],
+  );
+  await as(agent, "update notes set body='pending' where id=$1", [id]);
+  const third = await reviewFor(owner, id);
+  assert.equal(third.previous.body, "approved");
+  assert.equal(third.proposed.body, "pending");
+  assert.equal(third.proposed.version, 3);
+  assert.equal(heldIn(await inbox(owner), id).title, "v2");
+  assert.equal(
+    (
+      await as(owner, "select quarantined from vault_index($1) where id=$2", [
+        ws.sara,
+        id,
+      ])
+    )[0].quarantined,
+    true,
+  );
+  const op = crypto.randomUUID();
+  const fourth = await editBy(agent, path, op, { text: "fourth" });
+  assert.equal(fourth.held, true);
+  assert.ok(fourth.session_id);
+  assert.equal(fourth.version, 4);
+  assert.deepEqual(await editBy(agent, path, op, { text: "fourth" }), fourth);
+  assert.match(
+    (await as(agent, "select body from agent_note_heads where id=$1", [id]))[0]
+      .body,
+    /pending\n- .*fourth/,
+  );
+  await assert.rejects(publishReview(owner, id, third.token), /changed/);
+  for (const table of ["notes", "agent_note_heads"]) {
+    assert.deepEqual(
+      await as(peer, "select body,version from " + table + " where id=$1", [
+        id,
+      ]),
+      [{ body: "approved", version: 2 }],
+    );
+  }
+  assert.deepEqual(
+    await as(peer, "select body from note_versions where note_id=$1", [id]),
+    [{ body: "approved" }],
+  );
+  const latest = await reviewFor(owner, id);
+  await publishReview(owner, id, latest.token);
+  assert.deepEqual(
+    await as(
+      peer,
+      "select version from note_versions where note_id=$1 order by 1",
+      [id],
+    ),
+    [{ version: 2 }, { version: 4 }],
+  );
+  assert.equal(heldIn(await inbox(owner), id), undefined);
+  await assert.rejects(publishReview(owner, id, latest.token));
+});
+
+test("review integrity: 20 appends survive replay and stale replacements", async () => {
+  const a = await agentFor("dani"),
+    b = await agentFor("dani");
+  const path = "review-append.md";
+  const id = await addAt(a, "dani", path, "counter", { body: "start" });
+  const ops = Array.from({ length: 20 }, () => crypto.randomUUID());
+  // PGlite is single-connection. Set claims once across queued requests, then switch writers.
+  for (const [who, offset] of [
+    [a, 0],
+    [b, 10],
+  ]) {
+    await as(who, "select 1");
+    await db.exec("set role authenticated");
+    try {
+      await Promise.all(
+        ops
+          .slice(offset, offset + 10)
+          .map((op, i) =>
+            db.query("select public.agent_edit($1,$2,$3) as r", [
+              path,
+              op,
+              "line " + (i + offset),
+            ]),
+          ),
+      );
+    } finally {
+      await db.exec("reset role");
+    }
+  }
+  assert.equal((await editBy(a, path, ops[0], { text: "line 0" })).version, 2);
+  await assert.rejects(editBy(a, path, ops[0], { text: "other" }), /operation/);
+  await assert.rejects(
+    editBy(a, path, null, { version: 1, body: "stale", title: "counter" }),
+    /hive_read/,
+  );
+  await assert.rejects(
+    editBy(a, path, null, { body: "blind", title: "counter" }),
+    /hive_read/,
+  );
+  await assert.rejects(
+    editBy(await agentFor("sara"), path, crypto.randomUUID(), { text: "no" }),
+  );
+  const [note] = await as(a, "select body,version from notes where id=$1", [
+    id,
+  ]);
+  assert.equal(note.version, 21);
+  assert.deepEqual(
+    note.body
+      .split("\n")
+      .slice(1)
+      .map((l) => l.split(": ")[1])
+      .sort(),
+    ops.map((_, i) => "line " + i).sort(),
+  );
+  assert.equal(
+    (
+      await editBy(a, path, null, {
+        version: 21,
+        body: "replaced",
+        title: "counter",
+      })
+    ).version,
+    22,
+  );
+  assert.equal(
+    (await as(a, "select version from note_versions where note_id=$1", [id]))
+      .length,
+    22,
+  );
+});
+
+test("review integrity: consent stays visible, names home files and can be withdrawn before the reply", async () => {
+  const me = person("sara"),
+    peer = person("ahmed"),
+    other = person("dani");
+  const mine = await addAt(me, "sara", "consent/mine.md", "Mine");
+  const theirs = await addAt(peer, "ahmed", "consent/private.md", "Hidden");
+  const file = await addFile(me, "sara", "promised.pdf", mine);
+  const link = await propose(await agentFor("sara"), mine, theirs);
+  const before = await inboxCount(me);
+  const request = linkIn(await inbox(me), link);
+  assert.equal(request.files[0].name, "promised.pdf");
+  assert.equal(request.theirs.title, null);
+  assert.equal(await respond(me, link, true), "proposed");
+  assert.equal(await inboxCount(me), before - 1);
+  const waiting = (await inbox(me)).waiting.find((x) => x.id === link);
+  assert.equal(waiting.files[0].name, "promised.pdf");
+  assert.equal(waiting.theirs.title, null);
+  assert.equal(await canRead(peer, mine), false);
+  assert.equal(await respond(me, link, false), "declined");
+  await assert.rejects(respond(peer, link, true), /declined/);
+  assert.equal(
+    (await inbox(me)).waiting.some((x) => x.id === link),
+    false,
+  );
+  const another = await addAt(
+    peer,
+    "ahmed",
+    "consent/another.md",
+    "Hidden again",
+  );
+  const both = await propose(await agentFor("sara"), mine, another);
+  assert.equal(await respond(me, both, true), "proposed");
+  assert.equal(await respond(peer, both, true), "accepted");
+  assert.equal(
+    (await inbox(me)).waiting.some((x) => x.id === both),
+    false,
+  );
+  assert.equal(
+    (await as(peer, "select id from files where id=$1", [file])).length,
+    1,
+  );
+  assert.equal(await canRead(other, mine), false);
+  assert.deepEqual(
+    await as(other, "select id from files where id=$1", [file]),
+    [],
+  );
+  await as(me, "select public.unlink($1)", [both]);
+  assert.equal(await canRead(peer, mine), false);
+  assert.deepEqual(
+    await as(peer, "select id from files where id=$1", [file]),
+    [],
+  );
+});
+
+test("private recovery: human-only snapshots, exact consequences, private restore, expiry and opt-out", async () => {
+  const owner = person("dani"),
+    reader = person("ahmed"),
+    agent = await agentFor("dani");
+  const mine = await addAt(owner, "dani", "recovery/review.md", "Review", {
+    body: "first",
+  });
+  const theirs = await addAt(
+    reader,
+    "ahmed",
+    "recovery/theirs.md",
+    "Their private title",
+  );
+  const link = await propose(owner, mine, theirs);
+  await respond(reader, link, true);
+  const preview = async (who, id = mine) =>
+    (await as(who, "select public.delete_preview($1,$2) r", [hive, id]))[0].r;
+  const del = (who, id, token, keep = true) =>
+    as(who, "select public.delete_reviewed_note($1,$2,$3,$4) r", [
+      hive,
+      id,
+      token,
+      keep,
+    ]);
+  const list = async (who) =>
+    (
+      await as(who, "select public.recently_deleted($1,$2) r", [hive, ws.dani])
+    )[0].r;
+  const history = async (who, id, archived = true, version = null) =>
+    (
+      await as(who, "select public.recovery_version($1,$2,$3,$4) r", [
+        hive,
+        id,
+        archived,
+        version,
+      ])
+    )[0].r;
+  const restore = async (who, id, version, archived = true) =>
+    (
+      await as(who, "select public.restore_private_copy($1,$2,$3,$4) r", [
+        hive,
+        id,
+        archived,
+        version,
+      ])
+    )[0].r;
+  const old = await preview(owner);
+  const f = await addFile(agent, "dani", "recovery.pdf", mine);
+  const [{ session_id: openSession }] = await as(
+    owner,
+    "select session_id from files where id=$1",
+    [f],
+  );
+  assert.ok(openSession);
+  await assert.rejects(del(owner, mine, old.token), /changed/);
+  const another = await preview(owner);
+  await rewrite(agent, mine, "second");
+  await assert.rejects(del(owner, mine, another.token), /changed/);
+  const next = await preview(owner);
+  assert.equal(next.files[0].name, "recovery.pdf");
+  assert.deepEqual(
+    next.links.map((l) => l.name),
+    ["Ahmed"],
+  );
+  assert.equal(JSON.stringify(next).includes("Their private title"), false);
+  assert.equal(next.versions, 2);
+  assert.equal((await history(owner, mine, false)).previous.body, "first");
+  const copy = await restore(owner, mine, 1, false);
+  assert.equal(await canRead(reader, copy), false);
+  assert.equal(await canRead(reader, mine), true);
+  for (const wrong of [agent, person("outsider"), reader]) {
+    await assert.rejects(preview(wrong));
+    await assert.rejects(del(wrong, mine, next.token));
+  }
+  assert.equal((await del(owner, mine, next.token))[0].r, mine);
+  assert.equal(await canRead(reader, mine), false);
+  assert.deepEqual(
+    await as(reader, "select id from files where id=$1", [f]),
+    [],
+  );
+  assert.deepEqual(
+    await as(owner, "select note_id from files where id=$1", [f]),
+    [{ note_id: null }],
+  );
+  // A later automatic session summary must never re-share a detached file.
+  const [{ note }] = await as(
+    agent,
+    "select session_end('Recovery test','Closed',$1)->>'note_id' note",
+    [openSession],
+  );
+  await as(owner, "update notes set visibility='group' where id=$1", [note]);
+  assert.deepEqual(
+    await as(reader, "select id from files where id=$1", [f]),
+    [],
+  );
+  const [archived] = await list(owner);
+  assert.equal(archived.title, "Review");
+  assert.equal(archived.latest, 2);
+  for (const wrong of [
+    agent,
+    await agentFor("dani", "self_hosted"),
+    reader,
+    person("outsider"),
+  ]) {
+    await assert.rejects(list(wrong));
+    await assert.rejects(history(wrong, archived.id));
+    await assert.rejects(restore(wrong, archived.id, 1));
+  }
+  assert.equal((await history(owner, archived.id)).proposed.body, "second");
+  const restored = await restore(owner, archived.id, 1);
+  assert.notEqual(restored, mine);
+  assert.deepEqual(
+    await as(owner, "select title,body,visibility from notes where id=$1", [
+      restored,
+    ]),
+    [{ title: "Review", body: "first", visibility: "private" }],
+  );
+  assert.equal(await canRead(reader, restored), false);
+  assert.deepEqual(
+    await as(reader, "select id from links where id=$1", [link]),
+    [],
+  );
+  await del(owner, restored, (await preview(owner, restored)).token, false);
+  assert.equal((await list(owner)).length, 1);
+  await db.query(
+    "update public.note_recovery set expires_at=now()-interval '1 day' where archive_id=$1",
+    [archived.id],
+  );
+  assert.deepEqual(await list(owner), []);
+  await assert.rejects(history(owner, archived.id));
+  await assert.rejects(restore(owner, archived.id, 2));
+  await assert.rejects(
+    as(owner, "select public.purge_note_recovery()"),
+    /permission/,
+  );
+  assert.equal(
+    (await db.query("select public.purge_note_recovery() n")).rows[0].n,
+    2,
+  );
+});
+
+test("private recovery: held history stays held and workspace erasure removes private archives", async () => {
+  const who = person("sara"),
+    agent = await agentFor("sara", "self_hosted");
+  const { id } = await agentWrites(
+    agent,
+    "sara",
+    "recover-held.md",
+    "Held draft",
+  );
+  const copy = (
+    await as(who, "select restore_private_copy($1,$2,false,1) id", [hive, id])
+  )[0].id;
+  assert.deepEqual(
+    await as(who, "select quarantined,visibility from notes where id=$1", [
+      copy,
+    ]),
+    [{ quarantined: true, visibility: "private" }],
+  );
+  const w = (
+    await as(
+      who,
+      "insert into workspaces(hive_id,member_id,name) values($1,$2,'Recovery test') returning id",
+      [hive, members.sara],
+    )
+  )[0].id;
+  const n = (
+    await as(
+      who,
+      "insert into notes(hive_id,member_id,workspace_id,path,title) values($1,$2,$3,'a.md','A') returning id",
+      [hive, members.sara, w],
+    )
+  )[0].id;
+  await as(
+    who,
+    "select delete_reviewed_note($1,$2,delete_preview($1,$2)->>'token',true)",
+    [hive, n],
+  );
+  const archived = async () =>
+    (
+      await db.query(
+        "select count(*)::int n from note_recovery where workspace_id=$1",
+        [w],
+      )
+    ).rows[0].n;
+  assert.equal(await archived(), 1);
+  await db.query("delete from workspaces where id=$1", [w]);
+  assert.equal(await archived(), 0);
 });

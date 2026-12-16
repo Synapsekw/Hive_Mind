@@ -1,7 +1,8 @@
 import { Inbox } from "../../inbox/Inbox";
 import { createServerSupabase } from "../../lib/supabase/server";
 import { Notice } from "../../shell/Notice";
-import { noteOpening, releaseNote, respondToLink } from "./actions";
+import { release as releaseNote, reviewNote } from "../vault/actions";
+import { noteOpening, respondToLink } from "./actions";
 import { loadInbox } from "./load-inbox";
 
 // Reads the session cookie, so never prerendered.
@@ -28,7 +29,7 @@ export default async function InboxPage() {
     <Inbox
       data={result.data}
       now={Date.now()}
-      actions={{ respondToLink, releaseNote, noteOpening }}
+      actions={{ respondToLink, releaseNote, reviewNote, noteOpening }}
     />
   );
 }
