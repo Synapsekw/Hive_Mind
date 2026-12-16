@@ -4,7 +4,17 @@
 import type React from "react";
 
 export type Kind =
-  "image" | "pdf" | "slides" | "sheet" | "doc" | "text" | "csv" | "other";
+  | "image"
+  | "pdf"
+  | "slides"
+  | "sheet"
+  | "doc"
+  | "text"
+  | "csv"
+  | "web"
+  | "audio"
+  | "video"
+  | "other";
 export type Scope = "all" | "mine" | "shared";
 export type View = "session" | "grid";
 export type DatePreset = "any" | "today" | "week" | "month" | "range";

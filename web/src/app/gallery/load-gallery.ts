@@ -2,7 +2,7 @@
 // every row; nothing here decides who may see a file. A file's place in storage is read to sign
 // its thumbnail and stops here: `toFile` builds what the browser gets from named values only.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PDF_THUMB_MAX, THUMB_MAX } from "../../gallery/kind";
+import { KINDS, PDF_THUMB_MAX, THUMB_MAX } from "../../gallery/kind";
 import type {
   Audience,
   Cursor,
@@ -57,17 +57,6 @@ export const NO_FILTER: ServerFilter = {
   to: null,
 };
 
-const KINDS = new Set<Kind>([
-  "image",
-  "pdf",
-  "slides",
-  "sheet",
-  "doc",
-  "text",
-  "csv",
-  "other",
-]);
-
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const rows = (res: Res): Row[] => (Array.isArray(res.data) ? res.data : []);
 const chunks = <T>(all: T[]): T[][] => {
@@ -87,7 +76,9 @@ function failed(what: string, res: Res): boolean {
 /** The stored kind; a value the gallery does not know is shown as "other". */
 export function kindOf(r: Row): Kind {
   const k = r.kind;
-  return typeof k === "string" && KINDS.has(k as Kind) ? (k as Kind) : "other";
+  return typeof k === "string" && KINDS.includes(k as Kind)
+    ? (k as Kind)
+    : "other";
 }
 
 type NoteInfo = { title: string; access?: Audience };

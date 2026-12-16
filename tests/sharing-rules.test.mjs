@@ -5218,8 +5218,8 @@ const caSetup = () =>
     await upload(kai, ca.filePath);
     await as(
       kai,
-      `insert into public.files (hive_id, member_id, workspace_id, note_id, storage_path, name)
-       values ($1, $2, $3, $4, $5, 'a file')`,
+      `insert into public.files (hive_id, member_id, workspace_id, note_id, storage_path, name, source_path)
+       values ($1, $2, $3, $4, $5, 'a file', 'ca/outputs/a.pdf')`,
       [ca.hive, members.kai, ws.kai, ca.note, ca.filePath],
     );
     const made = (
@@ -5554,6 +5554,10 @@ test("every function refuses an app pass except connector_login", async () => {
     note_access: [`select public.note_access(${asRow})`, [row]],
     owns_file_path: [`select public.owns_file_path($1)`, [ca.filePath]],
     can_write_file: [`select public.can_write_file($1)`, [ca.filePath]],
+    gallery_vault_folders: [
+      `select folder from public.gallery_vault_folders($1)`,
+      [ca.hive],
+    ],
     can_read_file: [`select public.can_read_file($1)`, [ca.filePath]],
     search_notes: [`select id from public.search_notes('zeppelin')`],
     note_visibility: [`select public.note_visibility(${asRow})`, [row], true],
@@ -5646,6 +5650,8 @@ test("every function refuses an app pass except connector_login", async () => {
   const forPeople = [
     "manage_membership",
     "file_set_home",
+    "file_set_source",
+    "file_set_preview",
     "gallery_move",
     "gallery_begin",
     "gallery_record",
@@ -5770,6 +5776,16 @@ test("every function refuses an app pass except connector_login", async () => {
     `select public.file_set_home(gen_random_uuid(), null)`,
   );
   assert.match(homed.error?.message ?? "(no error)", APP_REFUSED);
+
+  for (const call of [
+    `select public.file_set_source(gen_random_uuid(), 'a/b.pdf', null)`,
+    `select public.file_set_preview(gen_random_uuid(), null)`,
+  ])
+    assert.match(
+      (await trial(pass, call)).error?.message ?? "(no error)",
+      APP_REFUSED,
+      call,
+    );
 
   const ended = await trial(pass, `select public.session_end('t', 's')`);
   assert.match(
@@ -12866,4 +12882,46 @@ test("private recovery: held history stays held and workspace erasure removes pr
   assert.equal(await archived(), 1);
   await db.query("delete from workspaces where id=$1", [w]);
   assert.equal(await archived(), 0);
+});
+
+test("a preview copy is read exactly when its file is", async () => {
+  const original = filePath("dani", "deck-with-copy.pptx");
+  await upload(person("dani"), original);
+  const [f] = await fileRow(person("dani"), "dani", original, {
+    note: await noteId("dani private"),
+  });
+  const copy = `${members.dani}/${ws.dani}/.previews/${f.id}.pdf`;
+  await upload(person("dani"), copy);
+  await as(person("dani"), `select public.file_set_preview($1, $2)`, [
+    f.id,
+    copy,
+  ]);
+  const sees = async (who, name) =>
+    (
+      await as(
+        who === null ? null : person(who),
+        `select name from storage.objects where name = $1`,
+        [name],
+      )
+    ).length === 1;
+
+  assert.equal(await sees("dani", copy), true);
+  assert.equal(await sees("sara", copy), false); // the home note is private
+  await as(person("dani"), `select public.file_set_home($1, $2)`, [
+    f.id,
+    await noteId("dani group"),
+  ]);
+  assert.equal(await sees("sara", copy), true);
+  assert.equal(await sees("outsider", copy), false);
+  assert.equal(await sees(null, copy), false);
+
+  // An object in .previews that no file names stays its owner's alone.
+  const stray = `${members.dani}/${ws.dani}/.previews/00000000-0000-4000-8000-000000000000.pdf`;
+  await upload(person("dani"), stray);
+  assert.equal(await sees("dani", stray), true);
+  assert.equal(await sees("sara", stray), false);
+
+  // Clearing the preview takes the copy out of reach again.
+  await as(person("dani"), `select public.file_set_preview($1, null)`, [f.id]);
+  assert.equal(await sees("sara", copy), false);
 });

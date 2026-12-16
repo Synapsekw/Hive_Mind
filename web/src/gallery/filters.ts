@@ -1,7 +1,7 @@
 // The gallery's filter model. Pure: chips, scope, folder and view are client state backed by the
 // URL, and over the loaded files they make no request. `needsServer` says when the loaded set
 // cannot answer (more exist and a server-side filter is on).
-import { PDF_VIEW_MAX } from "./kind";
+import { KINDS, PDF_VIEW_MAX } from "./kind";
 import type {
   DatePreset,
   Filters,
@@ -14,16 +14,6 @@ import type {
   View,
 } from "./types";
 
-const KINDS: Kind[] = [
-  "image",
-  "pdf",
-  "slides",
-  "sheet",
-  "doc",
-  "text",
-  "csv",
-  "other",
-];
 const VIEWS: View[] = ["session", "grid"];
 const SCOPES: Scope[] = ["all", "mine", "shared"];
 const DATES: DatePreset[] = ["any", "today", "week", "month", "range"];

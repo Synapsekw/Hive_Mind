@@ -18,6 +18,7 @@ const KINDS: Kind[] = [
   "doc",
   "text",
   "csv",
+  "web",
   "other",
 ];
 const time = (f: GalleryFile) => new Date(f.created_at).getTime();
@@ -97,11 +98,13 @@ describe("fixtureGallery", () => {
   it("names its files so that the kind follows from the name", () => {
     for (const f of files) {
       if (["image", "pdf", "text", "csv"].includes(f.kind)) continue; // these need the declared type too
-      expect(fileKind(f.name, null)).toBe(f.kind);
+      expect(fileKind(f.name, f.kind === "web" ? "text/html" : null)).toBe(
+        f.kind,
+      );
     }
   });
 
-  it("has sessions, folders, references and every kind", () => {
+  it("has sessions, folders, references and the expected fixture kinds", () => {
     const d = fixtureGallery(NOW);
     expect(d.sessions.length).toBeGreaterThanOrEqual(3);
     expect(d.sessions.some((s) => s.agent === "Browser upload")).toBe(true);
