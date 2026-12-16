@@ -40,7 +40,7 @@ export function AddNotes({
       <button
         ref={buttonRef}
         type="button"
-        className={`${s.primary} ${s.addButton}`}
+        className={`${s.secondary} ${s.addButton}`}
         aria-expanded={open}
         aria-controls={open ? `${id}-menu` : undefined}
         onClick={() => setOpen((o) => !o)}

@@ -46,6 +46,7 @@ export default async function DevVaultPage({
   return (
     <DevVault
       data={data}
+      noteId={query.note}
       now={NOW}
       fail={one(q.fail) === "1"}
       slow={one(q.slow) === "1"}

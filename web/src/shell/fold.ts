@@ -27,7 +27,7 @@ export function formatFold(f: Fold): string {
  * or a radio group (where keys already mean something). Page-wide keys stay quiet inside these.
  */
 export const QUIET =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-popover], [role="dialog"], [role="radiogroup"]';
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-popover], dialog, [role="dialog"], [role="radiogroup"]';
 
 /** The parts of a keydown event `foldKeyIgnored` reads, so it is tested without a browser. */
 export type FoldKeyEvent = {

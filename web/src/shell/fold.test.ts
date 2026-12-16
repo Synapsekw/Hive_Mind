@@ -152,6 +152,7 @@ describe("foldKeyIgnored", () => {
       "input",
       "textarea",
       "[data-popover]",
+      "dialog",
       '[role="dialog"]',
       '[role="radiogroup"]',
     ])

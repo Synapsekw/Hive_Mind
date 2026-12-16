@@ -4,6 +4,7 @@
 import { useRef } from "react";
 import type { View } from "./types";
 import { ARRANGES, type Arrange } from "./arrange";
+import { Guide } from "./Guide";
 import { GroupMenu } from "./GroupMenu";
 import { useSlidingPill } from "../shell/useSlidingPill";
 import pill from "../shell/SlidingPill.module.css";
@@ -23,6 +24,7 @@ export function TopBar({
   kind,
   onKind,
   filter,
+  finder,
   today,
   full,
   onWorkspace,
@@ -43,6 +45,7 @@ export function TopBar({
   onKind: (k: string) => void;
   /** The filter: search, the Filter button and its popover, the chips and the count. */
   filter: React.ReactNode;
+  finder: React.ReactNode;
   /** The Today button, last in the bar. */
   today: React.ReactNode;
 }) {
@@ -84,30 +87,34 @@ export function TopBar({
         ))}
       </div>
       {full ? (
-        <div className={s.headTools}>
-          <button
-            type="button"
-            id="hv-tools"
-            aria-label="Search and filter"
-            title="Search and filter (/)"
-            data-filtered={filtered ? "" : undefined}
-            onClick={() => onWorkspace(true)}
-          >
-            <svg
-              aria-hidden="true"
-              width="19"
-              height="19"
-              viewBox="0 0 20 20"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              fill="none"
-              strokeLinecap="round"
+        <>
+          <div className={s.headTools}>
+            <button
+              type="button"
+              id="hv-tools"
+              aria-label="Search and filter"
+              title="Search and filter (/)"
+              data-filtered={filtered ? "" : undefined}
+              onClick={() => onWorkspace(true)}
             >
-              <circle cx="8.5" cy="8.5" r="6.4" />
-              <path d="M13.5 13.5 18 18" />
-            </svg>
-          </button>
-        </div>
+              <svg
+                aria-hidden="true"
+                width="19"
+                height="19"
+                viewBox="0 0 20 20"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                fill="none"
+                strokeLinecap="round"
+              >
+                <circle cx="8.5" cy="8.5" r="6.4" />
+                <path d="M13.5 13.5 18 18" />
+              </svg>
+              Search
+            </button>
+          </div>
+          <Guide onSearch={() => onWorkspace(true)} />
+        </>
       ) : (
         <>
           {view === "rings" && (
@@ -127,6 +134,7 @@ export function TopBar({
             />
           )}
           {filter}
+          {finder}
           {today}
           <button
             type="button"

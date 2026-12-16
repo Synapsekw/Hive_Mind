@@ -34,6 +34,7 @@ import {
 import { openNoteIn } from "./load-vault";
 import {
   addTopicIn,
+  createNoteIn,
   deleteNoteIn,
   deletePreviewIn,
   historyIn,
@@ -75,6 +76,18 @@ export async function openNote(id: string): Promise<OpenAnswer> {
       }
     });
   });
+}
+
+export async function createNote(
+  hiveId: string,
+  workspaceId: string,
+  id: string,
+  title: string,
+  body: string,
+): Promise<Result> {
+  return withSession<Result>({ ok: false }, (db) =>
+    createNoteIn(db, hiveId, workspaceId, id, title, body),
+  );
 }
 
 export async function saveNote(

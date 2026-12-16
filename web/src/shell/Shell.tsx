@@ -109,6 +109,21 @@ const DESTINATIONS = [
   },
 ] as const;
 
+export function useWalkthrough() {
+  // The live development walkthrough stays on the fixture pages, even
+  // when the local server has no configured Supabase session.
+  const path = usePathname();
+  const [walkthrough, setWalkthrough] = useState(false);
+  useEffect(() => {
+    setWalkthrough(
+      process.env.NODE_ENV === "development" &&
+        !!path?.startsWith("/dev/") &&
+        new URLSearchParams(window.location.search).get("live") === "1",
+    );
+  }, [path]);
+  return walkthrough;
+}
+
 export const Shell = memo(function Shell({
   current,
   agents = [],
@@ -128,17 +143,8 @@ export const Shell = memo(function Shell({
    */
   hiveActions?: HiveActions;
 }) {
-  // The live development walkthrough stays on the fixture pages, even
-  // when the local server has no configured Supabase session.
   const path = usePathname();
-  const [walkthrough, setWalkthrough] = useState(false);
-  useEffect(() => {
-    setWalkthrough(
-      process.env.NODE_ENV === "development" &&
-        !!path?.startsWith("/dev/") &&
-        new URLSearchParams(window.location.search).get("live") === "1",
-    );
-  }, [path]);
+  const walkthrough = useWalkthrough();
   const provided = useHiveActions();
   const { fold, toggleRail, closeRail } = useFold();
   // Tells the provider a rail is on the page, so the `[` key has something to fold.

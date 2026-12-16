@@ -69,6 +69,7 @@ function record(name: string, args: unknown[]) {
 
 export function DevVault({
   data: sample,
+  noteId,
   now,
   fail,
   slow,
@@ -76,6 +77,7 @@ export function DevVault({
   importFlags,
 }: {
   data: VaultData;
+  noteId?: string;
   now: number;
   fail: boolean;
   slow: boolean;
@@ -104,7 +106,12 @@ export function DevVault({
     sample: VaultData;
     open: VaultData["open"];
   } | null>(null);
-  const baseOpen = asked?.sample === sample ? asked.open : sample.open;
+  const [created, setCreated] = useState<
+    Extract<VaultData["open"], { body: string }>[]
+  >([]);
+  const newNote = created.find((x) => x.note.id === noteId);
+  const baseOpen =
+    asked?.sample === sample ? asked.open : (newNote ?? sample.open);
   // A note as this page shows it now: a deleted note is missing, and so is a colleague's note
   // whose only link was ended.
   const view = (
@@ -122,6 +129,7 @@ export function DevVault({
   // note finds nothing, and neither does a colleague's note whose only link was ended.
   const data = useMemo<VaultData>(() => {
     if (
+      created.length === 0 &&
       deleted.length === 0 &&
       unlinked.length === 0 &&
       madeWorkspaces.length === 0 &&
@@ -134,12 +142,21 @@ export function DevVault({
     return {
       ...sample,
       workspaces: [...sample.workspaces, ...madeWorkspaces],
-      notes: sample.notes
+      notes: [
+        ...created
+          .map((x) => x.note)
+          .filter(
+            (n) =>
+              n.workspace_id ===
+              (sample.tab.kind === "workspace" ? sample.tab.id : null),
+          ),
+        ...sample.notes,
+      ]
         .filter((n) => !deleted.includes(n.id) && n.id !== closed)
         .map(withTopics),
       open,
     };
-  }, [sample, baseOpen, deleted, unlinked, madeWorkspaces, changed]);
+  }, [sample, baseOpen, deleted, unlinked, madeWorkspaces, changed, created]);
   /** A note's topics as this page shows them now. */
   const topicsNow = (noteId: string): string[] => {
     if (changed[noteId]) return changed[noteId]!;
@@ -152,6 +169,38 @@ export function DevVault({
   const answer = async () =>
     fail ? { ok: false as const } : { ok: true as const };
   const actions: VaultActions = {
+    createNote: async (workspace, id, title, body) => {
+      record("createNote", [workspace, id]);
+      if (slow) await wait(SLOW_WAIT);
+      if (fail) return { ok: false };
+      setCreated((rows) => [
+        {
+          note: {
+            id,
+            workspace_id: workspace,
+            member_id: sample.me,
+            path: "Notes/" + id + ".md",
+            title,
+            updated_at: new Date(now).toISOString(),
+            by_agent: false,
+            fromVault: false,
+            visibility: "private",
+            shared_with: [],
+            quarantined: false,
+            effective: "private",
+            effective_with: [],
+            rule_folder: null,
+            access: "own",
+            topics: [],
+          },
+          body,
+          cut: false,
+          links: [],
+        },
+        ...rows,
+      ]);
+      return { ok: true };
+    },
     saveNote: (noteId, choice) => {
       record("saveNote", [noteId, choice]);
       return answer();
@@ -272,7 +321,9 @@ export function DevVault({
     openNote: async (noteId): Promise<OpenAnswer> => {
       record("openNote", [noteId]);
       if (failOpen) return { ok: false };
-      const raw = fixtureVault(now, { note: noteId }).open;
+      const raw =
+        created.find((x) => x.note.id === noteId) ??
+        fixtureVault(now, { note: noteId }).open;
       setAsked({ sample, open: raw });
       return { ok: true, open: view(raw).open };
     },

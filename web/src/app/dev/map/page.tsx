@@ -1,3 +1,5 @@
+import { AccountProvider } from "../../../shell/AccountContext";
+import { HiveActionsProvider } from "../../../shell/HiveActions";
 import { notFound } from "next/navigation";
 import { fixturePayload } from "../../../map/fixture";
 import { FixtureMap } from "./FixtureMap";
@@ -25,6 +27,7 @@ export default async function DevMapPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    account?: string;
     items?: string | string[];
     inbox?: string | string[];
     live?: string | string[];
@@ -45,7 +48,7 @@ export default async function DevMapPage({
     old,
     connected: count(params.live, 1) === 1,
   });
-  return (
+  const map = (
     <FixtureMap
       live={count(params.live, 1) === 1 && !nowrites}
       payload={payload}
@@ -53,5 +56,22 @@ export default async function DevMapPage({
       inbox={inbox}
       writes={nowrites ? EMPTY_WRITES : fixtureWrites(payload, now)}
     />
+  );
+  if (params.account !== "1") return map;
+  // Exercise signed-in controls without a real session or a live hive.
+  return (
+    <AccountProvider
+      account={{
+        hive: "Northstar",
+        hiveId: "demo-hive",
+        name: "Mara Lind",
+        initials: "ML",
+        role: "member",
+        closing: null,
+        hives: [],
+      }}
+    >
+      <HiveActionsProvider actions={null}>{map}</HiveActionsProvider>
+    </AccountProvider>
   );
 }

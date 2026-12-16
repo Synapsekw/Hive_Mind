@@ -7,6 +7,7 @@ import { Vault } from "../../vault/Vault";
 import { loadInboxCount } from "../inbox/load-inbox";
 import {
   addTopic,
+  createNote,
   connectWikiLinks,
   attachTopics,
   createImportWorkspace,
@@ -92,6 +93,7 @@ export default async function VaultPage({
       data={result.data}
       now={Date.now()}
       actions={{
+        createNote: createNote.bind(null, result.data.hive.id),
         saveNote,
         saveFolder,
         release,
