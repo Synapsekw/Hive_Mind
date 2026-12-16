@@ -41,7 +41,7 @@ export default async function RootLayout({
   // The cookie is not trusted: only the checked theme id reaches the page.
   const jar = await cookies();
   const look = parseLook(jar.get(LOOK_COOKIE)?.value);
-  // Likewise which sides are folded, so the first paint has the right widths.
+  // Restore the map inspector preference before first paint.
   const fold = parseFold(jar.get(FOLD_COOKIE)?.value);
   // The signed-in member for the rail. /login and /dev/* have no session: null there, and a
   // failure never breaks a page.

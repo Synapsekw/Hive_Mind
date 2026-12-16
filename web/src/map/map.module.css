@@ -2209,7 +2209,7 @@
   --bleed: 1;
   --gap: clamp(14px, 2.1vw, 34px);
   height: calc(100dvh - var(--closing-banner, 0px));
-  min-height: 510px;
+  min-height: 300px;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -2502,6 +2502,28 @@
     padding: 0 6px;
   }
 }
+/* In landscape the rail and the wheel still fit the window. Give a note
+   the activity area while it is open and restore the panels on close. */
+@media (max-height: 509px) {
+  .root[data-full] .panelsIn {
+    grid-template-rows: clamp(94px, 30dvh, 140px);
+  }
+
+  .root[data-map-shell]:has(.readout[data-open]) .panels {
+    display: none;
+  }
+
+  .root[data-full] .readout:not([data-open]) {
+    max-height: calc(100% - 4px);
+    overflow-y: auto;
+  }
+
+  .root[data-full] .readout:not([data-open]) h2 {
+    font-size: 20px;
+    -webkit-line-clamp: 1;
+  }
+}
+
 @media (max-height: 615px) {
   .hint {
     display: none;

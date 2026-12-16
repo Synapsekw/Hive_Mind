@@ -17,8 +17,8 @@ test("the same floating destinations stay under the pointer across the live walk
     await link.click();
     await expect(link).toHaveAttribute("aria-current", "page");
     const rect = (await rail(page).boundingBox())!;
-    expect(rect.width).toBeLessThan(64);
-    expect(rect.height).toBeLessThan(500);
+    expect(rect.width).toBe(44);
+    expect(rect.height).toBeLessThan(350);
     expect(
       Math.abs(rect.y + rect.height / 2 - page.viewportSize()!.height / 2),
     ).toBeLessThan(2);
@@ -31,26 +31,76 @@ test("the same floating destinations stay under the pointer across the live walk
   }
 });
 
-test("expanding navigation survives switching between the map and a document screen", async ({
+test("labels float over the page and never become a saved sidebar", async ({
   page,
+  context,
 }) => {
+  // Measure the navigation itself without the document entrance animation.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await context.addCookies([
+    { name: "hive-fold", value: "open.open", url: "http://localhost:3100" },
+  ]);
   await page.goto("/dev/map?live=1", { waitUntil: "networkidle" });
-  await page.getByRole("button", { name: "Unfold navigation" }).click();
-  await expect(rail(page)).toHaveCSS("width", "212px");
+  const slim = async () => expect(rail(page)).toHaveCSS("width", "44px");
+  await slim();
+  await expect(page.locator("html")).toHaveAttribute("data-panel", "open");
+  const toggle = rail(page).getByRole("button", {
+    name: /^(Fold|Unfold) navigation$/,
+  });
   for (const destination of ["Vault", "Map"]) {
+    await page.mouse.move(2, 2);
+    const main = page.getByRole("main").first();
+    const before = await main.boundingBox();
+    const icon = nav(page).getByRole("link", { name: "Vault" }).locator("svg");
+    const iconBox = await icon.boundingBox();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(nav(page).getByText("Vault")).toHaveCSS("opacity", "1");
+    expect(await main.boundingBox()).toEqual(before);
+    expect(await icon.boundingBox()).toEqual(iconBox);
+    await page.keyboard.press("Escape");
+    await slim();
+    await page.keyboard.press("[");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
     const link = nav(page).getByRole("link", {
       name: destination,
       exact: true,
     });
     await link.click();
     await expect(link).toHaveAttribute("aria-current", "page");
-    await expect(page.locator("html")).toHaveAttribute("data-rail", "open");
-    await expect(rail(page)).toHaveCSS("width", "212px");
+    await slim();
   }
-  await page.keyboard.press("[");
-  await expect(rail(page)).toHaveCSS("width", "56px");
+  await toggle.click();
+  await page.mouse.click(2, 2);
+  await slim();
+  await toggle.click();
   await page.reload({ waitUntil: "networkidle" });
-  await expect(rail(page)).toHaveCSS("width", "56px");
+  await slim();
+  await expect(page.locator("html")).toHaveAttribute("data-panel", "open");
+});
+
+test("hives and live agents have their own popovers beside the slim rail", async ({
+  page,
+}) => {
+  for (const [route, name, label] of [
+    ["rail", /^Hive:/, "Hives"],
+    ["map", /^Agents,/, "Agents"],
+  ] as const) {
+    await page.goto("/dev/" + route, { waitUntil: "networkidle" });
+    const trigger = rail(page).getByRole("button", { name });
+    const menu = rail(page).getByRole("group", { name: label, exact: true });
+    const box = (await rail(page).boundingBox())!;
+    await trigger.click();
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    expect((await menu.boundingBox())!.x).toBeGreaterThan(box.x + box.width);
+    expect(await rail(page).boundingBox()).toEqual(box);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await page.mouse.click(2, 2);
+    await expect(menu).toBeHidden();
+  }
 });
 
 test("a phone can switch hives and reach appearance without a full-width sidebar", async ({
@@ -58,7 +108,7 @@ test("a phone can switch hives and reach appearance without a full-width sidebar
 }) => {
   await page.setViewportSize({ width: 360, height: 690 });
   await page.goto("/dev/rail", { waitUntil: "networkidle" });
-  await expect(rail(page)).toHaveCSS("width", "48px");
+  await expect(rail(page)).toHaveCSS("width", "44px");
   const hive = rail(page).getByRole("button", { name: /^Hive:/ });
   await hive.click();
   await expect(

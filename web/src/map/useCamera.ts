@@ -26,7 +26,6 @@ import {
   type Inset,
   type StageSize,
 } from "./camera";
-import { foldAware } from "./foldResize";
 
 export type CameraApi = {
   zoomBy(f: number): void;
@@ -232,7 +231,7 @@ export function useCamera(
     k: () => shownCam().k,
   };
 
-  // Size: the box fitted to the stage. The first measure fits; a later resize (a rail folding)
+  // Size: the box fitted to the stage. The first measure fits; a later resize
   // keeps the view (keepView: a fitted camera stays fitted, a zoomed one keeps its zoom and the
   // map point at the centre). A glide under way carries on toward its target at the new size.
   useLayoutEffect(() => {
@@ -253,15 +252,9 @@ export function useCamera(
       settle(SETTLE_MS);
     };
     measure();
-    // A rail fold resizes the stage on every frame of its transition: the canvas keeps its
-    // bitmap (stretched by CSS) meanwhile and the stage is measured once, when it ends.
-    const fold = foldAware(measure, document.documentElement);
-    const ro = new ResizeObserver(fold.onResize);
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => {
-      ro.disconnect();
-      fold.dispose();
-    };
+    return () => ro.disconnect();
   }, [stage, set, settle, stop, carryGlide, jump]);
 
   // Wheel, drag and double-click on the stage. Overlays (`data-map-overlay`) are left alone.

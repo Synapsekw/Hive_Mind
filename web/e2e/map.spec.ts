@@ -35,7 +35,6 @@ async function open(page: Page) {
   await page.goto("/dev/map", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Search and filter" }).click();
   await page.locator("#hv-search").blur();
-  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(page.getByRole("main", { name: "Hive map" })).toBeVisible();
 }
 
@@ -1607,8 +1606,8 @@ test("at 1600 px with the panel open two folders get two chips and no +N", async
   await page.setViewportSize({ width: 1600, height: 1000 });
   await setFold(context, "open.open");
   await open(page);
+  await page.getByRole("button", { name: "Unfold navigation" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-rail", "open");
-  await expect(page.locator("html")).not.toHaveAttribute("data-folding", /.*/);
   await expect(page.locator("html")).toHaveAttribute("data-panel", "open");
   const folders = await openList(page, "Folders");
   await row(folders, "DMT").click();

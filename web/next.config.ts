@@ -25,6 +25,8 @@ export const JOIN_HEADERS = [{ key: "Referrer-Policy", value: "no-referrer" }];
 export const ACTION_BODY_LIMIT = "4mb";
 
 const nextConfig: NextConfig = {
+  // The bottom-left dev badge intercepts the account button on short screens.
+  devIndicators: false,
   experimental: {
     serverActions: { bodySizeLimit: ACTION_BODY_LIMIT },
   },

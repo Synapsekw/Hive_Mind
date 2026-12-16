@@ -148,7 +148,7 @@ export function HiveMap({
   const cameraRef = useRef<CameraApi | null>(null);
   const hotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hotRef = useRef<number | null>(null);
-  const { fold, togglePanel, openPanel, holdRail } = useFold();
+  const { fold, togglePanel, openPanel, closeRail } = useFold();
   const rootRef = useRef<HTMLDivElement>(null);
   const sidePresent = useFoldSidePresent();
 
@@ -336,8 +336,8 @@ export function HiveMap({
     );
   }, [writes, model]);
 
-  // The zoomed-in level: from 180% in Rings, as the camera settles there. Zoomed in, the rail is
-  // held shut and the panels come up; zooming out, or leaving the page, gives the rail back.
+  // The zoomed-in level: from 180% in Rings, as the camera settles there. Dismiss temporary
+  // navigation labels as the reader opens.
   const [zoomed, setZoomed] = useState(false);
   const [showEmpty, setShowEmpty] = useState(false);
   useEffect(() => {
@@ -352,13 +352,9 @@ export function HiveMap({
     [],
   );
   if (zoomed && view !== "rings") setZoomed(false);
-  // A layout effect, before useInsets': the fold has started (`data-folding`) when the insets
-  // look, so they wait for its end and measure once.
   useLayoutEffect(() => {
-    if (!zoomed) return;
-    holdRail(true);
-    return () => holdRail(false);
-  }, [holdRail, zoomed]);
+    if (zoomed) closeRail();
+  }, [closeRail, zoomed]);
   // What covers the canvas, for the camera (only where the canvas runs under the glass).
   useInsets(
     rootRef,
@@ -366,7 +362,7 @@ export function HiveMap({
     view +
       String(full) +
       String(showEmpty || sel !== null) +
-      `${zoomed}.${fold.panel}.${fold.rail}`,
+      `${zoomed}.${fold.panel}`,
   );
 
   const query = dq.trim();
