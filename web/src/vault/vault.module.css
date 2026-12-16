@@ -1472,6 +1472,11 @@
   flex: none;
 }
 
+@container (width < 440px) {
+  .addNotes {
+    margin-left: auto;
+  }
+}
 @container (width < 320px) {
   .addNotes .addButton {
     padding-inline: 10px;
@@ -1828,7 +1833,7 @@
   height: 40px;
   gap: 6px;
 }
-@container (width < 720px) {
+@container (width < 860px) {
   .archiveButton {
     width: 40px;
     background: var(--glass);

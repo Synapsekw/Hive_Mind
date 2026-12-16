@@ -90,7 +90,9 @@ test("sign-in: Tab shows a visible outline on each field it reaches", async ({
   expect(f).toMatchObject({ tag: "INPUT", type: "email" });
   expect(f.style).not.toBe("none");
   expect(f.width).not.toBe("0px");
-  await page.keyboard.press("Tab");
+  await page.keyboard.type("colleague@example.org");
+  await page.getByRole("button", { name: "Use a password" }).press("Enter");
+  await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
   f = await outlined();
   expect(f).toMatchObject({ tag: "INPUT", type: "password" });
   expect(f.style).not.toBe("none");
@@ -104,4 +106,106 @@ test("sign-in: Tab shows a visible outline on each field it reaches", async ({
     expect(f.style).not.toBe("none");
     expect(f.width).not.toBe("0px");
   }
+});
+
+test("email is first and keeps the invited address through password recovery", async ({
+  page,
+}) => {
+  await page.goto("/login?next=%2Fjoin", { waitUntil: "networkidle" });
+  await expect(page.getByText(/invited address/)).toBeVisible();
+  const email = page.getByLabel("Email", { exact: true });
+  const link = page.getByRole("button", {
+    name: "Email me a link",
+    exact: true,
+  });
+  await expect(link).toHaveAttribute("type", "submit");
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(password).toHaveCount(0);
+  await email.fill("colleague@example.org");
+  await page.getByRole("button", { name: "Use a password" }).click();
+  await expect(password).toBeFocused();
+  await password.fill("never-persist-this");
+  await page.getByRole("button", { name: /Forgot/ }).click();
+  await expect(link).toBeVisible();
+  await expect(email).toHaveValue("colleague@example.org");
+  await page.getByRole("button", { name: "Use a password" }).click();
+  await expect(password).toHaveValue("");
+});
+
+test("an expired email opens with the recovery action in reach", async ({
+  page,
+}) => {
+  await page.goto("/login?error=link&next=%2Fjoin");
+  await expect(page.getByText(/expired|already used/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Email me a link" }),
+  ).toBeInViewport();
+});
+
+test("the Mac app keeps password sign-in first because email links open in the browser", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      hiveDesktop: Object.fromEntries([
+        ["version", 2],
+        ...[
+          "chooseFolder",
+          "scan",
+          "saveKey",
+          "status",
+          "syncNow",
+          "confirmDeletes",
+          "stop",
+          "onStatus",
+        ].map((key) => [key, () => {}]),
+      ]),
+    });
+  });
+  await page.goto("/login", { waitUntil: "networkidle" });
+  await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+  await expect(page.getByText(/in your browser/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Email me a link" }),
+  ).toHaveCount(0);
+});
+
+test("sending an email returns to invitations, with a retry after a failed delivery", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route("**/auth/v1/otp**", async (route) => {
+    requests.push(route.request().url());
+    await route.fulfill(
+      requests.length === 1
+        ? { status: 429, json: { msg: "hidden server detail" } }
+        : { json: {} },
+    );
+  });
+  await page.goto("/login?next=%2Fjoin", { waitUntil: "networkidle" });
+  const send = page.getByRole("button", {
+    name: "Email me a link",
+    exact: true,
+  });
+  test.skip(
+    await send.isDisabled(),
+    "No Supabase URL configured for browser sign-in",
+  );
+  await page.getByLabel("Email", { exact: true }).fill("friend@example.org");
+  await send.click();
+  await expect(page.getByRole("status")).toContainText(/try again/i);
+  await send.click();
+  await expect(
+    page.getByRole("heading", { name: "Check your email" }),
+  ).toBeVisible();
+  await expect(page.getByText("friend@example.org")).toBeVisible();
+  await expect(page.getByText(/same browser/)).toBeVisible();
+  expect(new URL(requests[1]!).searchParams.get("redirect_to")).toBe(
+    new URL(page.url()).origin + "/auth/confirm?next=%2Fjoin",
+  );
+  await page.getByRole("button", { name: "Change email" }).click();
+  await expect(page.getByLabel("Email", { exact: true })).toBeFocused();
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(
+    "friend@example.org",
+  );
 });

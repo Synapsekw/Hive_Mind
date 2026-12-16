@@ -35,6 +35,7 @@ export type Env = {
   url: string;
   anonKey: string;
   signingJwk: string | undefined;
+  siteUrl?: string;
 };
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -182,6 +183,7 @@ async function serve(
   base: string,
   anonKey: string,
   fetchFn: typeof fetch,
+  siteUrl?: string,
 ): Promise<Response> {
   const db = createClient(base, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -200,7 +202,12 @@ async function serve(
     header && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(header)
       ? header.toLowerCase()
       : null;
-  registerTools(server, async () => ({ db, me: identity }), conversation);
+  registerTools(
+    server,
+    async () => ({ db, me: identity }),
+    conversation,
+    siteUrl,
+  );
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -286,6 +293,7 @@ export async function handle(
       base,
       env.anonKey,
       fetchFn,
+      env.siteUrl,
     );
   } catch {
     return fail(500, "the hive could not answer", "the MCP server failed");

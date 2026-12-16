@@ -215,6 +215,20 @@ describe("proxy: the Join page", () => {
 });
 
 describe("proxy: everything else is as before", () => {
+  it("returns only the pinned approved citation after sign-in", async () => {
+    const id = "00000000-0000-4000-8000-000000000111";
+    const path =
+      "/gallery?approved=1&document=" + id + "&approval=" + id + "&part=2";
+    expect(to(await visit(path + "&token=private"))).toBe(
+      ORIGIN + "/login?next=" + encodeURIComponent(path),
+    );
+    expect(to(await visit(path.replace("part=2", "part=0")))).toBe(
+      ORIGIN + "/login",
+    );
+    expect(
+      to(await visit(path.replace("approval=" + id, "approval=bad"))),
+    ).toBe(ORIGIN + "/login");
+  });
   it("returns a signed-out reader to the linked note", async () => {
     const path = "/vault?note=00000000-0000-4000-8000-000000000111";
     expect(to(await visit(path))).toBe(

@@ -5652,6 +5652,11 @@ test("every function refuses an app pass except connector_login", async () => {
   const forAgents = ["session_end", "verify_memory_client", "agent_edit"];
   // Made for a person: an app pass is refused before any file is looked up.
   const forPeople = [
+    "approve_document",
+    "review_document",
+    "withdraw_document",
+    "search_approved_documents",
+    "read_approved_document",
     "manage_membership",
     "gallery_search",
     "gallery_save_index",
@@ -5762,6 +5767,11 @@ test("every function refuses an app pass except connector_login", async () => {
     "select public.agent_edit('x', gen_random_uuid(), 'line')",
     "select public.verify_memory_client()",
     "select public.manage_membership(gen_random_uuid(),gen_random_uuid(),'leave')",
+    "select public.approve_document(null,null,null,null)",
+    "select public.review_document(null,null)",
+    "select public.withdraw_document(null,null)",
+    "select public.search_approved_documents(null)",
+    "select public.read_approved_document(null,null)",
     "select public.gallery_search(null,null,null)",
     "select public.gallery_save_index(null,null,null,null,null)",
     "select public.gallery_facets(null)",
@@ -7112,6 +7122,7 @@ const HD_TABLES = {
 const HD_OPEN = [
   "audit_log",
   "deleted_hives",
+  "document_approvals", // server-owned, cascades on erase. Writes check hive_is_closing.
   "file_references", // rows go with their file or note; the insert trigger refuses a closing hive
   "gallery_folder_files", // rows go with their folder or file; the insert trigger refuses a closing hive
   "gallery_folders", // rows go with their member; the insert trigger refuses a closing hive
@@ -13223,4 +13234,260 @@ test("gallery search keysets page past 200 equal dates, names and folder keys", 
     ),
     [ids[0]],
   );
+});
+
+// A person's approval pins the text, never the list of readers.
+const docRpc = async (who, sql, args) =>
+  (await as(who, "select public." + sql + " as result", args))[0].result;
+const reviewDoc = (who, file) =>
+  docRpc(who, "review_document($1,$2)", [hive, file]);
+const approveDoc = (who, file, stamp, prior = null) =>
+  docRpc(who, "approve_document($1,$2,$3,$4)", [hive, file, stamp, prior]);
+const withdrawDoc = (who, id) =>
+  docRpc(who, "withdraw_document($1,$2)", [hive, id]);
+const readDoc = (who, id, approval = null, part = 1) =>
+  docRpc(who, "read_approved_document($1,$2,$3,$4)", [
+    hive,
+    id,
+    approval,
+    part,
+  ]);
+const findDocs = (who, q = "", after = null) =>
+  as(who, "select * from public.search_approved_documents($1,$2,$3)", [
+    hive,
+    q,
+    after,
+  ]);
+
+test("approved documents follow the source audience on every search and passage read", async () => {
+  const owner = person("sara"),
+    peer = person("ahmed"),
+    bot = await agentFor("ahmed");
+  const [note] = await addNote("sara", "Approved evidence", {
+    visibility: "private",
+  });
+  const file = await addFile(owner, "sara", "Cedar Scope.pdf", note.id);
+  assert.equal(await reviewDoc(owner, file), null);
+  const version = await galleryVersion(owner, file);
+  const body = "Larkwood".padEnd(8000, " ") + "[Page 3] New terms";
+  await gallerySave(owner, file, version, body, "partial");
+  const review = await reviewDoc(owner, file);
+  assert.equal(review.body, body);
+  assert.equal(await reviewDoc(peer, file), null);
+  assert.deepEqual(await findDocs(owner, "Larkwood"), []);
+  const record = await approveDoc(owner, file, review.stamp);
+  assert.equal(record.revision, 1);
+  assert.equal(await approveDoc(owner, file, review.stamp), null);
+  assert.deepEqual(await findDocs(bot, "Larkwood"), []);
+  assert.equal(await readDoc(bot, record.document_id), null);
+  await as(owner, "update notes set visibility='group' where id=$1", [note.id]);
+  for (const reader of [peer, bot]) {
+    const [match] = await findDocs(reader, "Larkwood");
+    assert.equal(match.document_id, record.document_id);
+    assert.equal(match.status, "partial");
+    assert.equal(match.title, "Cedar Scope.pdf");
+    assert.equal(match.body, undefined);
+    const page = await readDoc(reader, match.document_id, match.approval_id);
+    assert.equal(page.next_part, 2);
+    assert.equal(page.text.length, 8000);
+    assert.equal(
+      (await readDoc(reader, match.document_id, match.approval_id, 2)).text,
+      "[Page 3] New terms",
+    );
+    assert.equal(
+      await readDoc(reader, match.document_id, match.approval_id, 3),
+      null,
+    );
+  }
+  assert.deepEqual(await findDocs(peer, "cedar nothing"), []);
+  assert.equal((await findDocs(peer, "cedar scope")).length, 1);
+  assert.equal(
+    (await as(peer, "select * from find_memory($1,'Larkwood')", [hive]))[0].id,
+    file,
+  );
+  for (const who of [
+    person("outsider"),
+    await agentFor("ahmed", "self_hosted"),
+    { ...bot, workspace_id: ws.sara },
+    { ...owner, sync_key_id: crypto.randomUUID() },
+  ]) {
+    assert.deepEqual(await findDocs(who, "Larkwood"), []);
+    assert.equal(await readDoc(who, record.document_id), null);
+  }
+  for (const who of [
+    peer,
+    bot,
+    await agentFor("sara"),
+    { ...owner, sync_key_id: crypto.randomUUID() },
+  ]) {
+    if (who !== peer) {
+      await assert.rejects(reviewDoc(who, file), /only a person/);
+      await assert.rejects(
+        approveDoc(who, file, review.stamp),
+        /only a person/,
+      );
+      await assert.rejects(
+        withdrawDoc(who, record.approval_id),
+        /only a person/,
+      );
+      continue;
+    }
+    assert.equal(await reviewDoc(who, file), null);
+    assert.equal(await approveDoc(who, file, review.stamp), null);
+    assert.equal(await withdrawDoc(who, record.approval_id), false);
+  }
+  await assert.rejects(
+    as(bot, "delete from document_approvals"),
+    /permission denied/,
+  );
+  await assert.rejects(findDocs(null), /permission denied/);
+  await db.query("update agents set revoked_at=now() where id=$1", [
+    bot.agent_id,
+  ]);
+  assert.deepEqual(await findDocs(bot, "Larkwood"), []);
+  assert.equal(await readDoc(bot, record.document_id), null);
+  await as(owner, "update notes set visibility='private' where id=$1", [
+    note.id,
+  ]);
+  assert.deepEqual(await findDocs(peer, "Larkwood"), []);
+  assert.equal(await readDoc(peer, record.document_id), null);
+  assert.deepEqual(
+    await as(peer, "select * from find_memory($1,'Larkwood')", [hive]),
+    [],
+  );
+});
+
+test("approved documents require exact owner review, a current revision and explicit replacement", async () => {
+  const owner = person("dani"),
+    bot = await agentFor("sara");
+  const [note] = await addNote("dani", "Owner source", { visibility: "group" });
+  const add = async (name, body) => {
+    const file = await addFile(owner, "dani", name, note.id);
+    await gallerySave(owner, file, await galleryVersion(owner, file), body);
+    return file;
+  };
+  const one = await add("offer-v1.docx", "Westbrook old scope");
+  const two = await add("offer-v2.docx", "Westbrook proposed scope");
+  const current = await approveDoc(
+    owner,
+    one,
+    (await reviewDoc(owner, one)).stamp,
+  );
+  assert.equal((await reviewDoc(owner, one)).approval_id, current.approval_id);
+  const stale = await reviewDoc(owner, two);
+  const version = await galleryVersion(owner, two);
+  await gallerySave(owner, two, version, "Westbrook approved scope");
+  assert.equal(
+    await approveDoc(owner, two, stale.stamp, current.approval_id),
+    null,
+  );
+  const review = await reviewDoc(owner, two);
+  assert.equal(
+    await approveDoc(owner, two, review.stamp, crypto.randomUUID()),
+    null,
+  );
+  assert.equal(
+    (await readDoc(bot, current.document_id)).text,
+    "Westbrook old scope",
+  );
+  const next = await approveDoc(owner, two, review.stamp, current.approval_id);
+  assert.equal(next.document_id, current.document_id);
+  assert.equal(next.revision, 2);
+  assert.equal(
+    await readDoc(bot, current.document_id, current.approval_id),
+    null,
+  );
+  assert.equal(
+    (await readDoc(bot, current.document_id)).text,
+    "Westbrook approved scope",
+  );
+  assert.equal(await withdrawDoc(owner, current.approval_id), false);
+  assert.equal((await findDocs(bot, "Westbrook")).length, 1);
+  assert.equal(await withdrawDoc(owner, next.approval_id), true);
+  assert.deepEqual(await findDocs(bot, "Westbrook"), []);
+  assert.equal(await readDoc(bot, current.document_id), null);
+  const again = await approveDoc(
+    owner,
+    two,
+    (await reviewDoc(owner, two)).stamp,
+  );
+  await gallerySave(owner, two, version, "Westbrook unreviewed");
+  assert.equal(await readDoc(bot, again.document_id), null);
+  const third = await approveDoc(
+    owner,
+    two,
+    (await reviewDoc(owner, two)).stamp,
+  );
+  await db.query("update files set storage_path=$1 where id=$2", [
+    filePath("dani", "replacement.docx"),
+    two,
+  ]);
+  assert.equal(await readDoc(bot, third.document_id), null);
+  assert.equal(await reviewDoc(owner, two), null);
+});
+
+test("approved documents respect holds, changed review audiences, owner filters, pagination and app passes", async () => {
+  const user = person("dani"),
+    peer = person("ahmed");
+  const [home] = await addNote("dani", "First home for new files", {
+    visibility: "private",
+  });
+  const add = async (owner, name, homeId, fileName) => {
+    const file = await addFile(owner, name, fileName, homeId);
+    await gallerySave(
+      owner,
+      file,
+      await galleryVersion(owner, file),
+      "Alderwood filing rules",
+    );
+    return file;
+  };
+  const first = await add(user, "dani", home.id, "Alderwood-1.txt");
+  const stamp = (await reviewDoc(user, first)).stamp;
+  await as(user, "update notes set visibility='group' where id=$1", [home.id]);
+  assert.equal(await approveDoc(user, first, stamp), null);
+  const record = await approveDoc(
+    user,
+    first,
+    (await reviewDoc(user, first)).stamp,
+  );
+  const another = await add(peer, "ahmed", null, "Alderwood-2.txt");
+  const review = await reviewDoc(peer, another);
+  assert.equal(
+    await approveDoc(peer, another, review.stamp, record.approval_id),
+    null,
+  );
+  const fresh = await approveDoc(peer, another, review.stamp);
+  assert.deepEqual(
+    (await findDocs(peer, "alderwood")).map((x) => x.document_id),
+    [fresh.document_id, record.document_id],
+  );
+  assert.deepEqual(
+    (await findDocs(peer, "alderwood", fresh.document_id)).map(
+      (x) => x.document_id,
+    ),
+    [record.document_id],
+  );
+  assert.deepEqual(await findDocs(peer, "alderwood", crypto.randomUUID()), []);
+  assert.equal(
+    (await findDocs(peer)).some((r) => r.document_id === fresh.document_id),
+    true,
+  );
+  assert.deepEqual(
+    (
+      await as(
+        peer,
+        "select * from search_approved_documents($1,'alderwood',null,true)",
+        [hive],
+      )
+    ).map((x) => x.file_id),
+    [another],
+  );
+  await assert.rejects(findDocs(passOf(user)), /app pass/);
+  await assert.rejects(readDoc(passOf(user), record.document_id), /app pass/);
+  await assert.rejects(reviewDoc(passOf(user), first), /app pass/);
+  await db.query("update notes set quarantined=true where id=$1", [home.id]);
+  assert.equal(await reviewDoc(user, first), null);
+  assert.equal(await readDoc(user, record.document_id), null);
+  assert.equal(await readDoc(peer, record.document_id), null);
 });

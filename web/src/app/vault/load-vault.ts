@@ -1,3 +1,4 @@
+import { NOTE_TEXT_LIMIT } from "../../vault/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   FolderRule,
@@ -38,7 +39,7 @@ const INDEX_CAP = 2000;
 /** The most rows the hosted API answers in one request. */
 const PAGE = 1000;
 const SHARED_CAP = 500;
-const BODY_CAP = 200_000;
+const BODY_CAP = NOTE_TEXT_LIMIT;
 const LINKS_CAP = 50;
 
 const VISIBILITIES = new Set(["private", "group", "members"]);

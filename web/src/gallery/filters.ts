@@ -1,7 +1,14 @@
 // The gallery's filter model. Pure: chips, scope, folder and view are client state backed by the
 // URL. A complete set of metadata can answer all but content searches. The folder is one of
 // the person's own folders (its id) or a folder of the vault (`vault:<path>`).
-import { extension, KINDS, OFFICE, PDF_VIEW_MAX } from "./kind";
+import {
+  canPreviewSource,
+  extension,
+  KINDS,
+  OFFICE,
+  PDF_VIEW_MAX,
+} from "./kind";
+import { indexLimit, textFormat } from "./preview/extract";
 import type {
   DatePreset,
   Filters,
@@ -341,6 +348,8 @@ export function scopeCounts(files: GalleryFile[]): Record<Scope, number> {
   return { all: files.length, mine, shared: files.length - mine };
 }
 
+/** Whether opening this file should request a fresh link. Other files still have
+ * an in-app summary and can be downloaded. */
 export function viewable(f: GalleryFile): boolean {
   switch (f.kind) {
     case "image":
@@ -353,7 +362,11 @@ export function viewable(f: GalleryFile): boolean {
     case "pdf":
       return f.size <= PDF_VIEW_MAX;
     default:
-      return OFFICE.has(f.kind) && f.preview === "pdf";
+      return (
+        (OFFICE.has(f.kind) && f.preview === "pdf") ||
+        (canPreviewSource(f) &&
+          (textFormat(f) !== null || f.size <= indexLimit(f)))
+      );
   }
 }
 

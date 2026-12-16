@@ -57,8 +57,11 @@ export async function openSample(
       : { url: SAMPLES.page, kind: "web" };
   if (file.kind === "video") return { url: SAMPLES.video, kind: "video" };
   if (file.kind === "audio") return { url: SAMPLES.audio, kind: "audio" };
-  // An Office file opens only through its PDF copy, as the server answers.
+  // Prefer the imported copy when present, as the server does.
   if (OFFICE.has(file.kind) && file.preview === "pdf")
     return { url: SAMPLES.pdf, kind: file.kind, copy: "pdf" };
+  if (file.kind === "doc" || file.kind === "slides" || file.kind === "sheet")
+    return { url: SAMPLES[file.kind], kind: file.kind };
+  if (file.name.endsWith(".zip")) return { url: SAMPLES.zip, kind: "other" };
   return null;
 }

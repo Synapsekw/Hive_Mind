@@ -74,6 +74,7 @@ const idOf = (kind: "c" | "d", n: number) =>
 
 export function DevSettings({
   initial,
+  connect,
   now,
   fail,
   many = false,
@@ -87,6 +88,7 @@ export function DevSettings({
   tab,
 }: {
   initial: SettingsData;
+  connect: boolean;
   now: number;
   fail: boolean;
   /** Find offers forty vendors instead of the handful. */
@@ -310,6 +312,11 @@ export function DevSettings({
   const settings = (
     <Settings
       data={data}
+      connect={connect}
+      clients={{
+        Claude: "00000000-0000-4000-8000-000000000001",
+        ChatGPT: "00000000-0000-4000-8000-000000000002",
+      }}
       now={now}
       actions={actions}
       inbox={0}

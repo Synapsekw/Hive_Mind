@@ -64,11 +64,17 @@
   gap: 6px;
 }
 
+.heading {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
 .label {
-  font:
-    500 12px/1.5 var(--font-mono),
-    monospace;
-  letter-spacing: 0.035em;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--fg2);
 }
 

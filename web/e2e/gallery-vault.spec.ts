@@ -10,7 +10,7 @@ const loads = async (page: Page) =>
         (window as unknown as { __galleryCalls?: Call[] }).__galleryCalls ?? [],
     )
   ).filter((c) => c.name === "loadPage");
-const main = (page: Page) => page.getByRole("main", { name: "Gallery" });
+const main = (page: Page) => page.getByRole("main", { name: "Library" });
 const vault = (page: Page) => page.getByRole("group", { name: "Vault" });
 
 async function open(page: Page, query = "vault=1&more=1") {

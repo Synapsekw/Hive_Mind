@@ -163,12 +163,12 @@ describe("openIn", () => {
   });
 
   it("signs no inline link for a file the viewer cannot show", async () => {
-    // A PDF by name that declares HTML, a page, a drawing, a deck: download only.
+    // A PDF by name that declares HTML, a page, a drawing, a legacy deck: download only.
     for (const over of [
       { mime: "text/html", kind: "other" },
       { name: "page.html", mime: "text/html", kind: "other" },
       { name: "drawing.svg", mime: "image/svg+xml", kind: "other" },
-      { name: "deck.pptx", mime: "application/pdf", kind: "slides" },
+      { name: "deck.ppt", mime: "application/pdf", kind: "slides" },
       { name: "x.pdf", kind: "not-a-kind" },
     ]) {
       const t = stub({ file: ok([row(over)]) });
@@ -384,7 +384,7 @@ describe("openIn: kinds", () => {
     ]);
   });
 
-  it("openFile answers a link for text and csv kinds, still never for slides or other", async () => {
+  it("openFile answers a link for text and csv kinds, never for mismatched document extensions", async () => {
     for (const [over, kind] of [
       [{ name: "notes.md", mime: "text/markdown", kind: "text" }, "text"],
       [{ name: "rows.csv", mime: "text/csv", kind: "csv" }, "csv"],
@@ -565,7 +565,7 @@ describe("openIn: web pages, video, audio and preview copies", () => {
     }
   });
 
-  it("opens an Office file only through its PDF copy", async () => {
+  it("prefers an Office file’s PDF copy, required for legacy file types", async () => {
     for (const kind of ["slides", "doc", "sheet"] as const) {
       const t = stub({
         file: ok([
@@ -579,7 +579,7 @@ describe("openIn: web pages, video, audio and preview copies", () => {
       });
       expect(t.createSignedUrl.mock.calls[0]).toEqual([COPY_PDF, 600]);
       const bare = stub({
-        file: ok([row({ name: "x.pptx", mime: null, kind })]),
+        file: ok([row({ name: "x.ppt", mime: null, kind })]),
       });
       expect(await openIn(bare.db, FILE)).toBeNull();
       expect(bare.createSignedUrl).not.toHaveBeenCalled();
@@ -641,4 +641,23 @@ describe("openIn: a copy of the wrong sort is never shown", () => {
     });
     expect(t.createSignedUrl.mock.calls[0]).toEqual([PATH, 600]);
   });
+});
+
+it("signed document sources always download if opened outside the reader", async () => {
+  for (const [kind, name] of [
+    ["slides", "Cover.PPTX"],
+    ["sheet", "Costs.xlsx"],
+    ["doc", "Memo.docx"],
+    ["doc", "Report.rtf"],
+    ["other", "app.json"],
+    ["other", "bundle.zip"],
+    ["other", "Minutes.odt"],
+  ] as const) {
+    const t = stub({ file: ok([row({ name, kind })]) });
+    expect(await openIn(t.db, FILE)).toEqual({
+      url: "https://signed/one?download=" + name,
+      kind,
+    });
+    expect(t.createSignedUrl.mock.calls[0]).toEqual([PATH, 600]);
+  }
 });

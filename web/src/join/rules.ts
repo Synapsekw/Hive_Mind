@@ -1,5 +1,4 @@
-// The rules for a password a person chooses after joining. Pure, so the screen checks them
-// before sending anything and the server checks them again; neither trusts the other.
+// Account checks the new password before submitting the verification code to Auth.
 
 export type PasswordFault = "short" | "long" | "different";
 

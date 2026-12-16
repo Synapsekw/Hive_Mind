@@ -22,6 +22,8 @@ import {
   IN_THIS_BROWSER,
   JOIN,
   NONE,
+  NONE_HINT,
+  PRIVACY,
   NOT_YOU,
   OPENED,
   SIGNED_IN_AS,
@@ -50,8 +52,7 @@ export function Join({
   view,
   continueWithLink,
   join,
-  after = "/",
-  afterNew = "/join/password",
+  after,
 }: {
   view: JoinView;
   /** Spends the emailed link. The form posts it, so it works before any script has loaded. */
@@ -60,8 +61,6 @@ export function Join({
   join: (id: string) => Promise<Joined>;
   /** Where the browser goes once joined: the map. A fixed address, never one from the data. */
   after?: string;
-  /** Where a new person goes once joined: the optional password page. Fixed, as above. */
-  afterNew?: string;
 }) {
   return (
     <AccessFrame title={TITLE}>
@@ -69,7 +68,8 @@ export function Join({
         <form className={card.form} action={continueWithLink}>
           <input type="hidden" name="token_hash" value={view.tokenHash} />
           <input type="hidden" name="type" value={view.type} />
-          <p className={card.status}>{OPENED}</p>
+          <h2 className={card.heading}>{OPENED}</h2>
+          <p className={card.status}>{CONTINUE_HINT}</p>
           {view.email && (
             <p className={s.warning} data-testid="switch-warning">
               {SIGNED_IN_NOW}{" "}
@@ -88,7 +88,7 @@ export function Join({
               {`${STAY_AS} ${view.email}`}
             </a>
           )}
-          <p className={card.hint}>{CONTINUE_HINT}</p>
+          <p className={card.hint}>{PRIVACY}</p>
         </form>
       )}
       {view.kind === "expired" && (
@@ -106,7 +106,7 @@ export function Join({
         </Lines>
       )}
       {view.kind === "list" && view.waiting.length === 0 && (
-        <Lines status={NONE}>
+        <Lines status={NONE} hint={NONE_HINT}>
           <a className={card.quiet} href="/">
             {TO_MAP}
           </a>
@@ -120,7 +120,6 @@ export function Join({
           switched={view.switched}
           join={join}
           after={after}
-          afterNew={afterNew}
         />
       )}
     </AccessFrame>
@@ -192,14 +191,12 @@ function Waiting({
   switched,
   join,
   after,
-  afterNew,
 }: {
   waiting: Extract<JoinView, { kind: "list" }>["waiting"];
   email: string;
   switched: boolean;
   join: (id: string) => Promise<Joined>;
-  after: string;
-  afterNew: string;
+  after?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -215,11 +212,8 @@ function Waiting({
       joined = { ok: false };
     }
     if (joined.ok) {
-      // Stays busy: the browser is leaving for the map, which is read again from the database,
-      // or first for the password page. Only ever one of these two fixed addresses.
-      window.location.assign(
-        joined.next === "/join/password" ? afterNew : after,
-      );
+      // The fixture stays on its sample data. A real join can only open the welcome map.
+      window.location.assign(after ?? joined.next);
       return;
     }
     setMessage(FAILED);
@@ -228,7 +222,10 @@ function Waiting({
 
   return (
     <div className={card.form}>
-      <h2 className={s.heading}>{WAITING}</h2>
+      <h2 className={card.heading}>
+        {waiting.length === 1 ? "Your invitation" : WAITING}
+      </h2>
+      <p className={card.status}>{PRIVACY}</p>
       <ul className={s.list}>
         {waiting.map((w, i) => {
           const until = openUntil(w.expiresAt);
@@ -263,7 +260,7 @@ function Waiting({
       </p>
       <p className={card.hint}>{CHECK}</p>
       <a className={card.quiet} href="/?start=1">
-        Skip for now · Open or start my own hive
+        Skip for now
       </a>
       <Account email={email} switched={switched} />
     </div>

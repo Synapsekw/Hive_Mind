@@ -420,3 +420,19 @@
     outline-offset: -3px;
   }
 }
+.libraryNav {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.libraryNav strong {
+  font-size: 18px;
+  font-weight: 550;
+}
+.libraryNav a {
+  font-size: 13px;
+  color: var(--acc);
+  text-underline-offset: 4px;
+}

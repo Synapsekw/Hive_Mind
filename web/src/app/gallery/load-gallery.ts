@@ -182,7 +182,10 @@ function samplePath(r: Row): string | null {
   if (kind === "audio" || kind === "video") return path;
   if (kind === "image" && size <= 10 * MB) return path;
   if (kind === "pdf" && size <= 12 * MB) return path;
-  if ((OFFICE.has(kind) || /\.zip$/i.test(text(r.name))) && size <= 8 * MB)
+  if (
+    (OFFICE.has(kind) || /\.(zip|odt|ods|odp|rtf)$/i.test(text(r.name))) &&
+    size <= 8 * MB
+  )
     return path;
   if (
     size <= 2 * MB &&

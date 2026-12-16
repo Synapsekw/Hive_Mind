@@ -4,6 +4,13 @@
 // behind the session cookie (never a service key), checks its arguments before any query, and
 // lets the database decide. No session, no Supabase configuration or an unexpected failure
 // answers `null` / `{ ok: false }` / `[]`, the same as a file that is not there.
+import type {
+  Review,
+  Approval,
+  Listing,
+  Passage,
+  Target,
+} from "../../gallery/approved";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   Cursor,
@@ -236,4 +243,116 @@ export async function endUpload(
   return withSession<Result>(displayed, NO, (db, member) =>
     endUploadIn(db, batch, noteId, member),
   );
+}
+
+export async function reviewDocument(displayed: string, file: string) {
+  if (!isUuid(file)) return null;
+  return withSession<Review | null>(displayed, null, async (db) => {
+    const { data, error } = await db.rpc("review_document", {
+      p_hive: displayed,
+      p_file: file,
+    });
+    return error ? null : data;
+  });
+}
+export async function approveDocument(
+  displayed: string,
+  file: string,
+  stamp: string,
+  replace: string | null,
+) {
+  if (
+    !isUuid(file) ||
+    typeof stamp !== "string" ||
+    !/^[0-9a-f]{64}$/.test(stamp) ||
+    (replace !== null && !isUuid(replace))
+  )
+    return null;
+  return withSession<Approval | null>(displayed, null, async (db) => {
+    const { data, error } = await db.rpc("approve_document", {
+      p_hive: displayed,
+      p_file: file,
+      p_stamp: stamp,
+      p_replace: replace,
+    });
+    return error ? null : data;
+  });
+}
+export async function withdrawDocument(displayed: string, approval: string) {
+  if (!isUuid(approval)) return false;
+  return withSession<boolean>(displayed, false, async (db) => {
+    const { data, error } = await db.rpc("withdraw_document", {
+      p_hive: displayed,
+      p_approval: approval,
+    });
+    return !error && data === true;
+  });
+}
+export async function searchDocuments(
+  displayed: string,
+  q: string,
+  after: string | null,
+  mine: boolean,
+) {
+  if (
+    typeof q !== "string" ||
+    q.length > 200 ||
+    typeof mine !== "boolean" ||
+    (after !== null && !isUuid(after))
+  )
+    return null;
+  return withSession<Listing | null>(displayed, null, async (db) => {
+    const { data, error } = await db.rpc("search_approved_documents", {
+      p_hive: displayed,
+      p_query: q.trim(),
+      p_after: after,
+      p_mine: mine,
+    });
+    if (error || !Array.isArray(data)) return null;
+    return {
+      documents: data.slice(0, 20),
+      next: data.length > 20 ? data[19].document_id : null,
+    };
+  });
+}
+export async function readDocument(displayed: string, target: Target) {
+  if (
+    !target ||
+    !isUuid(target.id) ||
+    (target.approval !== null && !isUuid(target.approval)) ||
+    !Number.isInteger(target.part) ||
+    target.part < 1 ||
+    target.part > 9 ||
+    (!target.approval && target.part !== 1)
+  )
+    return null;
+  return withSession<Passage | null>(displayed, null, async (db) => {
+    const { data, error } = await db.rpc("read_approved_document", {
+      p_hive: displayed,
+      p_document: target.id,
+      p_approval: target.approval,
+      p_part: target.part,
+    });
+    return error ? null : data;
+  });
+}
+
+// An old citation must never silently download a replacement. Read the
+// pinned revision again under the same person's session before signing.
+export async function approvedOriginal(
+  displayed: string,
+  id: string,
+  approval: string,
+) {
+  if (!isUuid(id) || !isUuid(approval)) return null;
+  return withSession<{ url: string } | null>(displayed, null, async (db) => {
+    const { data, error } = await db.rpc("read_approved_document", {
+      p_hive: displayed,
+      p_document: id,
+      p_approval: approval,
+      p_part: 1,
+    });
+    if (error || !data || !isUuid(data.file_id)) return null;
+    return downloadIn(db, data.file_id);
+  });
 }

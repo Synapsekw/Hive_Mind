@@ -15,22 +15,11 @@ import {
   JOIN,
   NONE,
   NOT_YOU,
-  PASSWORD,
-  PASSWORD_DIFFERENT,
-  PASSWORD_FAILED,
-  PASSWORD_LONG,
-  PASSWORD_OPTIONAL,
-  PASSWORD_REFUSED,
-  PASSWORD_SHORT,
-  PASSWORD_TITLE,
-  REPEAT_PASSWORD,
-  SAVE_PASSWORD,
   OPENED,
   SIGNED_IN_AS,
   SIGNED_IN_NOW,
   SIGN_OUT,
   SIGN_OUT_AND_CONTINUE,
-  SKIP,
   STAY_AS,
   SWITCHED,
   SWITCH_WARNING,
@@ -371,153 +360,22 @@ test("the keyboard reaches Continue and the links, each with a visible ring", as
   expect((await ring(page))[1]).not.toBe("0px");
 });
 
-// The optional password step after a new person joins.
-
-async function openPassword(page: Page, query = "") {
-  page.on("dialog", (d) => {
-    throw new Error(`unexpected dialog: ${d.message()}`);
-  });
-  await page.goto(`/dev/join?state=password${query}`, {
-    waitUntil: "networkidle",
-  });
-  await expect(page.getByRole("main", { name: PASSWORD_TITLE })).toBeVisible();
-}
-
-const first = (page: Page) => page.getByLabel(PASSWORD, { exact: true });
-const second = (page: Page) => page.getByLabel(REPEAT_PASSWORD);
-const save = (page: Page) => page.getByRole("button", { name: SAVE_PASSWORD });
-const skip = (page: Page) => page.getByRole("button", { name: SKIP });
-const GOOD = "correct horse battery";
-
-test("Join leads a new person on to the password step, and anyone else to the map", async ({
+test("a first invitation goes straight to the welcome map after explicit confirmation", async ({
   page,
 }) => {
-  await open(page, "?new=1");
-  await joins(page).first().click();
-  await page.waitForURL(/state=password/);
-  await expect(
-    page.getByRole("heading", { name: PASSWORD_TITLE }),
-  ).toBeVisible();
-  await open(page);
-  await joins(page).first().click();
-  await page.waitForURL(/state=joined/);
-});
-
-test("the password step: heading, the optional line, two labelled fields, Save and Skip", async ({
-  page,
-}) => {
-  await openPassword(page);
-  await expect(
-    page.getByRole("heading", { name: PASSWORD_TITLE }),
-  ).toBeVisible();
-  await expect(page.getByText(PASSWORD_OPTIONAL)).toBeVisible();
-  for (const field of [first(page), second(page)]) {
-    await expect(field).toHaveAttribute("type", "password");
-    await expect(field).toHaveAttribute("autocomplete", "new-password");
-    await expect(field).toHaveValue("");
-  }
-  await expect(save(page)).toBeEnabled();
-  await expect(skip(page)).toBeEnabled();
-  expect(await noScroll(page)).toBe(true);
-  const cardEl = page.locator("main > div").first();
-  expect(await cardEl.evaluate((e) => getComputedStyle(e).borderRadius)).toBe(
-    "16px",
-  );
-});
-
-test("the rules are said in plain words before anything is sent", async ({
-  page,
-}) => {
-  await openPassword(page);
-  await save(page).click();
-  await expect(page.getByText(PASSWORD_SHORT)).toBeVisible();
-  await first(page).fill("short");
-  await second(page).fill("short");
-  await save(page).click();
-  await expect(page.getByText(PASSWORD_SHORT)).toBeVisible();
-  await first(page).fill("a".repeat(73));
-  await second(page).fill("a".repeat(73));
-  await save(page).click();
-  await expect(page.getByText(PASSWORD_LONG)).toBeVisible();
-  await first(page).fill(GOOD);
-  await second(page).fill(`${GOOD}!`);
-  await save(page).click();
-  await expect(page.getByText(PASSWORD_DIFFERENT)).toBeVisible();
-  await expect(first(page)).toHaveAttribute("aria-invalid", "true");
-  // Nothing left the page.
+  await open(page, "?single=1");
+  await expect(joins(page)).toHaveCount(1);
+  await expect(page.getByText(/private until you share/)).toBeVisible();
+  await expect(page.getByTestId("signed-in-as")).toHaveText(FIXTURE_EMAIL);
   expect(await calls(page)).toBeUndefined();
-  expect(page.url()).toContain("state=password");
+  await joins(page).click();
+  await expect(page).toHaveURL(/state=joined&welcome=1/);
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
 });
 
-test("Save sends the two fields once and goes on to the map", async ({
+test("if no invitation is open, suggest the invited email or asking for another invitation", async ({
   page,
 }) => {
-  await openPassword(page);
-  await first(page).fill(GOOD);
-  await second(page).fill(GOOD);
-  await save(page).click();
-  await expect(save(page)).toBeDisabled();
-  await expect(skip(page)).toBeDisabled();
-  const sent = await calls(page);
-  expect(sent).toEqual([
-    { what: "save", args: ["password", "repeat", "username"] },
-  ]);
-  // The fixture records which fields were sent, never what was typed.
-  expect(JSON.stringify(sent)).not.toContain(GOOD);
-  await page.waitForURL(/state=joined/);
-  expect(page.url()).not.toContain(encodeURIComponent(GOOD));
-});
-
-for (const [reason, line] of [
-  ["refused", PASSWORD_REFUSED],
-  ["failed", PASSWORD_FAILED],
-] as const) {
-  test(`a password the server answers "${reason}": its line, empty fields, and another try`, async ({
-    page,
-  }) => {
-    await openPassword(page, `&reason=${reason}`);
-    await first(page).fill(GOOD);
-    await second(page).fill(GOOD);
-    await save(page).click();
-    await expect(page.getByText(line)).toBeVisible();
-    expect(page.url()).toContain("state=password");
-    await expect(first(page)).toHaveValue("");
-    await expect(second(page)).toHaveValue("");
-    await expect(first(page)).toBeFocused();
-    await expect(save(page)).toBeEnabled();
-    await expect(skip(page)).toBeEnabled();
-    // What was typed is nowhere on the page.
-    expect(await page.content()).not.toContain(GOOD);
-  });
-}
-
-test("Skip for now sets nothing and goes on to the map", async ({ page }) => {
-  await openPassword(page);
-  await first(page).fill(GOOD);
-  await skip(page).click();
-  expect(await calls(page)).toEqual([{ what: "skip", args: [] }]);
-  await page.waitForURL(/state=joined/);
-});
-
-test("the keyboard goes Password, Repeat, Save, Skip, each with a visible ring; Enter saves", async ({
-  page,
-}) => {
-  await openPassword(page);
-  for (const target of [first(page), second(page), save(page), skip(page)]) {
-    await page.keyboard.press("Tab");
-    await expect(target).toBeFocused();
-    expect((await ring(page))[0]).not.toBe("none");
-    expect((await ring(page))[1]).not.toBe("0px");
-  }
-  await page.keyboard.press("Enter");
-  await page.waitForURL(/state=joined/);
-  expect(await page.evaluate(() => window.location.search)).toBe(
-    "?state=joined",
-  );
-
-  await openPassword(page);
-  await first(page).fill(GOOD);
-  await second(page).fill(GOOD);
-  await page.keyboard.press("Enter");
-  await page.waitForURL(/state=joined/);
+  await open(page, "?state=empty");
+  await expect(page.getByText(/invited address/)).toBeVisible();
 });

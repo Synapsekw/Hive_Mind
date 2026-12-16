@@ -14,6 +14,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Shell } from "../shell/Shell";
+import type { ClientIds } from "./clientIds";
 import { AgentsTab } from "./AgentsTab";
 import { HiveTab } from "./HiveTab";
 import { PeopleTab } from "./PeopleTab";
@@ -87,6 +88,8 @@ export function Settings({
   deletion = null,
   closing = null,
   tab: initialTab = "agents",
+  connect,
+  clients,
 }: {
   data: SettingsData;
   now: number;
@@ -98,13 +101,24 @@ export function Settings({
   closing?: string | null;
   /** The tab open at first, from the address. */
   tab?: Tab;
+  connect: boolean;
+  clients: ClientIds;
 }) {
   const router = useRouter();
   // Which tab is open. Client state only: every panel stays mounted, so a running Find topics
   // or a half-typed form survives a switch, and the address is rewritten in place.
   const [tab, setTab] = useState<Tab>(initialTab);
   const shownTabs = tabsFor(data.isOwner);
-  const [open, setOpen] = useState<Open | null>(null);
+  const [open, setOpen] = useState<Open | null>(
+    connect ? { kind: "connect" } : null,
+  );
+  // The welcome link opens setup once. Reloading to check verification shows the agent list.
+  useEffect(() => {
+    if (!connect) return;
+    const url = new URL(location.href);
+    url.searchParams.delete("connect");
+    window.history.replaceState(null, "", url);
+  }, [connect]);
   // What is running: a form's key or an agent's id.
   const [busy, setBusy] = useState<string | null>(null);
   // Agents and invitations whose revoke was refused, and the agents answered `ok` before the
@@ -252,7 +266,8 @@ export function Settings({
 
   function show(kind: "connect" | "invite") {
     if (running.current) return;
-    target.current = { form: kind };
+    // PanelDialog focuses the first app choice. The local form handles its own first field.
+    target.current = kind === "invite" ? { form: kind } : null;
     setSaid("");
     setOpen({ kind });
   }
@@ -696,6 +711,7 @@ export function Settings({
             <section {...panelOf("agents")}>
               <AgentsTab
                 agents={agents}
+                clients={clients}
                 data={data}
                 now={now}
                 open={open}

@@ -5,24 +5,27 @@
 export const TITLE = "Join a hive";
 
 /** An emailed link was opened. Nothing has happened yet. */
-export const OPENED = "You opened an invitation to a hive.";
+export const OPENED = "You’re invited to Hive Mind";
 export const CONTINUE = "Continue";
 export const CONTINUE_HINT =
-  "Continue signs you in with the address the invitation was sent to. You choose which hive to join on the next screen.";
+  "Continue with the email address that received this invitation. You’ll see who invited you before you decide to join.";
 
-export const WAITING = "Invitations waiting for you";
+export const WAITING = "Your invitations";
 export const JOIN = "Join";
 export const NONE = "No invitations are waiting.";
+export const PRIVACY = "Your notes stay private until you share them.";
+export const NONE_HINT =
+  "Check that you’re using the invited address. If you still need an invitation, ask the hive owner to send another.";
 export const TO_MAP = "Go to the map";
 /** Names are chosen by other people; joining is the reader's own decision. */
 export const CHECK =
-  "A hive and the person inviting choose their own names. Join only a hive you expect.";
+  "Names are chosen by members. Only join a hive you recognise.";
 
-export const EXPIRED = "This link has expired.";
+export const EXPIRED = "This link has expired or was already used.";
 /** The way forward from a link that can no longer be used. */
 export const EXPIRED_NEXT =
-  "Sign in with “Email me a link instead”, using the address the invitation was sent to. If no link arrives, ask the hive's owner to send the invitation again.";
-export const TO_SIGN_IN = "Sign in";
+  "Use the invited address to get a new sign-in link. If the invitation has also expired, ask the hive owner to send another.";
+export const TO_SIGN_IN = "Get a sign-in link";
 
 /**
  * Above the button when somebody is already signed in. Three facts, in this order: who is
@@ -67,35 +70,16 @@ export function openUntil(expiresAt: string): string {
   return Number.isNaN(at) ? "" : `Open until ${DAY.format(at)}`;
 }
 
-// The optional step after a new person joins: choosing a password.
-
-/** The page's name for assistive technology, and its heading. */
-export const PASSWORD_TITLE = "Choose a password";
-export const PASSWORD_OPTIONAL =
-  "Optional. You can always sign in with a link sent to your email instead.";
-export const PASSWORD = "Password";
-export const REPEAT_PASSWORD = "Repeat password";
-export const SAVE_PASSWORD = "Save password";
-export const SKIP = "Skip for now";
-
 export const PASSWORD_SHORT = "Use at least 10 characters.";
 export const PASSWORD_LONG = "That password is too long.";
 export const PASSWORD_DIFFERENT = "The two passwords are not the same.";
-/** The auth server said no (too weak, or known from a leak). Its own words are never shown. */
-export const PASSWORD_REFUSED =
-  "That password was not accepted. Try a different one.";
-export const PASSWORD_FAILED =
-  "Couldn't save the password. Try again, or skip for now.";
-
-/** The sentence for each reason a password was not saved. */
+/** The verified password form in Account checks these rules before sending. */
 export function passwordMessage(
-  reason: "short" | "long" | "different" | "refused" | "failed",
+  reason: "short" | "long" | "different",
 ): string {
   return {
     short: PASSWORD_SHORT,
     long: PASSWORD_LONG,
     different: PASSWORD_DIFFERENT,
-    refused: PASSWORD_REFUSED,
-    failed: PASSWORD_FAILED,
   }[reason];
 }

@@ -1,0 +1,172 @@
+.setup {
+  padding: clamp(18px, 4vw, 26px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 15px;
+  color: var(--fg2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.setup p,
+.title {
+  margin: 0;
+}
+.setup strong,
+.title,
+.setup a {
+  color: var(--fg);
+  font-weight: 600;
+}
+.title {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+.setup a {
+  text-underline-offset: 4px;
+}
+.choices {
+  display: grid;
+  gap: 8px;
+  margin-block: 4px;
+}
+.choice {
+  display: grid;
+  text-align: left;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  gap: 2px 10px;
+  padding: 15px 16px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.choice strong {
+  font-size: 16px;
+}
+.choice::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  grid-area: 1/2/3;
+  place-self: center;
+}
+.choice:hover,
+.choice:focus-visible {
+  border-color: var(--line-hi);
+  background: var(--active-bg);
+  color: var(--fg);
+}
+.foot,
+.progress,
+.line,
+.copy {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.foot {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.foot button {
+  min-height: 40px;
+}
+.skip,
+.textButton {
+  margin-right: auto;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  font-size: 13px;
+}
+.skip {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--fg);
+}
+.textButton:hover {
+  color: var(--fg);
+}
+.progress,
+.hint,
+.field {
+  font-size: 13px;
+  color: var(--muted);
+}
+.progress {
+  justify-content: space-between;
+}
+.line {
+  width: min(38%, 144px);
+  gap: 0;
+}
+.line i {
+  flex: 1;
+  height: 1px;
+  background: var(--line-hi);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.line i::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--quiet);
+}
+.line i[data-active],
+.line i[data-active]::after {
+  background: var(--acc);
+}
+.field {
+  display: grid;
+  gap: 6px;
+}
+.copy {
+  background: var(--fill);
+  padding: 10px 12px;
+  border-radius: 10px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: var(--fg);
+}
+.copy code,
+.copy > span {
+  flex: 1 1 250px;
+  min-width: 0;
+  user-select: all;
+}
+.copy code {
+  flex-basis: 135px;
+  font-size: 13px;
+  font-family: var(--font-mono), monospace;
+}
+.copy button {
+  font-size: 13px;
+  min-height: 38px;
+  padding-inline: 12px;
+}
+.copy button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+@media (max-width: 500px) {
+  .field input {
+    font-size: 16px;
+  }
+  .foot button {
+    padding-inline: 10px;
+  }
+}

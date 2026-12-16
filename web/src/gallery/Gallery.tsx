@@ -16,6 +16,7 @@ import {
 import { Shell } from "../shell/Shell";
 import { AddToFolder } from "./AddToFolder";
 import { DRAG_TYPE, FileCard } from "./FileCard";
+import { ApprovalControl } from "./ApprovalControl";
 import { Facts, FilePanel } from "./FilePanel";
 import { FilterBar } from "./FilterBar";
 import {
@@ -29,7 +30,6 @@ import {
   toServerFilter,
   VAULT_PREFIX,
   vaultOf,
-  viewable as canView,
 } from "./filters";
 import { SessionStream } from "./SessionStream";
 import { BrowseFiles } from "./BrowseFiles";
@@ -90,15 +90,12 @@ export function Gallery({
   now: initialNow,
   actions,
   inbox,
-  viewable = canView,
 }: {
   data: GalleryData;
   now: number;
   actions: GalleryActions;
   /** How much waits in the inbox, for the rail. */
   inbox?: number;
-  /** Which files open in the viewer (the dev page can open every file). */
-  viewable?: (f: GalleryFile) => boolean;
 }) {
   const [clock, setClock] = useState<number | null>(null);
   const now = clock ?? initialNow;
@@ -230,7 +227,7 @@ export function Gallery({
     waitingForClock || (serverKey !== null && !answer && !serverError);
   const pool = settled?.files ?? answer?.files ?? files;
   const vaultFolder = vaultOf(filters.folder);
-  const { shown, groups, inOrder, slides } = useMemo(() => {
+  const { shown, groups, inOrder } = useMemo(() => {
     // A content hit may be outside the short excerpt. Trust the server's match
     // and exact ordering (including microsecond ties) on a filtered page.
     const local = answer ? { ...filters, q: "" } : filters;
@@ -241,7 +238,7 @@ export function Gallery({
     const groups =
       filters.view === "session" ? groupBySession(shown, sessions) : null;
     const inOrder = groups ? groups.flatMap((g) => g.files) : shown;
-    return { shown, groups, inOrder, slides: inOrder.filter(viewable) };
+    return { shown, groups, inOrder };
   }, [
     pool,
     answer,
@@ -250,10 +247,9 @@ export function Gallery({
     sessions,
     folderFiles,
     now,
-    viewable,
     waitingForClock,
   ]);
-  const slide = viewing ? slides.findIndex((f) => f.id === viewing) : -1;
+  const slide = viewing ? inOrder.findIndex((f) => f.id === viewing) : -1;
   const picked = inspecting
     ? (shown.find((f) => f.id === selected) ?? null)
     : null;
@@ -272,11 +268,6 @@ export function Gallery({
     setSelected(id);
     setInspecting(true);
     if (picked?.id === id) showDetails();
-  }
-  function openOrInspect(id: string) {
-    const f = shown.find((item) => item.id === id);
-    if (f && viewable(f)) open(id);
-    else inspect(id);
   }
   useEffect(() => {
     if (viewing || uploading || filters.view !== "focus" || !inOrder.length)
@@ -641,7 +632,7 @@ export function Gallery({
       localDates={clock !== null}
       now={now}
       onSelect={() => inspect(f.id)}
-      onOpen={viewable(f) ? () => open(f.id) : undefined}
+      onOpen={() => open(f.id)}
     />
   );
 
@@ -664,7 +655,7 @@ export function Gallery({
         ? serverResult.next
         : null;
 
-  const viewed = slide !== -1 ? slides[slide]! : null;
+  const viewed = slide !== -1 ? inOrder[slide]! : null;
   const sessionOf = (f: GalleryFile) =>
     (f.session_id && sessions.get(f.session_id)) || null;
   const modal = viewed !== null || uploading !== null;
@@ -674,7 +665,7 @@ export function Gallery({
       <div data-workspace="" className={s.page} inert={modal || undefined}>
         <Shell current="gallery" inbox={inbox} />
         <main
-          aria-label="Gallery"
+          aria-label="Library"
           className={`${s.panel} rise`}
           data-panel={picked ? "" : undefined}
           style={{ "--rise-delay": "0.08s" } as CSSProperties}
@@ -775,7 +766,7 @@ export function Gallery({
                   now={now}
                   query={filters.q}
                   onSelect={setSelected}
-                  onOpen={openOrInspect}
+                  onOpen={open}
                   onDetails={inspect}
                 />
               )}
@@ -810,7 +801,7 @@ export function Gallery({
               holding={holdingOf(picked.id)}
               now={now}
               actions={actions}
-              onOpen={viewable(picked) ? () => open(picked.id) : undefined}
+              onOpen={() => open(picked.id)}
               onClose={() => {
                 focusCard.current = picked.id;
                 setInspecting(false);
@@ -826,22 +817,32 @@ export function Gallery({
       </div>
       {viewed && (
         <Viewer
-          files={slides}
+          files={inOrder}
           index={slide}
           actions={actions}
           onMove={(to) => {
-            const f = slides[to];
+            const f = inOrder[to];
             if (f) open(f.id);
           }}
           onClose={closeViewer}
           aside={
-            <Facts
-              file={viewed}
-              session={sessionOf(viewed)}
-              folders={ordered}
-              holding={holdingOf(viewed.id)}
-              now={now}
-            />
+            <>
+              {viewed.mine && actions.approval && (
+                <ApprovalControl
+                  key={viewed.id}
+                  file={viewed}
+                  actions={actions}
+                  approvals={actions.approval}
+                />
+              )}
+              <Facts
+                file={viewed}
+                session={sessionOf(viewed)}
+                folders={ordered}
+                holding={holdingOf(viewed.id)}
+                now={now}
+              />
+            </>
           }
           toolbar={
             <AddToFolder

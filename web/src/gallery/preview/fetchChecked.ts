@@ -18,6 +18,42 @@ const ALLOWED: Partial<Record<Kind, string[]>> = {
   web: ["text/html", "text/plain"],
 };
 
+/** Read at most the byte budget, even if a server ignores Range or omits Content-Length.
+ * A sample can stop at the exact cap. A text viewer needs to tell whether more data exists. */
+export async function readBounded(
+  res: Response,
+  max: number,
+  mode: "reject" | "sample" | "truncate",
+  type: string,
+): Promise<Checked> {
+  const length = Number(res.headers.get("content-length"));
+  if (!res.body) return { ok: false, reason: "network" };
+  const reader = res.body.getReader();
+  let size = 0;
+  const chunks: BlobPart[] = [];
+  try {
+    if (mode === "reject" && length > max) return { ok: false, reason: "size" };
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (mode === "reject" && size + value.length > max)
+        return { ok: false, reason: "size" };
+      chunks.push(value.slice(0, max - size));
+      size += value.length;
+      if (size > max || (size === max && mode === "sample")) break;
+    }
+    return {
+      ok: true,
+      blob: new Blob(chunks, { type }),
+      truncated: size > max,
+    };
+  } catch {
+    return { ok: false, reason: "network" };
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
 export async function fetchChecked(
   url: string,
   kind: Kind,
@@ -37,49 +73,29 @@ export async function fetchChecked(
   } catch {
     return { ok: false, reason: "network" };
   }
-  if (!res.ok) return { ok: false, reason: "network" };
   const type = (res.headers.get("content-type") ?? "")
     .split(";")[0]!
     .trim()
     .toLowerCase();
-  if (!allowed.includes(type)) return { ok: false, reason: "type" };
-  // A PDF or a page that says it is too large is refused before its bytes are read.
-  const length = Number(res.headers.get("content-length"));
-  if (
-    (kind === "pdf" || kind === "web") &&
-    Number.isFinite(length) &&
-    length > maxBytes
-  ) {
+  if (!res.ok || !allowed.includes(type)) {
     await res.body?.cancel().catch(() => {});
-    return { ok: false, reason: "size" };
+    return { ok: false, reason: res.ok ? "type" : "network" };
   }
-  let blob: Blob;
-  try {
-    blob = await res.blob();
-  } catch {
-    return { ok: false, reason: "network" };
-  }
-  if (kind === "pdf") {
-    if (blob.size > maxBytes) return { ok: false, reason: "size" };
-    const head = new TextDecoder().decode(await blob.slice(0, 5).arrayBuffer());
-    if (head !== "%PDF-") return { ok: false, reason: "type" };
-    return {
-      ok: true,
-      blob: new Blob([blob], { type: "application/pdf" }),
-      truncated: false,
-    };
-  }
-  if (kind === "web") {
-    if (blob.size > maxBytes) return { ok: false, reason: "size" };
-    return {
-      ok: true,
-      blob: new Blob([blob], { type: "text/html" }),
-      truncated: false,
-    };
-  }
-  return {
-    ok: true,
-    blob: blob.slice(0, maxBytes, "text/plain"),
-    truncated: blob.size > maxBytes,
-  };
+  const result = await readBounded(
+    res,
+    maxBytes,
+    kind === "pdf" || kind === "web" ? "reject" : "truncate",
+    kind === "pdf"
+      ? "application/pdf"
+      : kind === "web"
+        ? "text/html"
+        : "text/plain",
+  );
+  if (
+    result.ok &&
+    kind === "pdf" &&
+    (await result.blob.slice(0, 5).text()) !== "%PDF-"
+  )
+    return { ok: false, reason: "type" };
+  return result;
 }

@@ -158,3 +158,32 @@ describe("fetchChecked: web pages", () => {
     });
   });
 });
+it("cancels a stream early even without a trustworthy content length", async () => {
+  for (const kind of ["pdf", "text"] as const) {
+    const cancel = vi.fn();
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode("%PDF-1.5 ignored bytes"));
+              c.enqueue(new Uint8Array(24));
+            },
+            pull(c) {
+              c.close();
+            },
+            cancel,
+          }),
+          {
+            headers: {
+              "content-type": kind === "pdf" ? "application/pdf" : "text/plain",
+            },
+          },
+        ),
+    );
+    const result = await fetchChecked("signed", kind, 8);
+    if (kind === "pdf") expect(result).toEqual({ ok: false, reason: "size" });
+    else expect(result.ok && result.blob.size).toBe(8);
+    expect(cancel).toHaveBeenCalled();
+  }
+});

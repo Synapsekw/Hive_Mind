@@ -36,6 +36,8 @@ const OTHER = {
 
 const TOOLS = [
   "hive_overview",
+  "hive_search_documents",
+  "hive_read_document",
   "hive_search",
   "hive_read",
   "hive_write",
@@ -311,7 +313,7 @@ test("4. initialize answers as the hive-mind server, in JSON and without a sessi
   assert.equal(db.rest().length, 0);
 });
 
-test("5. tools/list answers the seven shared tools, on a fresh server per request", async () => {
+test("5. tools/list answers the nine shared tools, on a fresh server per request", async () => {
   const db = stub();
   // No initialize first: every request stands alone.
   const res = await handle(
