@@ -38,6 +38,7 @@ test.describe("phone library", () => {
     await page.goto("/dev/gallery", { waitUntil: "networkidle" });
     await expect(page.getByRole("button", { name: "Upload" })).toBeInViewport();
     await expect(page.locator("[data-file]").first()).toBeInViewport();
+    await page.getByRole("button", { name: "Filters" }).click();
     await page.getByRole("button", { name: "Session", exact: true }).click();
     const session = page.getByRole("group", { name: "Session", exact: true });
     await expect(session).toBeInViewport({ ratio: 1 });

@@ -175,6 +175,16 @@ function DateChoices({
   );
 }
 
+export function countChips(filters: Filters) {
+  return [
+    filters.kinds.length,
+    filters.date !== "any",
+    filters.session,
+    filters.agent,
+    filters.owner,
+  ].filter(Boolean).length;
+}
+
 export function FilterBar({
   filters,
   sessions,
@@ -196,13 +206,6 @@ export function FilterBar({
   const owner = filters.owner
     ? (members.find((m) => m.id === filters.owner)?.name ?? "Someone")
     : null;
-  const any =
-    filters.kinds.length > 0 ||
-    filters.date !== "any" ||
-    !!filters.session ||
-    !!filters.agent ||
-    !!filters.owner;
-
   return (
     <div role="group" aria-label="Filters" className={s.chips}>
       <Chip
@@ -288,7 +291,7 @@ export function FilterBar({
           />
         )}
       </Chip>
-      {any && (
+      {countChips(filters) > 0 && (
         <button type="button" className={s.clearAll} onClick={onClearAll}>
           Clear all
         </button>

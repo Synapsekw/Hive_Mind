@@ -23,9 +23,9 @@ import { Shell } from "../shell/Shell";
 import { useSlidingPill } from "../shell/useSlidingPill";
 import pillCss from "../shell/SlidingPill.module.css";
 import { AddToFolder } from "./AddToFolder";
-import { FileCard } from "./FileCard";
+import { DRAG_TYPE, FileCard } from "./FileCard";
 import { Facts, FilePanel } from "./FilePanel";
-import { FilterBar } from "./FilterBar";
+import { countChips, FilterBar } from "./FilterBar";
 import {
   applyFilters,
   DEFAULT_FILTERS,
@@ -37,7 +37,7 @@ import {
   viewable as canView,
 } from "./filters";
 import { SessionStream } from "./SessionStream";
-import { Sidebar } from "./Sidebar";
+import { BrowseFiles } from "./BrowseFiles";
 import { uploadTitle } from "./text";
 import type {
   Cursor,
@@ -126,6 +126,9 @@ export function Gallery({
     return withFolders(m, data.files);
   });
   const [filters, setFilters] = useGalleryUrl();
+  const [dragging, setDragging] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const chipCount = countChips(filters);
   const [next, setNext] = useState(data.next);
   const [selected, setSelected] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -518,6 +521,10 @@ export function Gallery({
           className={`${s.panel} rise`}
           data-panel={picked ? "" : undefined}
           style={{ "--rise-delay": "0.08s" } as CSSProperties}
+          onDragStart={(e) => {
+            if (e.dataTransfer.types.includes(DRAG_TYPE)) setDragging(true);
+          }}
+          onDragEnd={() => setDragging(false)}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("Files")) e.preventDefault();
           }}
@@ -528,29 +535,33 @@ export function Gallery({
             setUploading(dropped);
           }}
         >
-          <Sidebar
-            counts={counts}
-            scope={filters.scope}
-            folder={filters.folder}
-            tree={tree}
-            folderCounts={folderCounts}
-            onScope={(scope) => change({ scope, folder: null })}
-            onFolder={(folder) => change({ folder })}
-            onCreate={createFolder}
-            onRename={renameFolder}
-            onDelete={deleteFolder}
-            onDropFile={(folderId, fileId) => {
-              if (!folderFiles(folderId).has(fileId))
-                void toggleFolder(folderId, fileId, true);
-            }}
-          />
           <div className={s.center}>
-            <div className={library.bar}>
+            <div
+              className={`${library.bar} ${s.toolbar}`}
+              data-dragging={dragging || undefined}
+            >
+              <BrowseFiles
+                dragging={dragging}
+                counts={counts}
+                scope={filters.scope}
+                folder={filters.folder}
+                tree={tree}
+                folderCounts={folderCounts}
+                onScope={(scope) => change({ scope, folder: null })}
+                onFolder={(folder) => change({ folder })}
+                onCreate={createFolder}
+                onRename={renameFolder}
+                onDelete={deleteFolder}
+                onDropFile={(folderId, fileId) => {
+                  if (!folderFiles(folderId).has(fileId))
+                    void toggleFolder(folderId, fileId, true);
+                }}
+              />
               <div
                 ref={views}
                 role="group"
                 aria-label="View"
-                className={library.tabs}
+                className={`${library.tabs} ${s.views}`}
               >
                 <span
                   aria-hidden="true"
@@ -572,7 +583,7 @@ export function Gallery({
                   </button>
                 ))}
               </div>
-              <div className={library.filter}>
+              <div className={`${library.filter} ${s.fileSearch}`}>
                 <input
                   type="search"
                   aria-label="Filter by name"
@@ -582,6 +593,29 @@ export function Gallery({
                   onChange={(e) => change({ q: e.currentTarget.value })}
                 />
               </div>
+              <button
+                type="button"
+                className={s.filterToggle}
+                aria-expanded={showFilters}
+                onClick={() => setShowFilters(!showFilters)}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                >
+                  <path d="M2 5h2m3 0h7M2 11h7m3 0h2" />
+                  <circle cx="5.5" cy="5" r="1.5" />
+                  <circle cx="10.5" cy="11" r="1.5" />
+                </svg>
+                Filters
+                {chipCount > 0 && <span>{chipCount}</span>}
+              </button>
               <button
                 type="button"
                 className={s.primary}
@@ -603,14 +637,16 @@ export function Gallery({
                 Upload
               </button>
             </div>
-            <FilterBar
-              filters={filters}
-              sessions={sessionList}
-              agents={agents}
-              members={data.members}
-              onChange={change}
-              onClearAll={clearChips}
-            />
+            {showFilters && (
+              <FilterBar
+                filters={filters}
+                sessions={sessionList}
+                agents={agents}
+                members={data.members}
+                onChange={change}
+                onClearAll={clearChips}
+              />
+            )}
             <div ref={scroller} className={s.scroller}>
               {serverError && (
                 <p role="alert" className={s.refused}>

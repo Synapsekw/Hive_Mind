@@ -1,10 +1,7 @@
 "use client";
 
-// The gallery's left column: the three scopes with their counts, then the person's own folders
-// (two levels), each a filter and a drop target for a dragged card. Choosing a scope or a folder
-// is a filter, so it loads nothing; creating, renaming and deleting a folder go through the
-// screen's callbacks, which ask the server. Folders are the person's alone: nobody else sees
-// them, and deleting one leaves its files in the gallery.
+// Scopes and personal folders are available on demand. Dragging a card also
+// reveals the drop targets, without moving the grid or stealing focus.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DRAG_TYPE } from "./FileCard";
 import { Caret, More } from "./icons";
@@ -20,7 +17,8 @@ const SCOPES: { key: Scope; label: string }[] = [
 
 type Tree = { folder: GalleryFolder; children: GalleryFolder[] }[];
 
-export type SidebarProps = {
+type BrowseProps = {
+  dragging: boolean;
   counts: Record<Scope, number>;
   scope: Scope;
   folder: string | null;
@@ -139,10 +137,17 @@ function FolderMenu({
   );
 }
 
-export function Sidebar(props: SidebarProps) {
-  const { counts, scope, folder: current, tree, folderCounts } = props;
-  const [expanded, setExpanded] = useState(false);
-  const browse = useRef<HTMLButtonElement>(null);
+export function BrowseFiles(props: BrowseProps) {
+  const {
+    counts,
+    scope,
+    folder: current,
+    tree,
+    folderCounts,
+    dragging,
+  } = props;
+  const pop = usePopover();
+  const expanded = pop.open || dragging;
   const folder =
     current &&
     tree
@@ -151,12 +156,65 @@ export function Sidebar(props: SidebarProps) {
   const label = folder
     ? folder.name
     : SCOPES.find((x) => x.key === scope)?.label;
-  function collapse() {
-    if (!expanded) return;
-    setExpanded(false);
-    browse.current?.focus();
-  }
+  const count = folder ? (folderCounts.get(folder.id) ?? 0) : counts[scope];
 
+  return (
+    <div
+      ref={pop.wrap}
+      className={s.picker}
+      onKeyDown={pop.onKeyDown}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))
+          pop.setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        className={s.browse}
+        ref={pop.trigger}
+        aria-expanded={expanded}
+        aria-label={`Browse files: ${label} (${count})`}
+        onClick={() => pop.setOpen(!pop.open)}
+      >
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+          fill="none"
+        >
+          <path d="M1.5 4a1 1 0 0 1 1-1h3.7L8 5h5.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1Z" />
+        </svg>
+        <span className={s.rowName}>{label}</span>
+        <span className={s.count}>{count}</span>
+        <Caret />
+      </button>
+      {expanded && (
+        <FileChoices
+          {...props}
+          collapse={() => {
+            pop.setOpen(false);
+            pop.trigger.current?.focus();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function FileChoices(props: BrowseProps & { collapse(): void }) {
+  const {
+    counts,
+    scope,
+    folder: current,
+    tree,
+    folderCounts,
+    collapse,
+    dragging,
+  } = props;
   // Which folder is being named, renamed or asked about; one at a time.
   const [creating, setCreating] = useState<{ parent: string | null } | null>(
     null,
@@ -166,6 +224,13 @@ export function Sidebar(props: SidebarProps) {
   const [over, setOver] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const newButton = useRef<HTMLButtonElement>(null);
+
+  // Removing an inline edit or confirmation can leave focus on the document.
+  // Keep Escape and Tab working inside the picker without overriding a click.
+  useEffect(() => {
+    if (!dragging && document.activeElement === document.body)
+      newButton.current?.focus();
+  }, [creating, renaming, asking, dragging]);
 
   async function create(name: string, parent: string | null) {
     setCreating(null);
@@ -201,6 +266,7 @@ export function Sidebar(props: SidebarProps) {
           <button
             type="button"
             className={s.rowButton}
+            autoFocus={!dragging && current === f.id}
             aria-pressed={current === f.id}
             data-over={over === f.id || undefined}
             onClick={() => {
@@ -260,33 +326,14 @@ export function Sidebar(props: SidebarProps) {
   );
 
   return (
-    <nav
-      aria-label="Gallery sidebar"
-      className={s.side}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.defaultPrevented) collapse();
-      }}
-    >
-      <button
-        type="button"
-        className={s.browse}
-        ref={browse}
-        aria-expanded={expanded}
-        aria-label={`Browse files: ${label}`}
-        onClick={() => setExpanded(!expanded)}
-      >
-        <span className={s.rowName}>{label}</span>
-        <span className={s.count}>
-          {folder ? (folderCounts.get(folder.id) ?? 0) : counts[scope]}
-        </span>
-        <Caret />
-      </button>
+    <nav aria-label="Browse files" className={s.choices}>
       <div role="group" aria-label="Scope" className={s.rows}>
         {SCOPES.map((x) => (
           <button
             key={x.key}
             type="button"
             className={s.rowButton}
+            autoFocus={!dragging && current === null && scope === x.key}
             aria-pressed={current === null && scope === x.key}
             onClick={() => {
               props.onScope(x.key);
@@ -299,7 +346,7 @@ export function Sidebar(props: SidebarProps) {
         ))}
       </div>
       <div role="group" aria-labelledby="gallery-folders" className={s.folders}>
-        <h2 id="gallery-folders" className={s.sideHead}>
+        <h2 id="gallery-folders" className={s.folderHeading}>
           My folders
         </h2>
         <ul role="list" className={s.folderList}>
@@ -325,10 +372,7 @@ export function Sidebar(props: SidebarProps) {
               <NameField
                 initial=""
                 onSave={(name) => create(name, null)}
-                onCancel={() => {
-                  setCreating(null);
-                  newButton.current?.focus();
-                }}
+                onCancel={() => setCreating(null)}
               />
             </li>
           )}
