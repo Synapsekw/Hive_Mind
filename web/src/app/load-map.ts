@@ -3,7 +3,12 @@ import { EMPTY_WRITES, type MapPayload, type MapWrites } from "../map/types";
 import { ownHive } from "./own-hive";
 
 export type MapLoad =
-  | { state: "ok"; payload: MapPayload; writes: MapWrites }
+  | {
+      state: "ok";
+      payload: MapPayload;
+      writes: MapWrites;
+      historyUnavailable?: true;
+    }
   | { state: "no-hive" }
   | { state: "error" };
 
@@ -47,5 +52,6 @@ export async function loadMap(
     state: "ok",
     payload: graph.data as MapPayload,
     writes: writes.error ? EMPTY_WRITES : asWrites(writes.data),
+    ...(writes.error ? { historyUnavailable: true as const } : {}),
   };
 }

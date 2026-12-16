@@ -372,7 +372,12 @@ test("6. a tool asks the database as the agent the database named", async () => 
     .rest()
     .map((c) => new URL(c.url).pathname.replace("/rest/v1/", ""))
     .sort();
-  assert.deepEqual(tables, ["entities", "notes", "workspaces"]);
+  assert.deepEqual(tables, [
+    "entities",
+    "notes",
+    "rpc/verify_memory_client",
+    "workspaces",
+  ]);
   // The tool reads the workspace the database named.
   const workspaces = db.rest().find((c) => c.url.includes("/workspaces"));
   assert.equal(
@@ -798,4 +803,53 @@ test("14. the function's import map pins every bare import to the root's version
       `npm:${name}@${version}${specifier.slice(name.length)}`,
     );
   }
+});
+
+test("remote appends use the supplied UUID, never prompts or a shared stateless fallback", async () => {
+  const id = crypto.randomUUID();
+  async function send(
+    conversation_id,
+    header,
+    operation_id = crypto.randomUUID(),
+  ) {
+    const db = stub({
+      rest: () =>
+        Response.json({
+          version: 4,
+          held: false,
+          session_id: crypto.randomUUID(),
+        }),
+    });
+    const args = {
+      path: "a.md",
+      text: "never derive the key from me",
+      operation_id,
+      conversation_id,
+    };
+    const response = await handle(
+      request({
+        body: rpc("tools/call", { name: "hive_append", arguments: args }),
+        headers: header ? { "x-hive-session": header } : {},
+      }),
+      env(),
+      db.fn,
+      now,
+    );
+    const result = await response.json();
+    const key = db.calls.find((c) => c.url.includes("agent_edit"))?.headers[
+      "x-hive-session"
+    ];
+    assert.match(key, /^[0-9a-f-]{36}$/);
+    assert.match(result.result.content[0].text, new RegExp(key));
+    return key;
+  }
+  assert.equal(await send(id), id);
+  assert.equal(await send(undefined, id), id);
+  assert.notEqual(await send(undefined, "invalid"), await send());
+  const operation = crypto.randomUUID();
+  assert.equal(
+    await send(undefined, undefined, operation),
+    await send(undefined, undefined, operation),
+    "retrying an unkeyed append returns the original conversation handle",
+  );
 });

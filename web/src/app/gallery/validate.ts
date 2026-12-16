@@ -43,6 +43,17 @@ export const MAX_UPLOAD_FILES = 20;
 const NAME_MAX = 60;
 const QUERY_MAX = 100;
 const FILE_NAME_MAX = 255;
+export function safeFilename(name: unknown): name is string {
+  return (
+    typeof name === "string" &&
+    !!name.trim() &&
+    [...name].length <= FILE_NAME_MAX &&
+    !/[\\/\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(
+      name,
+    ) &&
+    !/^\.{1,2}$/.test(name)
+  );
+}
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -149,12 +160,10 @@ export function cleanUploadRequest(v: unknown): UploadRequest | null {
   for (const f of files) {
     if (!isObject(f)) return null;
     const { name, size } = f;
-    if (typeof name !== "string") return null;
-    const trimmed = name.trim();
-    if (trimmed.length < 1 || trimmed.length > FILE_NAME_MAX) return null;
+    if (!safeFilename(name)) return null;
     if (typeof size !== "number" || !Number.isInteger(size)) return null;
     if (size < 0 || size > MAX_UPLOAD_BYTES) return null;
-    out.push({ name: trimmed, size });
+    out.push({ name, size });
   }
   const n = idOrNull(noteId);
   const d = idOrNull(folderId);

@@ -104,6 +104,15 @@
 .agentsHead {
   height: 28px;
 }
+.agentsHead {
+  min-height: 44px;
+  position: relative;
+}
+.agentsHead::after {
+  content: "";
+  position: absolute;
+  inset: 0 -5px;
+}
 .fold > svg {
   flex: none;
   margin-inline: 9px;
@@ -425,7 +434,7 @@
 .foot:not(:has(.agents))::before {
   content: "";
   height: 1px;
-  margin: 13.5px 7px;
+  margin: 21.5px 7px;
   background: var(--line);
 }
 

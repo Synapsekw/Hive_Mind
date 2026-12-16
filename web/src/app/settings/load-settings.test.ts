@@ -161,7 +161,17 @@ function stub(
     const call: Call = { table, ops: [] };
     calls.push(call);
     const chain: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "neq", "in", "is", "gt", "order", "limit"])
+    for (const m of [
+      "select",
+      "eq",
+      "neq",
+      "in",
+      "not",
+      "is",
+      "gt",
+      "order",
+      "limit",
+    ])
       chain[m] = (...args: unknown[]) => {
         // The read of the person's own oldest membership is filed apart from the hive's members.
         if (table === "members" && m === "eq" && args[0] === "user_id")
@@ -241,7 +251,7 @@ describe("sync keys and runs", () => {
     await loadSettings(t.db, NOW);
     const keys = t.of("sync_keys");
     expect(args(keys, "select")).toEqual([
-      "id, workspace_id, created_at, last_used_at, revoked_at",
+      "id, workspace_id, created_at, last_used_at, revoked_at, last_success_at",
     ]);
     expect(args(keys, "order")).toEqual(["created_at", { ascending: false }]);
     expect(args(keys, "limit")).toEqual([20]);
@@ -601,6 +611,7 @@ describe("loadSettings", () => {
         "members",
         "own",
         "sync_keys",
+        "sync_keys",
         "workspaces",
       ].sort(),
     );
@@ -649,7 +660,7 @@ describe("loadSettings", () => {
     await loadSettings(t.db, NOW);
     const agents = t.of("agents");
     expect(args(agents, "select")).toEqual([
-      "id, member_id, workspace_id, name, provider, trust_tier, expires_at, revoked_at, last_used_at, created_at",
+      "id, member_id, workspace_id, name, provider, trust_tier, expires_at, revoked_at, last_used_at, verified_at, created_at",
     ]);
     expect(String(args(agents, "select")![0])).not.toContain("token");
     // Active agents first, then newest: the cap can only cut off old revoked ones.
@@ -1022,4 +1033,19 @@ describe("loadSettings and deleting the hive", () => {
       ]);
     },
   );
+});
+
+it("scopes the active connection and history independently before capping them", async () => {
+  const t = stub();
+  await loadSettings(t.db, NOW);
+  const reads = t.calls.filter((c) => c.table === "sync_keys");
+  expect(reads).toHaveLength(2);
+  for (const read of reads)
+    expect(args(read, "eq")).toEqual(["member_id", M_DANI]);
+  expect(reads.some((c) => args(c, "is")?.[0] === "revoked_at")).toBe(true);
+});
+
+it("keeps the key's fully successful timestamp distinct from its last use", () => {
+  const at = "2026-11-15T10:00:00.000Z";
+  expect(toSyncKey(syncKey({ last_success_at: at }))?.lastSuccessAt).toBe(at);
 });

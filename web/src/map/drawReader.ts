@@ -212,6 +212,58 @@ export function drawReader(
         hot ? 2 : 1,
       );
     }
+    if (!node.locked && node.kind === "note") {
+      const event = signals?.actors?.find((a) => a.note === node.id);
+      if (event) {
+        const read = event.kind === "read";
+        const color = (read ? pal.readSignal : pal.writeSignal) ?? pal.accent;
+        ctx.save();
+        ctx.globalAlpha = opacity;
+        if (!still && event.started !== undefined) {
+          const t = (time - event.started) / 1800;
+          if (t >= 0 && t < 1) {
+            anim = "motion";
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = opacity * (1 - t);
+            ctx.beginPath();
+            ctx.arc(radius + 7, 0, 4 + (read ? 1 - t : t) * 24, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = opacity;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(radius + 4 + 20 * (read ? 1 - t : t), 0, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 2;
+        if (read) ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        ctx.moveTo(radius + 3, 0);
+        ctx.lineTo(radius + 24, 0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        if (read) {
+          ctx.ellipse(radius + 32, 0, 6, 4, 0, 0, 2 * Math.PI);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(radius + 32, 0, 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.translate(radius + 32, 0);
+          ctx.rotate(-Math.PI / 4);
+          ctx.fillRect(-6, -2, 12, 4);
+          ctx.moveTo(-7, -2);
+          ctx.lineTo(-10, 0);
+          ctx.lineTo(-7, 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
     // Only wake the canvas for a write to a visible slot. Its local rotation
     // keeps the wave attached even when the wheel crosses zero.
     if (

@@ -11,10 +11,10 @@ const KEY = `hsync_${"c3".repeat(32)}`;
 const base = () => {
   const config = configAt(mkdtempSync(join(tmpdir(), "con-")));
   const stored: string[] = [];
-  const ws: string[] = [];
+
   return {
     stored,
-    ws,
+
     config,
     d: {
       folder: "/Users/d/Vault",
@@ -26,7 +26,9 @@ const base = () => {
       signIn: async () => {},
       keys: { write: (k: string) => (stored.push(k), true) },
       config,
-      saveWorkspace: (id: string) => ws.push(id),
+      sourceId: "drive:folder",
+      keyId: "new",
+      activate: async () => {},
     },
   };
 };
@@ -35,11 +37,14 @@ test("a checked key and folder are stored, config written", async () => {
   const b = base();
   assert.equal(await connect(b.d), "ok");
   assert.deepEqual(b.stored, [KEY]);
-  assert.deepEqual(b.ws, ["w1"]);
+
   assert.deepEqual(b.config.loadConfig(), {
     url: "https://p.supabase.co",
     anonKey: "pk",
     folder: "/Users/d/Vault",
+    workspaceId: "w1",
+    keyId: "new",
+    sourceId: "drive:folder",
   });
 });
 
@@ -120,4 +125,50 @@ test("a refused key is not tried again", async () => {
   };
   assert.equal(await connect({ ...b.d, signIn: refuse }), "refused");
   assert.equal(calls, 1);
+});
+
+test("activation waits for local storage and the exact workspace, then saves the key ID", async () => {
+  const b = base();
+  let activated = 0;
+  const d = {
+    ...b.d,
+    sourceId: "drive:folder",
+    keyId: "new",
+    activate: async () => {
+      assert.equal(b.config.loadConfig()?.keyId, "new");
+      assert.deepEqual(b.stored, [KEY]);
+      activated++;
+    },
+  };
+  assert.equal(
+    await connect({ ...d, keys: { write: () => false } }),
+    "not-stored",
+  );
+  assert.equal(activated, 0);
+  assert.equal(await connect(d), "ok");
+  assert.equal(activated, 1);
+  assert.equal(b.config.loadConfig()?.sourceId, "drive:folder");
+});
+
+test("a superseded draft restores the previous local pointer and warning state", async () => {
+  const b = base();
+  const old = {
+    url: "https://old",
+    anonKey: "pk",
+    folder: "/old",
+    keyId: "old",
+  };
+  b.config.saveConfig(old);
+  b.config.saveState({ failuresInRow: 2, notified: [] });
+  assert.equal(
+    await connect({
+      ...b.d,
+      activate: async () => {
+        throw new KeyRefused();
+      },
+    }),
+    "refused",
+  );
+  assert.deepEqual(b.config.loadConfig(), old);
+  assert.equal(b.config.loadState().failuresInRow, 2);
 });

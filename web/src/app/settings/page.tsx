@@ -7,6 +7,7 @@ import { loadInboxCount } from "../inbox/load-inbox";
 import {
   createAgent,
   createSyncKey,
+  syncInventory,
   deleteTopic,
   deleteWorkspace,
   inviteMember,
@@ -52,7 +53,7 @@ export default async function SettingsPage({
   }
   return (
     <Settings
-      data={result.data}
+      data={{ ...result.data, currentHive: result.hiveId }}
       now={now}
       tab={tabFromParam(asked, result.data.isOwner)}
       inbox={inbox}
@@ -62,6 +63,7 @@ export default async function SettingsPage({
         createAgent,
         revokeAgent,
         createSyncKey,
+        syncInventory,
         revokeSyncKey,
         inviteMember: inviteMember.bind(null, result.hiveId),
         revokeInvitation,

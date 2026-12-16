@@ -16,6 +16,7 @@ import {
   wire,
   type Wire,
 } from "./ringMotion";
+import { drawActivity } from "./drawActivity";
 import { agentMark } from "./ringSignals";
 import type { MapModel } from "./types";
 import { hotCounts } from "./writes";
@@ -634,6 +635,28 @@ function paint(
     y * s + f.cam.ty,
   ];
 
+  if (overview && f.signals?.actors?.length) {
+    ctx.save();
+    ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * f.cam.tx, dpr * f.cam.ty);
+    for (const a of f.signals.actors) {
+      const idx = a.note ? c.byId.get(a.note) : undefined;
+      const angle =
+        idx !== undefined && f.lit[idx] && !model.nodes[idx].locked
+          ? rim.angle[idx]
+          : undefined;
+      drawActivity(
+        ctx,
+        pal,
+        a,
+        angle,
+        px,
+        seconds,
+        !active,
+        !!f.signals.focus && a.id !== f.signals.focus,
+      );
+    }
+    ctx.restore();
+  }
   // A ring round the selected or keyboard-focused hub, agent or index.
   for (const [i, colour] of [
     [f.sel, pal.fg],

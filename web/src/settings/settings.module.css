@@ -1479,3 +1479,52 @@
     background: CanvasText;
   }
 }
+
+.memberActions {
+  grid-column: 1/-1;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.memberDialog {
+  margin: auto;
+  padding: 24px;
+  width: min(460px, 95vw);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+.memberDialog::backdrop {
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+}
+.memberDialog p,
+.memberDialog label,
+.guide p {
+  margin: 14px 0;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.guide {
+  padding: 10px 0;
+  color: var(--fg2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.guide summary,
+.guide a {
+  cursor: pointer;
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  line-height: 1.6;
+}
+.guide textarea {
+  min-height: 80px;
+  width: 100%;
+  margin: 10px 0;
+}
+.guide summary:focus-visible {
+  outline: 2px solid var(--acc);
+}

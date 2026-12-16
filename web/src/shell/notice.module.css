@@ -1,4 +1,19 @@
 /* A compact, centered recovery surface leaves the workspace visible. */
+.stale {
+  position: fixed;
+  z-index: 999;
+  inset: auto 16px 16px;
+  max-width: 520px;
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--fg);
+}
+.stale a {
+  text-decoration: underline;
+}
 .card {
   flex: 1;
   min-width: 0;

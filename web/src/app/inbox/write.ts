@@ -11,7 +11,6 @@ type Db = Pick<SupabaseClient, "rpc" | "auth">;
 type Res = { data: unknown; error: { code?: string; message: string } | null };
 
 const NO: Result = { ok: false };
-const YES: Result = { ok: true };
 
 export async function respondIn(
   db: Db,
@@ -29,7 +28,11 @@ export async function respondIn(
     console.error("respond_to_link failed", res.error.code, res.error.message);
     return NO;
   }
-  return YES;
+  if (accept && (res.data === "accepted" || res.data === "proposed"))
+    return { ok: true, status: res.data };
+  return !accept && res.data === "declined"
+    ? { ok: true, status: "declined" }
+    : NO;
 }
 
 /**

@@ -30,7 +30,7 @@ type Res = { data: unknown; error: { code?: string; message: string } | null };
  */
 export const NOTE_COLUMNS =
   "id,workspace_id,member_id,path,title,updated_at,written_by_agent,visibility,shared_with," +
-  "quarantined,synced_by,effective:note_visibility,effective_with:note_shared_with," +
+  "quarantined:note_held,synced_by,effective:note_visibility,effective_with:note_shared_with," +
   "rule_folder:note_rule_folder,access:note_access," +
   "note_entities(entity_id,confidence,detached_at)";
 
@@ -175,13 +175,17 @@ const NOTHING: OpenRead = { row: undefined, links: [] };
 export async function readOpenNote(
   db: Db,
   noteId: string,
+  hiveId?: string,
 ): Promise<OpenRead | "error"> {
   const [opened, links] = await Promise.all([
-    db
-      .from("notes")
-      .select(`${NOTE_COLUMNS},body`)
-      .eq("id", noteId)
-      .limit(1) as unknown as Promise<Res>,
+    (hiveId
+      ? db
+          .from("notes")
+          .select(`${NOTE_COLUMNS},body`)
+          .eq("id", noteId)
+          .eq("hive_id", hiveId)
+      : db.from("notes").select(`${NOTE_COLUMNS},body`).eq("id", noteId)
+    ).limit(1) as unknown as Promise<Res>,
     noteLinks(db, noteId),
   ]);
   if (failed("note query", opened)) return "error";
@@ -245,13 +249,21 @@ async function noteTopics(
  * (from their own hive), the note with its body and links, then only that note's topics. An id
  * that is not a uuid is missing and reads nothing. Row-level security decides what comes back.
  */
-export async function openNoteIn(db: Db, id: unknown): Promise<OpenAnswer> {
+export async function openNoteIn(
+  db: Db,
+  id: unknown,
+  seen?: (hive: string) => Promise<void>,
+): Promise<OpenAnswer> {
   if (!isUuid(id)) return { ok: true, open: { missing: true } };
-  const [hive, read] = await Promise.all([ownHive(db), readOpenNote(db, id)]);
-  if (hive === "error" || hive === null || read === "error")
-    return { ok: false };
+  const hive = await ownHive(db);
+  if (!hive || hive === "error") return { ok: false };
+  const read = await readOpenNote(db, id, hive.id);
+  if (read === "error") return { ok: false };
   if (!read.row) return { ok: true, open: { missing: true } };
-  const known = await noteTopics(db, read.row);
+  const [known] = await Promise.all([
+    noteTopics(db, read.row),
+    seen?.(hive.id),
+  ]);
   return { ok: true, open: toOpen(read, hive.memberId, known) };
 }
 
@@ -344,7 +356,7 @@ export async function loadVault(
       .eq("hive_id", hiveId)
       .order("created_at", { ascending: true }) as unknown as Promise<Res>,
     sessionUserId(db),
-    wantNote ? readOpenNote(db, noteId) : Promise.resolve(null),
+    wantNote ? readOpenNote(db, noteId, hiveId) : Promise.resolve(null),
     hiveTopics(db, hiveId),
   ]);
   if (failed("members query", members)) return { state: "error" };
@@ -418,10 +430,12 @@ export async function loadVault(
     data: {
       hive: { id: hiveId, name: hive.name },
       me: meId,
-      members: memberRows.map((m) => ({
-        id: text(m.id),
-        display_name: text(m.display_name),
-      })),
+      members: memberRows
+        .filter((m) => m.user_id !== null)
+        .map((m) => ({
+          id: text(m.id),
+          display_name: text(m.display_name),
+        })),
       workspaces: spaces,
       tab,
       folders,

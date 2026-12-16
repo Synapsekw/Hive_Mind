@@ -1,0 +1,22 @@
+# Readiness checks for shared memory
+
+The development fixtures contain synthetic notes and never need a hosted session. The CI workflow uses Chromium for sign-in, map navigation and Vault reads. Scheduled and manually triggered runs cover the whole browser suite, including serial performance checks. Timing reports record the 95th percentile, worst frame and frames over 100 ms.
+
+## Before promoting the app
+
+- Reconcile database history first. In particular, compare the remote Gallery migration `20261215112035` against the separate Gallery task. Do not apply the migrations out of order.
+- Rehearse the schema changes in a disposable environment. Use two ordinary test members, two workspaces and one extra member without permission. Use only test accounts and synthetic notes. The migration files live under `supabase/migrations/`.
+- Upgrade MCP clients with the server. Reuse one `operation_id` per logical append, pass `expected_version` on replacement and supply a different `conversation_id` for each conversation sharing a local process. Refresh tool definitions before testing.
+- Existing sync devices need a new key and a one-time folder review. Keep the previous device active until its replacement confirms storage. Check desktop signing, installation and Stop on a clean Mac before advertising a download.
+- Check the expiry job for recently deleted notes. Where pg_cron is unavailable, configure the documented trusted cleanup job. Verify the storage cleanup job independently.
+
+## Record staging results separately
+
+For each step, record the build, schema revision, test platform, UTC time and result. Keep notes, access links, keys and credentials out of evidence.
+
+1. Start with a signed-out note link. Authenticate by password and by email. Try a different active hive, an expired invitation, a revoked invitation and a new account that skips the initial password prompt. Confirm the switch is explicit. Set a password from Account using a fresh code.
+2. Connect a local client and a hosted connector to different workspaces. Confirm that approval alone leaves the connection waiting. Run `hive_overview` and verify the intended identity. Save a private note and check both Vault and the wheel.
+3. Open the same hive in two browsers. Read a shared note, then write it. Watch for cyan dotted motion toward the reader and amber motion toward the note. Hide and resume a browser, revoke the agent, withdraw sharing and check the third member never receives a private target or title. No action should replay as a second write.
+4. Attempt stale approval in Inbox. Keep the previous published text visible until the exact next revision is approved. Run two appends, retry one and compare history. Withdraw a pending proposal. Restore a manually deleted note. Expect a new private copy without renewed links.
+5. Import folders with identical names and verify the collision review. Upload a file with a non-Latin name. Compare downloaded bytes and name after retry. Move it across audiences and confirm only the intended recipients can get a fresh link. Existing signed links can remain valid for ten minutes. Remove a member and test their existing session, agent, sync key and second hive.
+6. On a phone and laptop, run 30 cold and warm group changes with normal and reduced motion. Check reader keyboard focus, high contrast, zoom, local midnight against UTC labels, the slowest transition and memory after 20 journeys. Repeat a slow transition with profiling disabled before treating development timings as a production result.

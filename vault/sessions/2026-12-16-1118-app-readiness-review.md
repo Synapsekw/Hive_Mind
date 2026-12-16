@@ -6,6 +6,7 @@ trigger: wrapup
 status: complete
 tags: [session]
 related:
+  - "[[2026-12-16-1359-memory-activity-and-readiness]]"
   - "[[2026-12-16-0859-slim-navigation-and-file-browsing]]"
 ---
 

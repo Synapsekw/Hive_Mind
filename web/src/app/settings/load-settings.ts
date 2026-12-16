@@ -1,3 +1,4 @@
+import { issueLabels, type SyncIssue } from "../../settings/syncReview";
 // What `/settings` reads, given a client signed in as the person. Row-level security decides
 // what comes back: every member of the hive, only the person's own workspaces and agents, and
 // the hive's open invitations for its owner alone (nobody else gets a row).
@@ -43,7 +44,7 @@ type Res = { data: unknown; error: { code?: string; message: string } | null };
 
 /** The columns `authenticated` may read. `token_hash` is not granted: naming it fails the query. */
 const AGENT_COLUMNS =
-  "id, member_id, workspace_id, name, provider, trust_tier, expires_at, revoked_at, last_used_at, created_at";
+  "id, member_id, workspace_id, name, provider, trust_tier, expires_at, revoked_at, last_used_at, verified_at, created_at";
 const MAX_AGENTS = 200;
 const MAX_INVITATIONS = 100;
 const MAX_TOPICS = 2000;
@@ -54,9 +55,9 @@ const MAX_SYNC_RUNS = 20;
 const MAX_TOO_BIG_PATHS = 200;
 /** `key_hash` is not granted: naming it fails the query. */
 const SYNC_KEY_COLUMNS =
-  "id, workspace_id, created_at, last_used_at, revoked_at";
+  "id, workspace_id, created_at, last_used_at, revoked_at, last_success_at";
 const SYNC_RUN_COLUMNS =
-  "id, key_id, started_at, finished_at, added, changed, moved, deleted, skipped, too_big, too_big_paths, refused_deletes, error";
+  "id, key_id, started_at, finished_at, added, changed, moved, deleted, skipped, too_big, too_big_paths, refused_deletes, error, failed, deferred, issues";
 
 /** Only the error's code and message, never a payload. */
 function failed(what: string, res: Res): boolean {
@@ -168,6 +169,7 @@ const toAgent =
       workspaceId: workspace_id,
       createdAt: created_at,
       lastUsedAt: last_used_at,
+      ...(str(v.verified_at) ? { verifiedAt: v.verified_at } : {}),
       status: agentStatus(revoked_at, expires_at, now),
     };
   };
@@ -184,6 +186,9 @@ export function toSyncKey(v: unknown): SyncKey | null {
     workspaceId: workspace_id,
     createdAt: created_at,
     lastUsedAt: last_used_at,
+    ...(dateOrNull(v.last_success_at)
+      ? { lastSuccessAt: v.last_success_at }
+      : {}),
     status: revoked_at === null ? "active" : "revoked",
   };
 }
@@ -218,6 +223,22 @@ export function toSyncRun(v: unknown): SyncRun | null {
     tooBig: too_big,
     tooBigPaths: too_big_paths.slice(0, MAX_TOO_BIG_PATHS),
     heldBack: refused_deletes.length,
+    ...(count(v.failed) ? { failed: v.failed } : {}),
+    ...(count(v.deferred) ? { deferred: v.deferred } : {}),
+    ...(Array.isArray(v.issues)
+      ? {
+          issues: v.issues
+            .slice(0, 200)
+            .filter(
+              (x): x is SyncIssue =>
+                row(x) &&
+                str(x.path) &&
+                str(x.reason) &&
+                Object.hasOwn(issueLabels, x.reason),
+            )
+            .map((x) => ({ path: x.path, reason: x.reason })),
+        }
+      : {}),
     error,
   };
 }
@@ -299,6 +320,7 @@ export async function loadSettings(db: Db, now: number): Promise<SettingsLoad> {
     topicsRes,
     deletion,
     syncKeysRes,
+    historyRes,
   ] = (await Promise.all([
     db
       .from("members")
@@ -346,9 +368,18 @@ export async function loadSettings(db: Db, now: number): Promise<SettingsLoad> {
     db
       .from("sync_keys")
       .select(SYNC_KEY_COLUMNS)
+      .eq("member_id", hive.memberId)
+      .is("revoked_at", null)
+      .order("created_at", { ascending: false })
+      .limit(MAX_SYNC_KEYS), // at most one active key per workspace, 20 workspaces
+    db
+      .from("sync_keys")
+      .select(SYNC_KEY_COLUMNS)
+      .eq("member_id", hive.memberId)
+      .not("revoked_at", "is", null)
       .order("created_at", { ascending: false })
       .limit(MAX_SYNC_KEYS),
-  ])) as [Res, Res, Res, Res, Res, Deletion | null, Res];
+  ])) as [Res, Res, Res, Res, Res, Deletion | null, Res, Res];
   // Each is checked, so every failure is logged, not only the first.
   const bad = [
     failed("members query", membersRes),
@@ -357,17 +388,31 @@ export async function loadSettings(db: Db, now: number): Promise<SettingsLoad> {
     failed("invitations query", invitationsRes),
     failed("topics query", topicsRes),
     failed("sync_keys query", syncKeysRes),
+    failed("sync history query", historyRes),
   ];
   if (bad.some(Boolean)) return ERROR;
 
-  const rows = all(membersRes.data, toMember);
+  const rows = all(
+    Array.isArray(membersRes.data)
+      ? membersRes.data.filter((m) => !row(m) || m.user_id !== null)
+      : membersRes.data,
+    toMember,
+  );
   const workspaces = all(workspacesRes.data, toWorkspace);
   const everyAgent = all(agentsRes.data, toAgent(now));
   const invitations = all(invitationsRes.data, toInvitation);
   const topics = all(topicsRes.data, toTopic);
-  const everyKey = some(syncKeysRes.data, toSyncKey);
+  const active = all(syncKeysRes.data, toSyncKey);
+  const history = some(historyRes.data, toSyncKey);
+  const everyKey =
+    active && history
+      ? [
+          ...active.filter((k) => k.status === "active"),
+          ...history.filter((k) => k.status === "revoked"),
+        ]
+      : null;
   if (
-    !rows ||
+    !rows?.length ||
     !workspaces ||
     !everyAgent ||
     !invitations ||

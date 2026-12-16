@@ -1,6 +1,9 @@
 name: CI
 
 on:
+  schedule:
+    - cron: "15 1 * * *"
+  workflow_dispatch:
   push:
     branches: [develop, main]
   pull_request:
@@ -42,6 +45,34 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  journeys:
+    name: Browser journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir web exec playwright install --with-deps chromium
+      - name: Critical journeys
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: pnpm --dir web exec playwright test --project=chromium --workers=2 readiness.spec.ts vault-open.spec.ts join.spec.ts
+      - name: Full browser suite and serial performance checks
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: pnpm --dir web exec playwright test --workers=3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-traces
+          path: web/test-results/**/trace.zip
+          retention-days: 5
 
   author-email:
     name: author email (commit identity)

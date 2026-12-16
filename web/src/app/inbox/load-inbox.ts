@@ -4,6 +4,7 @@
 // values only, and refuses the whole answer when any part of it is not what was promised.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HeldItem, InboxData, LinkItem, Tier } from "../../inbox/types";
+import { reviewFiles } from "../../inbox/review";
 import { ownHive } from "../own-hive";
 
 export type InboxLoad =
@@ -44,8 +45,11 @@ function toLink(v: unknown): LinkItem | null {
     return null;
   if (!str(theirs.member_name) || !str(theirs.topic)) return null;
   if (theirs.title !== null && !str(theirs.title)) return null;
+  const files = reviewFiles(v.files);
+  if (!files) return null;
   return {
     id,
+    files,
     tier: v.tier,
     createdAt: created_at,
     proposedBy: proposed_by,
@@ -97,17 +101,27 @@ export function toData(raw: unknown): InboxData | null {
   if (!row(raw)) return null;
   const links = all(raw.links, toLink);
   const held = all(raw.held, toHeld);
-  if (!links || !held) return null;
+  const waiting = all(raw.waiting ?? [], toLink);
+  if (
+    !links ||
+    !held ||
+    !waiting ||
+    (raw.waiting !== undefined && !count(raw.waiting_total))
+  )
+    return null;
   if (!count(raw.links_total) || !count(raw.held_total)) return null;
   return {
     links,
     linksTotal: raw.links_total,
+    ...(raw.waiting !== undefined
+      ? { waiting, waitingTotal: raw.waiting_total as number }
+      : {}),
     held,
     heldTotal: raw.held_total,
   };
 }
 
-/** Everything `/inbox` shows: the newest 100 proposals and 100 held notes, with totals. */
+/** Everything `/inbox` shows: the newest 100 items in each group, with totals. */
 export async function loadInbox(db: Db): Promise<InboxLoad> {
   const hive = await ownHive(db);
   if (hive === "error") return { state: "error" };

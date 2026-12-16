@@ -19,8 +19,15 @@ export type Cached = {
   mtimeMs: number;
   sha256: string;
   targets?: string[];
+  /** Digest of the last successfully submitted set of resolved note paths. */
+  linked?: string;
 };
-export type Cache = { version: 1; entries: Record<string, Cached> };
+export type Cache = {
+  version: 1;
+  sourceId?: string;
+  scope?: string;
+  entries: Record<string, Cached>;
+};
 
 export const isNote = (path: string): boolean => /\.md$/i.test(path);
 
@@ -52,7 +59,7 @@ export function noteTargets(raw: string, path: string): string[] {
     if (target) out.add(target);
     if (out.size >= MAX_TARGETS) break;
   }
-  return [...out];
+  return [...out].slice(0, MAX_TARGETS);
 }
 
 export async function fingerprint(e: Entry, old: Cache): Promise<Cached> {

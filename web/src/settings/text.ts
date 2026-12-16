@@ -262,7 +262,7 @@ export function deleteFailure(
 
 export const SYNC_TITLE: string = "Sync";
 export const SYNC_INTRO: string =
-  "Keep one workspace equal to a vault folder on your Mac. The folder is the source: notes from it are read-only here.";
+  "Sync a Mac folder to one workspace. Edit synced notes on your Mac. Cloud copies stay available if a file goes missing.";
 export const SYNC_MAKE: string = "Make a sync key";
 export const SYNC_REVOKE: string = "Revoke sync key";
 export const SYNC_NONE: string = "No sync key";
@@ -272,12 +272,12 @@ export const SYNC_RUNS: string = "Recent runs";
 export const SYNC_TOO_BIG: string =
   "Too big to sync (over 50 MB, or a note over 1 MB)";
 export const SYNC_NEW_KEY_REVOKES: string =
-  "Making a key revokes this workspace's current one. The Mac then needs the new key.";
+  "Replace this workspace’s connection? The current device stays connected until setup succeeds.";
 export const SYNC_KEY_TITLE: string = "Your sync key";
 export const SYNC_KEY_STEP: string =
   "Run this in the Hive Mind folder on your Mac, then paste the key when asked:";
 export const SYNC_KEY_WARNING: string =
-  "This key is shown once. Copy it now; it cannot be shown again.";
+  "Copy this key now. It appears once and expires in one hour if setup is unfinished.";
 export const SYNC_NO_RUNS: string = "No runs yet.";
 export const SYNC_MADE_SAID: string = "Sync key made.";
 export const SYNC_REVOKED_SAID: string = "Sync key revoked.";
@@ -320,6 +320,8 @@ export function runSummary(r: {
   deleted: number;
   tooBig: number;
   heldBack: number;
+  failed?: number;
+  deferred?: number;
   error: string | null;
 }): string {
   const parts = [
@@ -328,6 +330,8 @@ export function runSummary(r: {
     r.moved && `${r.moved} moved`,
     r.deleted && `${r.deleted} deleted`,
     r.tooBig && `${r.tooBig} too big`,
+    r.failed && `${r.failed} need attention`,
+    r.deferred && `${r.deferred} waiting for the next run`,
   ].filter(Boolean) as string[];
   const head = parts.length ? parts.join(" · ") : "No changes";
   const held = r.heldBack ? ` · ${r.heldBack} deletions held back` : "";
@@ -368,14 +372,10 @@ export const DESKTOP_REPLACES =
 export const DESKTOP_SYNC_NOW = "Sync now";
 export const DESKTOP_STOP = "Stop syncing on this Mac";
 export const DESKTOP_STOP_ASIDE = "Notes already in the hive stay.";
-export const DESKTOP_REMOVE = "Remove";
+export const DESKTOP_REMOVE = "Keep cloud copies";
 export const DESKTOP_KEEP_FOR_NOW = "Keep for now";
-export const DESKTOP_DOWNLOAD = "Download Hive Mind for Mac";
-export const DESKTOP_DOWNLOAD_URL =
-  "https://github.com/Synapsekw/Hive_Mind/releases/latest";
-
 export function desktopHeld(n: number): string {
-  return `${n} ${n === 1 ? "note is" : "notes are"} gone from your folder. Remove ${n === 1 ? "it" : "them"} from the hive too?`;
+  return `${n} ${n === 1 ? "item is" : "items are"} missing from this folder. Keep the cloud copies in Vault or Gallery. Restore each original path on your Mac to resume sync.`;
 }
 
 export function desktopState(s: DesktopStatus): string {
@@ -388,12 +388,21 @@ export function desktopState(s: DesktopStatus): string {
       return s.progress
         ? `Syncing… uploading files ${s.progress.done.toLocaleString("en-US")} / ${s.progress.total.toLocaleString("en-US")}`
         : "Syncing…";
-    case "needs-you":
-      return desktopHeld(s.held);
+    case "needs-you": {
+      const n = (s.failed ?? 0) + (s.tooBig ?? 0) + s.held;
+      return (
+        [
+          n && `${n} ${n === 1 ? "file needs" : "files need"} attention`,
+          s.deferred && `${s.deferred} waiting for the next run`,
+        ]
+          .filter(Boolean)
+          .join(" · ") || "Review the last run."
+      );
+    }
     case "offline":
       return "Can't reach the hive. Will try again in 15 minutes.";
     case "folder-missing":
-      return "Your folder is missing. Plug in the drive or choose it again.";
+      return "The folder is missing or has changed. Reconnect the drive or review the folder again.";
     case "signed-out":
       return "This Mac was disconnected. Set up sync again.";
     case "error":
@@ -403,22 +412,18 @@ export function desktopState(s: DesktopStatus): string {
 
 export const DESKTOP_KEY_NOT_MADE = "The key could not be made. Try again.";
 export const DESKTOP_SAVE_DISCONNECTED =
-  "This Mac could not take the new key, so it is no longer syncing. Choose the folder and start again.";
+  "Setup did not finish. Your previous connection was left in place. Review the folder and try again.";
 export const DESKTOP_SAVE_THREW =
   "Something went wrong on this Mac. Choose the folder and start again.";
 
-/**
- * What to say after Start or Change folder. "no-key": the key could not be made, so nothing
- * changed. Any other answer but "ok" comes after the key was made, and making it already replaced
- * the workspace's key on the server: the Mac is not syncing until it is started again (its folder
- * pick is used up, so it is chosen again). "threw": the app gave no answer at all.
- */
 export function startMessage(
   r: SaveResult | "no-key" | "threw",
 ): string | null {
   switch (r) {
     case "ok":
       return null;
+    case "pending":
+      return "Waiting for the hive to confirm setup. Sync will retry automatically.";
     case "no-key":
       return DESKTOP_KEY_NOT_MADE;
     case "threw":
@@ -431,7 +436,7 @@ export function startMessage(
 export const DESKTOP_STOP_KEY_LEFT =
   "Stopped on this Mac. The sync key is still active; revoke it below.";
 export const DESKTOP_STOP_SIGNED_OUT =
-  "Stopped on this Mac. Its key had already stopped working, so no key was revoked.";
+  "Stopped on this Mac. No matching active key was found. Other connections are unchanged.";
 
 /**
  * What to say after Stop: `revoked` is null when there was no live key to revoke, "skipped" when

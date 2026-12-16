@@ -88,6 +88,11 @@ test("a set-up Mac answers its facts over the in-memory state", () => {
     workspaceId: "w1",
     lastAt: "2026-11-30T10:00:00.000Z",
     held: 0,
+    keyId: undefined,
+    failed: 0,
+    tooBig: 0,
+    deferred: 0,
+    issues: [],
     progress: null,
   });
   assert.equal(statusOf(IDLE, facts(0)).state, "synced");
@@ -104,4 +109,21 @@ test("a run that finishes after Stop is never shown", () => {
   assert.equal(afterRun({ startedGen: 1, gen: 3, setUp: true }), "refresh");
   // Not set up any more without a Stop (the key could not be read): idle, nothing removed.
   assert.equal(afterRun({ startedGen: 1, gen: 1, setUp: false }), "idle");
+});
+
+test("partial runs never read as synced, including on relaunch", () => {
+  for (const delta of [{ failed: ["a"] }, { tooBig: ["b"] }, { deferred: 1 }])
+    assert.equal(
+      stateOf({ kind: "ok", report: { ...report(0), ...delta } }, "syncing"),
+      "needs-you",
+    );
+  const f = facts(0)!;
+  assert.equal(
+    statusOf(IDLE, { ...f, last: { ...f.last!, ok: false } }).state,
+    "error",
+  );
+  assert.equal(
+    statusOf(IDLE, { ...f, last: { ...f.last!, deferred: 2 } }).state,
+    "needs-you",
+  );
 });

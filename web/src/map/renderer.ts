@@ -58,6 +58,9 @@ export type Pulse = {
 };
 
 export type Palette = {
+  readSignal?: string;
+  writeSignal?: string;
+  presence?: string;
   hue: string[];
   fg: string;
   fg2: string;
@@ -96,6 +99,9 @@ export function readPalette(el: Element): Palette {
   const cs = getComputedStyle(el);
   const v = (name: string) => cs.getPropertyValue(name).trim();
   return {
+    readSignal: v("--memory-read") || v("--acc"),
+    writeSignal: v("--memory-write") || v("--acc"),
+    presence: v("--memory-present") || v("--fg"),
     hue: Array.from({ length: 8 }, (_, i) => v(`--hue-${i + 1}`)),
     fg: v("--fg"),
     fg2: v("--fg2"),

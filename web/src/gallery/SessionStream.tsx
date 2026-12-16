@@ -38,7 +38,7 @@ function Header({
           <>
             <span>{session.agent}</span>
             <span aria-hidden="true">·</span>
-            <span>{spanText(session, now)}</span>
+            <span>{spanText(session, now)} UTC</span>
             {!session.ended_at && (
               <span className={s.openMark}>
                 <span aria-hidden="true" className={s.openDot} />

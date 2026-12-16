@@ -1,3 +1,4 @@
+import { memberLabels, type Roster } from "../lib/member-labels";
 // What the vault says when no note is open: counts and short lists over the loaded notes.
 // "Today" is the UTC day of `now`, as the vault's dates are shown in UTC.
 import { isShown, type TreeNode } from "./tree";
@@ -38,4 +39,21 @@ export function sharedOverview(notes: VaultNote[]) {
     people: new Set(notes.map((x) => x.member_id)).size,
     newest: [...notes].sort(newestFirst).slice(0, 5),
   };
+}
+
+export function byOwner(notes: VaultNote[], members: Roster) {
+  const labels = memberLabels(members);
+  const map = new Map<string, VaultNote[]>();
+  for (const note of notes) {
+    const list = map.get(note.member_id) ?? [];
+    list.push(note);
+    map.set(note.member_id, list);
+  }
+  return [...map]
+    .map(([id, list]) => ({
+      id,
+      owner: labels.get(id) ?? "Member · " + id.slice(-6),
+      notes: list.sort(newestFirst),
+    }))
+    .sort((a, b) => a.owner.localeCompare(b.owner) || a.id.localeCompare(b.id));
 }

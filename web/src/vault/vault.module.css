@@ -1734,3 +1734,107 @@
   line-height: 1.4;
   scrollbar-width: thin;
 }
+
+.review {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.reviewPath {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.reviewPath > div {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.reviewPath > .search {
+  flex: 0 1 170px;
+  min-height: 40px;
+  max-width: 100%;
+}
+.reviewPath .path {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.recovery {
+  padding: clamp(14px, 4vw, 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  color: var(--fg2);
+}
+.recoveryHead,
+.recoveryItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.recoveryItem {
+  border: 1px solid var(--line);
+  background: var(--glass);
+  color: var(--fg);
+  text-align: left;
+  font-size: 14px;
+  padding: 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.recoveryItem:hover {
+  border-color: var(--line-hi);
+}
+.recoveryItem span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.recoveryText {
+  width: 100%;
+  white-space: pre-wrap;
+  max-height: 36vh;
+  overflow: auto;
+  line-height: 1.65;
+}
+.recoveryText > * {
+  display: block;
+  padding: 3px 8px;
+}
+.recoveryText ins {
+  color: var(--fg);
+  text-decoration: none;
+  background: color-mix(in srgb, var(--acc) 9%, transparent);
+}
+.recovery del {
+  color: var(--muted);
+}
+
+/* Keep Add notes anchored to the right edge, including on narrow screens. */
+.archiveButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 40px;
+  gap: 6px;
+}
+@container (width < 720px) {
+  .archiveButton {
+    width: 40px;
+    background: var(--glass);
+    border-color: var(--line);
+  }
+  .archiveButton span {
+    display: none;
+  }
+}

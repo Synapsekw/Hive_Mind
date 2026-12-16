@@ -21,6 +21,12 @@ const object = (properties, required) => ({
 const text = { type: "string", minLength: 1 };
 
 // Captured from the stdio server's tool list before the tools were moved.
+const conversation = {
+  type: "string",
+  format: "uuid",
+  description:
+    "Opaque UUID for this conversation. Reuse the same value across its writes and close.",
+};
 const EXPECTED = [
   {
     name: "hive_overview",
@@ -49,13 +55,15 @@ const EXPECTED = [
   {
     name: "hive_write",
     description:
-      "Create a note in your workspace, or replace one that exists at the same path. Sharing is set by the person, never here.",
+      "Create a note or replace it with expected_version from hive_read. Without a version this can only create. Sharing belongs to the owner.",
     inputSchema: object(
       {
         path: { ...text, description: "For example clients/acme/pricing.md" },
         title: text,
         body: { type: "string" },
         frontmatter: { type: "object", additionalProperties: {} },
+        expected_version: { type: "integer", minimum: 1 },
+        conversation_id: conversation,
       },
       ["path", "title", "body"],
     ),
@@ -63,8 +71,16 @@ const EXPECTED = [
   {
     name: "hive_append",
     description:
-      "Add a dated line to the end of a note in your workspace. Use it the moment a durable fact is stated.",
-    inputSchema: object({ path: text, text }, ["path", "text"]),
+      "Atomically add a dated line. Generate a fresh operation_id UUID for each addition and reuse it on retries.",
+    inputSchema: object(
+      {
+        path: text,
+        text,
+        operation_id: { type: "string", format: "uuid" },
+        conversation_id: conversation,
+      },
+      ["path", "text", "operation_id"],
+    ),
   },
   {
     name: "hive_propose_link",
@@ -88,17 +104,20 @@ const EXPECTED = [
   {
     name: "hive_end_session",
     description:
-      "Close your working session when a piece of work is finished: give it a short title and a summary of what you did. The hive writes a session note with counts of the notes and files you produced, and that note becomes the home of the files you saved without a note. Your next write starts a new session.",
+      "Close the exact session_id returned by a write, using its conversation_id if present. The hive creates a session note and groups the files from that session.",
     inputSchema: object(
       {
         title: { type: "string", minLength: 1, maxLength: 120 },
         summary: { type: "string", maxLength: 4000 },
+        session_id: { type: "string", format: "uuid" },
+        conversation_id: conversation,
       },
-      ["title", "summary"],
+      ["title", "summary", "session_id"],
     ),
   },
 ];
 
+const SID = "031fe73d-de18-4ca8-ad1b-725fdb94a638";
 const ME = {
   agent_id: "a1",
   member_id: "m1",
@@ -114,7 +133,8 @@ const fakeDb = (answers) => {
   const from = (table) => {
     const call = { table, steps: [] };
     calls.push(call);
-    const answer = answers[table] ?? null;
+    const answer =
+      answers[table === "agent_note_heads" ? "notes" : table] ?? null;
     const result =
       answer && "data" in answer && "error" in answer
         ? answer
@@ -204,8 +224,12 @@ test("hive_read wraps the note as data from the hive", async () => {
   );
   assert.equal(sessions(), 1);
   // By path, the note is looked up in the caller's own workspace.
-  assert.equal(calls.length, 3);
-  assert.equal(calls[0].table, "notes");
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[3], {
+    rpc: "touch_memory",
+    args: { p_hive: "h1", p_note: "n1" },
+  });
+  assert.equal(calls[0].table, "agent_note_heads");
   assert.deepEqual(calls[0].steps.slice(1), [
     ["eq", "workspace_id", ME.workspace_id],
     ["eq", "path", note.path],
@@ -255,7 +279,7 @@ test("hive_end_session calls session_end and reports the note", async () => {
   const { calls, client } = await connect({
     rpc: {
       data: {
-        session_id: "s",
+        session_id: SID,
         note_id: "n",
         note_path: "Sessions/2026-11-24 Acme.md",
       },
@@ -264,11 +288,14 @@ test("hive_end_session calls session_end and reports the note", async () => {
   });
   const res = await client.callTool({
     name: "hive_end_session",
-    arguments: { title: "Acme", summary: "Did it" },
+    arguments: { title: "Acme", summary: "Did it", session_id: SID },
   });
   assert.deepEqual(
     calls.find((c) => c.rpc),
-    { rpc: "session_end", args: { p_title: "Acme", p_summary: "Did it" } },
+    {
+      rpc: "session_end",
+      args: { p_title: "Acme", p_summary: "Did it", p_session: SID },
+    },
   );
   assert.match(res.content[0].text, /Sessions\/2026-11-24 Acme\.md/);
   assert.equal(res.isError, undefined);
@@ -283,7 +310,7 @@ test("hive_end_session passes the database's refusal on as an error", async () =
   });
   const res = await client.callTool({
     name: "hive_end_session",
-    arguments: { title: "x", summary: "" },
+    arguments: { title: "x", summary: "", session_id: SID },
   });
   assert.equal(res.isError, true);
   assert.match(res.content[0].text, /no open session/);
@@ -347,4 +374,89 @@ test("hive_read keeps the note and marks the file lists unavailable when their q
   assert.equal(json.referenced_files, null);
   assert.match(json.files_unavailable, /could not be read/);
   assert.match(json.referenced_files_unavailable, /could not be read/);
+});
+
+test("the append tool only sends one atomic command, and forwards a stable ID", async () => {
+  const { client, calls } = await connect({
+    rpc: { data: { version: 4, held: true, session_id: SID }, error: null },
+  });
+  const args = {
+    path: "a.md",
+    text: "Fact",
+    operation_id: crypto.randomUUID(),
+  };
+  const res = await client.callTool({ name: "hive_append", arguments: args });
+  assert.deepEqual(calls, [
+    {
+      rpc: "agent_edit",
+      args: {
+        p_path: "a.md",
+        p_append: "Fact",
+        p_operation: args.operation_id,
+      },
+    },
+  ]);
+  assert.match(res.content[0].text, /revision 4/i);
+  assert.match(res.content[0].text, /held/i);
+  assert.match(res.content[0].text, new RegExp(SID));
+  await client.close();
+});
+
+test("a replacement uses the expected revision and refuses missing receipts", async () => {
+  const { client, calls } = await connect();
+  const args = {
+    path: "old.md",
+    title: "Title",
+    body: "new",
+    expected_version: 7,
+  };
+  const res = await client.callTool({ name: "hive_write", arguments: args });
+  assert.deepEqual(calls, [
+    {
+      rpc: "agent_edit",
+      args: {
+        p_path: "old.md",
+        p_expected: 7,
+        p_title: "Title",
+        p_body: "new",
+        p_frontmatter: {},
+        p_operation: null,
+      },
+    },
+  ]);
+  assert.equal(res.isError, true);
+  await client.close();
+});
+
+test("creating at an existing path never silently replaces it", async () => {
+  const { client, calls } = await connect({
+    notes: { data: null, error: { code: "23505", message: "duplicate" } },
+  });
+  const res = await client.callTool({
+    name: "hive_write",
+    arguments: { path: "a.md", body: "b", title: "T" },
+  });
+  assert.equal(res.isError, true);
+  assert.match(res.content[0].text, /hive_read/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].steps[0][0], "insert");
+  await client.close();
+});
+
+test("only a successful overview verifies a client and acknowledgement failure is non-fatal", async () => {
+  for (const table of [null, "workspaces", "notes", "entities"]) {
+    const { client, calls } = await connect({
+      rpc: { error: { message: "unavailable" }, data: null },
+      ...(table
+        ? { [table]: { error: { message: "denied" }, data: null } }
+        : {}),
+    });
+    const res = await client.callTool({ name: "hive_overview", arguments: {} });
+    assert.equal(
+      calls.filter((c) => c.rpc === "verify_memory_client").length,
+      table ? 0 : 1,
+    );
+    if (!table) assert.notEqual(res.isError, true);
+    await client.close();
+  }
 });

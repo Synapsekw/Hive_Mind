@@ -7,6 +7,7 @@ import {
   cleanWorkspaceName,
   createImportWorkspaceIn,
   importBatchIn,
+  reviewBatchIn,
 } from "./import";
 
 const HIVE = "00000000-0000-4000-8000-000000000a01";
@@ -35,23 +36,6 @@ const op = (c: Call, name: string) => c.ops.find(([m]) => m === name)?.[1];
 const kind = (c: Call) =>
   op(c, "insert") ? "insert" : op(c, "update") ? "update" : "select";
 
-/** The texts of an `in.("a","b")` filter, unescaped as the API reads them. */
-function listed(value: unknown): string[] {
-  const text = String(value);
-  expect(text.startsWith("(") && text.endsWith(")")).toBe(true);
-  const out: string[] = [];
-  const each = /"((?:[^"\\]|\\.)*)"(?:,|$)/y;
-  const inner = text.slice(1, -1);
-  let m: RegExpExecArray | null;
-  let end = 0;
-  while ((m = each.exec(inner))) {
-    out.push(m[1]!.replace(/\\(.)/g, "$1"));
-    end = each.lastIndex;
-  }
-  expect(end).toBe(inner.length);
-  return out;
-}
-
 /**
  * A small database in memory, speaking the part of the client the import uses. `fail` answers
  * for a call before it touches anything; an insert of several rows is all or nothing.
@@ -61,10 +45,8 @@ function fake(
     user?: { id: string } | null;
     workspaces?: Row[];
     members?: Row[];
-    folders?: Row[];
     notes?: Row[];
     fail?: (c: Call, nth: number) => Res | undefined;
-    refuseNote?: (row: Row) => boolean;
   } = {},
 ) {
   const tables: Record<string, Row[]> = {
@@ -73,7 +55,6 @@ function fake(
       { id: ME, hive_id: HIVE, user_id: UID },
       { id: AHMED, hive_id: HIVE, user_id: "someone-else" },
     ],
-    folders: opts.folders ?? [],
     notes: opts.notes ?? [],
   };
   const calls: Call[] = [];
@@ -91,18 +72,12 @@ function fake(
     const matches = (r: Row) =>
       c.ops.every(([m, a]) => {
         if (m === "eq") return r[a[0] as string] === a[1];
-        if (m === "filter")
-          return (
-            a[1] === "in" && listed(a[2]).includes(r[a[0] as string] as string)
-          );
         return true;
       });
     const inserted = op(c, "insert")?.[0];
     if (inserted !== undefined) {
       const list = (Array.isArray(inserted) ? inserted : [inserted]) as Row[];
       for (const r of list) {
-        if (c.table === "notes" && opts.refuseNote?.(r))
-          return no("refused by the database", "P0001");
         const key = c.table === "workspaces" ? "name" : "path";
         const scope = c.table === "workspaces" ? "member_id" : "workspace_id";
         if (table.some((x) => x[key] === r[key] && x[scope] === r[scope]))
@@ -636,185 +611,6 @@ describe("importBatchIn", () => {
     expect(t.from).not.toHaveBeenCalled();
   });
 
-  it("creates the notes at their paths, with a folder row for the folder each sits in", async () => {
-    const t = fake();
-    const batch = [
-      note("Home.md", { title: "Home page", frontmatter: { tags: ["a"] } }),
-      note("Decisions/one.md"),
-      note("Decisions/deep/two.md"),
-      note("Decisions/broken.md"),
-    ];
-    expect(outcomes(await importBatchIn(t.db, W1, batch))).toEqual([
-      ["Home.md", "created"],
-      ["Decisions/one.md", "created"],
-      ["Decisions/deep/two.md", "created"],
-      ["Decisions/broken.md", "created"],
-    ]);
-    // One read of the workspace, one of the member, one of the notes, one of the folders, one
-    // folder insert and one note insert.
-    expect(shape(t)).toEqual([
-      "workspaces.select",
-      "members.select",
-      "notes.select",
-      "folders.select",
-      "folders.insert",
-      "notes.insert",
-    ]);
-    // As the script: "Decisions/deep" and "Decisions", because a note sits in each; no row
-    // for a folder that only holds folders.
-    expect(t.tables.folders!.map((f) => f.path)).toEqual([
-      "Decisions",
-      "Decisions/deep",
-    ]);
-    expect(op(t.calls[4]!, "insert")).toEqual([
-      [
-        { workspace_id: W1, member_id: ME, path: "Decisions" },
-        { workspace_id: W1, member_id: ME, path: "Decisions/deep" },
-      ],
-    ]);
-    const folder = (path: string) =>
-      t.tables.folders!.find((f) => f.path === path)!.id;
-    expect(op(t.calls[5]!, "insert")).toEqual([
-      [
-        {
-          hive_id: HIVE,
-          member_id: ME,
-          workspace_id: W1,
-          path: "Home.md",
-          title: "Home page",
-          body: "text of Home.md\n",
-          frontmatter: { tags: ["a"] },
-          folder_id: null,
-        },
-        {
-          hive_id: HIVE,
-          member_id: ME,
-          workspace_id: W1,
-          path: "Decisions/one.md",
-          title: "one",
-          body: "text of Decisions/one.md\n",
-          frontmatter: {},
-          folder_id: folder("Decisions"),
-        },
-        {
-          hive_id: HIVE,
-          member_id: ME,
-          workspace_id: W1,
-          path: "Decisions/deep/two.md",
-          title: "two",
-          body: "text of Decisions/deep/two.md\n",
-          frontmatter: {},
-          folder_id: folder("Decisions/deep"),
-        },
-        {
-          hive_id: HIVE,
-          member_id: ME,
-          workspace_id: W1,
-          path: "Decisions/broken.md",
-          title: "broken",
-          body: "text of Decisions/broken.md\n",
-          frontmatter: {},
-          folder_id: folder("Decisions"),
-        },
-      ],
-    ]);
-    // The insert asks for nothing back.
-    expect(op(t.calls[5]!, "select")).toBeUndefined();
-  });
-
-  it("reads the workspace, then that its member is the person's own, then the notes at those paths", async () => {
-    const t = fake();
-    await importBatchIn(t.db, W1.toUpperCase(), [
-      note("a.md"),
-      note("quo\"te, (x)/b's.md"),
-    ]);
-    expect(t.calls[0]!.ops).toEqual([
-      ["select", ["id, hive_id, member_id"]],
-      ["eq", ["id", W1]],
-      ["limit", [1]],
-    ]);
-    expect(t.calls[1]!.ops).toEqual([
-      ["select", ["id, hive_id"]],
-      ["eq", ["id", ME]],
-      ["eq", ["user_id", UID]],
-      ["limit", [1]],
-    ]);
-    expect(t.calls[2]!.ops).toEqual([
-      [
-        "select",
-        [
-          "id, path, title, body, frontmatter, folder_id, created_at, updated_at",
-        ],
-      ],
-      ["eq", ["workspace_id", W1]],
-      // Every path quoted, and a quote inside one escaped.
-      ["filter", ["path", "in", '("a.md","quo\\"te, (x)/b\'s.md")']],
-    ]);
-    expect(op(t.calls[3]!, "filter")).toEqual([
-      "path",
-      "in",
-      '("quo\\"te, (x)")',
-    ]);
-    expect(t.auth.getUser).toHaveBeenCalledTimes(1);
-  });
-
-  it("never sends sharing, an id, a version or who wrote it", async () => {
-    const t = fake({
-      notes: [
-        {
-          id: "00000000-0000-4000-8000-00000000e001",
-          workspace_id: W1,
-          path: "old.md",
-          title: "old",
-          body: "before",
-          frontmatter: {},
-          folder_id: null,
-          version: 1,
-        },
-      ],
-    });
-    const hostile = (path: string) => ({
-      ...note(path),
-      visibility: "group",
-      shared_with: [AHMED],
-      quarantined: false,
-      member_id: AHMED,
-      hive_id: OTHER_HIVE,
-      workspace_id: NEW_WS,
-      written_by_agent: AHMED,
-      version: 99,
-      id: NEW_WS,
-    });
-    await importBatchIn(t.db, W1, [hostile("old.md"), hostile("new.md")]);
-    const sent = t.calls.flatMap((c) => [
-      ...((op(c, "insert")?.[0] as Row[] | undefined) ?? []),
-      ...(op(c, "update") ? [op(c, "update")![0] as Row] : []),
-    ]);
-    expect(sent).toHaveLength(2);
-    expect(Object.keys(sent[0]!).sort()).toEqual([
-      "body",
-      "folder_id",
-      "frontmatter",
-      "title",
-    ]);
-    expect(Object.keys(sent[1]!).sort()).toEqual([
-      "body",
-      "folder_id",
-      "frontmatter",
-      "hive_id",
-      "member_id",
-      "path",
-      "title",
-      "workspace_id",
-    ]);
-    expect(sent[1]).toMatchObject({
-      hive_id: HIVE,
-      member_id: ME,
-      workspace_id: W1,
-    });
-    // Nothing is ever deleted: the fake has no delete, and a call to one would throw.
-  });
-
   it("refuses a workspace the person cannot read, and writes nothing", async () => {
     const t = fake({ workspaces: [] });
     expect(await importBatchIn(t.db, W1, [note("a.md")])).toEqual({
@@ -844,686 +640,110 @@ describe("importBatchIn", () => {
     expect(log).toHaveBeenCalledTimes(2);
   });
 
-  it("refuses when the workspace, the member or the notes cannot be read", async () => {
-    quiet();
-    for (const table of ["workspaces", "members", "notes", "folders"]) {
-      const t = fake({
-        fail: (c) =>
-          c.table === table && kind(c) === "select"
-            ? no("boom", "XX000")
-            : undefined,
-      });
-      expect(await importBatchIn(t.db, W1, [note("d/a.md")])).toEqual({
-        ok: false,
-      });
-      expect(t.calls.some((c) => kind(c) !== "select")).toBe(false);
-    }
-    for (const data of [null, "rows", { id: W1 }]) {
-      const t = fake({
-        fail: (c) => (c.table === "notes" ? ok(data) : undefined),
-      });
-      expect(await importBatchIn(t.db, W1, [note("a.md")])).toEqual({
-        ok: false,
-      });
-    }
-    const odd = fake({
-      workspaces: [{ id: W1, hive_id: "nope", member_id: ME }],
-    });
-    expect(await importBatchIn(odd.db, W1, [note("a.md")])).toEqual({
-      ok: false,
-    });
-  });
-
-  it("leaves a note alone when nothing about it changed, whatever the order of its fields", async () => {
+  it("previews without creating anything and keeps the approved mode and stamp only", async () => {
     const t = fake();
-    const batch = [
-      note("a.md", { frontmatter: { b: 1, a: { y: [1, 2], x: null } } }),
-      note("d/b.md"),
+    const stamp = "b".repeat(32);
+    const access = {
+      scope: "group",
+      held: false,
+      readers: [],
+      rule: "Team",
+      stamp,
+    };
+    const rows = [
+      { path: "Team/a.md", status: "new", access, copy: null, stamp },
     ];
-    await importBatchIn(t.db, W1, batch);
-    t.calls.length = 0;
-    const again = [
-      note("a.md", { frontmatter: { a: { x: null, y: [1, 2] }, b: 1 } }),
-      note("d/b.md"),
-    ];
-    expect(outcomes(await importBatchIn(t.db, W1, again))).toEqual([
-      ["a.md", "unchanged"],
-      ["d/b.md", "unchanged"],
-    ]);
-    expect(shape(t)).toEqual([
-      "workspaces.select",
-      "members.select",
-      "notes.select",
-      "folders.select",
-    ]);
-    expect(t.tables.notes!.every((n) => n.version === 1)).toBe(true);
-  });
-
-  it("updates a note whose title, text, fields or folder changed, and only those", async () => {
-    const t = fake();
-    const first = ["title", "text", "fields", "list", "same"].map((n) =>
-      note(`d/${n}.md`, { frontmatter: { list: [1, 2] } }),
-    );
-    await importBatchIn(t.db, W1, first);
-    // A note whose folder row is gone ("on delete set null").
-    await importBatchIn(t.db, W1, [note("e/folder.md")]);
-    t.tables.notes!.find((n) => n.path === "e/folder.md")!.folder_id = null;
-    t.calls.length = 0;
-
-    const second = [
-      { ...first[0]!, title: "A new title" },
-      { ...first[1]!, body: "new text\n" },
-      { ...first[2]!, frontmatter: { list: [1, 2], more: true } },
-      // The order of a list is its content.
-      { ...first[3]!, frontmatter: { list: [2, 1] } },
-      first[4]!,
-      note("e/folder.md"),
-      note("d/new.md"),
-    ];
-    expect(outcomes(await importBatchIn(t.db, W1, second))).toEqual([
-      ["d/title.md", "updated"],
-      ["d/text.md", "updated"],
-      ["d/fields.md", "updated"],
-      ["d/list.md", "updated"],
-      ["d/same.md", "unchanged"],
-      ["e/folder.md", "updated"],
-      ["d/new.md", "created"],
-    ]);
-    const updates = t.calls.filter((c) => kind(c) === "update");
-    expect(updates).toHaveLength(5);
-    const byId = (path: string) =>
-      t.tables.notes!.find((n) => n.path === path)!;
-    expect(updates[0]!.ops).toEqual([
-      [
-        "update",
-        [
-          {
-            title: "A new title",
-            body: "text of d/title.md\n",
-            frontmatter: { list: [1, 2] },
-            folder_id: byId("d/title.md").folder_id,
-          },
-        ],
-      ],
-      ["eq", ["id", byId("d/title.md").id]],
-      ["select", ["id"]],
-    ]);
-    expect(byId("e/folder.md").folder_id).toBe(
-      t.tables.folders!.find((f) => f.path === "e")!.id,
-    );
-    expect(t.tables.notes!.map((n) => [n.path, n.version])).toEqual([
-      ["d/title.md", 2],
-      ["d/text.md", 2],
-      ["d/fields.md", 2],
-      ["d/list.md", 2],
-      ["d/same.md", 1],
-      ["e/folder.md", 2],
-      ["d/new.md", 1],
-    ]);
-    // No folder row is made twice.
+    const rpc = vi.fn(async () => ok(rows));
+    const db = { ...(t.db as object), rpc } as never;
+    const n = note("Team/a.md", { modified_at: MODIFIED, written_at: WRITTEN });
+    expect(await reviewBatchIn(db, W1, [n], HIVE)).toEqual(rows);
+    expect(rpc).toHaveBeenCalledWith("vault_import", {
+      p_workspace: W1,
+      p_commit: false,
+      p_rows: [n],
+    });
+    expect(await reviewBatchIn(db, W1, [n], OTHER_HIVE)).toBeNull();
     expect(
-      t.calls.filter((c) => c.table === "folders" && kind(c) === "insert"),
-    ).toEqual([]);
+      await importBatchIn(db, W1, [{ ...n, choice: "inherit" }], HIVE),
+    ).toEqual({ ok: false });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    await importBatchIn(
+      db,
+      W1,
+      [{ ...n, choice: "inherit", stamp, visibility: "group", id: AHMED }],
+      HIVE,
+    );
+    expect(rpc).toHaveBeenLastCalledWith("vault_import", {
+      p_workspace: W1,
+      p_commit: true,
+      p_rows: [{ ...n, choice: "inherit", stamp }],
+    });
   });
-
-  it("says failed for an update the database refuses or that changes no row", async () => {
-    quiet();
-    for (const said of [no("this hive is being deleted", "P0001"), ok([])]) {
-      const t = fake();
-      await importBatchIn(t.db, W1, [note("a.md"), note("b.md")]);
-      const refusing = fake({
-        notes: t.tables.notes,
-        fail: (c) => (kind(c) === "update" ? said : undefined),
-      });
-      const r = await importBatchIn(refusing.db, W1, [
-        note("a.md", { body: "changed" }),
-        note("b.md"),
-        note("c.md"),
-      ]);
-      expect(outcomes(r)).toEqual([
-        ["a.md", "failed"],
-        ["b.md", "unchanged"],
-        ["c.md", "created"],
-      ]);
-      expect(JSON.stringify(r)).not.toContain("being deleted");
-    }
-  });
-
-  it("goes one by one when the database refuses the batch, so one bad note does not sink the rest", async () => {
+  it("reports file-specific failures, ignores unordered rogue rows, and logs no content", async () => {
+    const t = fake();
+    const notes = [
+      note("large.md", { title: "x".repeat(MAX_TITLE_CHARS + 1) }),
+      note("keep.md"),
+      note("missing.md"),
+    ];
+    const rpc = vi.fn(async () =>
+      ok([
+        { path: "other.md", outcome: "created" },
+        { path: "keep.md", outcome: "created" },
+      ]),
+    );
+    const result = await importBatchIn(
+      { ...(t.db as object), rpc } as never,
+      W1,
+      notes,
+    );
+    expect(outcomes(result)).toEqual([
+      ["large.md", "failed"],
+      ["keep.md", "created"],
+      ["missing.md", "failed"],
+    ]);
     const log = quiet();
-    const t = fake({ refuseNote: (r) => r.path === "New/bad.md" });
-    const r = await importBatchIn(t.db, W1, [
-      note("New/good.md"),
-      note("New/bad.md"),
-      note("New/also good.md"),
-    ]);
-    expect(outcomes(r)).toEqual([
-      ["New/good.md", "created"],
-      ["New/bad.md", "failed"],
-      ["New/also good.md", "created"],
-    ]);
-    const inserts = t.calls.filter(
-      (c) => c.table === "notes" && kind(c) === "insert",
-    );
-    expect(inserts.map((c) => (op(c, "insert")![0] as Row[]).length)).toEqual([
-      3, 1, 1, 1,
-    ]);
-    expect(t.tables.notes!.map((n) => n.path)).toEqual([
-      "New/good.md",
-      "New/also good.md",
-    ]);
-    // What the database said is logged by code and message, and is not in the answer.
-    expect(JSON.stringify(r)).not.toContain("refused by the database");
-    for (const line of log.mock.calls)
-      expect(line.join(" ")).not.toMatch(/New\/|text of/);
-  });
-
-  it("says failed for every note of a hive that takes no writes", async () => {
-    quiet();
-    const t = fake({
-      fail: (c) =>
-        kind(c) === "select" ? undefined : no("this hive is being deleted"),
-    });
-    const r = await importBatchIn(t.db, W1, [note("a.md"), note("d/b.md")]);
-    expect(outcomes(r)).toEqual([
-      ["a.md", "failed"],
-      ["d/b.md", "failed"],
-    ]);
-    expect(t.tables.notes).toEqual([]);
-  });
-
-  it("uses a folder row another import made meanwhile, and fails only the notes with none", async () => {
-    quiet();
-    let raced = false;
-    const t = fake({
-      fail: (c) => {
-        if (c.table !== "folders" || kind(c) !== "insert" || raced)
-          return undefined;
-        raced = true;
-        t.tables.folders!.push({
-          id: "00000000-0000-4000-8000-00000000f001",
-          workspace_id: W1,
-          member_id: ME,
-          path: "there",
-        });
-        return no("duplicate key value violates unique constraint", "23505");
-      },
-    });
-    const r = await importBatchIn(t.db, W1, [
-      note("there/a.md"),
-      note("missing/b.md"),
-      note("top.md"),
-    ]);
-    expect(outcomes(r)).toEqual([
-      ["there/a.md", "created"],
-      ["missing/b.md", "failed"],
-      ["top.md", "created"],
-    ]);
-    expect(t.tables.notes!.map((n) => [n.path, n.folder_id])).toEqual([
-      ["there/a.md", "00000000-0000-4000-8000-00000000f001"],
-      ["top.md", null],
-    ]);
-  });
-
-  it("uses the folder rows that are there, and reads no folders for notes at the top", async () => {
-    const t = fake({
-      folders: [
-        {
-          id: "00000000-0000-4000-8000-00000000f001",
-          workspace_id: W1,
-          member_id: ME,
-          path: "Decisions",
-          visibility: "group",
-        },
-      ],
-    });
-    await importBatchIn(t.db, W1, [note("Decisions/a.md"), note("New/b.md")]);
     expect(
-      op(
-        t.calls.find((c) => kind(c) === "insert")!,
-        "insert",
-      ),
-    ).toEqual([[{ workspace_id: W1, member_id: ME, path: "New" }]]);
-    // The rule on the folder that was there is not touched.
-    expect(t.tables.folders![0]!.visibility).toBe("group");
-    expect(
-      t.calls.some((c) => c.table === "folders" && kind(c) === "update"),
+      (
+        await importBatchIn(
+          { ...(t.db as object), rpc: async () => no("keep.md") } as never,
+          W1,
+          notes,
+        )
+      ).ok,
     ).toBe(false);
-
-    const top = fake();
-    await importBatchIn(top.db, W1, [note("a.md"), note("b.md")]);
-    expect(shape(top)).toEqual([
-      "workspaces.select",
-      "members.select",
-      "notes.select",
-      "notes.insert",
-    ]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("keep.md");
   });
-
-  it("fails a note too big to store by itself and imports the others", async () => {
-    const t = fake();
-    const r = await importBatchIn(t.db, W1, [
-      note("long.md", { title: "t".repeat(MAX_TITLE_CHARS + 1) }),
-      note("ok.md"),
-      note("fat.md", {
-        frontmatter: { blob: "x".repeat(MAX_FRONTMATTER_BYTES) },
-      }),
-    ]);
-    expect(outcomes(r)).toEqual([
-      ["long.md", "failed"],
-      ["ok.md", "created"],
-      ["fat.md", "failed"],
-    ]);
-    expect(t.tables.notes!.map((n) => n.path)).toEqual(["ok.md"]);
-    expect(op(t.calls[2]!, "filter")).toEqual(["path", "in", '("ok.md")']);
-
-    // Nothing to store: the workspace is still checked, and nothing else is asked.
-    const none = fake();
-    expect(
-      outcomes(
-        await importBatchIn(none.db, W1, [
-          note("long.md", { title: "t".repeat(MAX_TITLE_CHARS + 1) }),
-        ]),
-      ),
-    ).toEqual([["long.md", "failed"]]);
-    expect(shape(none)).toEqual(["workspaces.select", "members.select"]);
+});
+it("never updates existing content behind a bland import request", async () => {
+  const t = fake({
+    notes: [
+      {
+        id: NEW_WS,
+        workspace_id: W1,
+        path: "a.md",
+        title: "Original",
+        body: "First",
+        frontmatter: {},
+      },
+    ],
   });
-
-  describe("the two dates", () => {
-    const dated = (path: string, extra: Partial<ImportNote> = {}) =>
-      note(path, { written_at: WRITTEN, modified_at: MODIFIED, ...extra });
-    /** A note as the database answers it, its dates in the database's own way of writing. */
-    const stored = (path: string, extra: Row = {}): Row => ({
-      id: "00000000-0000-4000-8000-00000000e001",
-      workspace_id: W1,
-      path,
-      title: note(path).title,
-      body: note(path).body,
-      frontmatter: {},
-      folder_id: null,
-      version: 3,
-      created_at: "2025-03-14T12:00:00+00:00",
-      updated_at: "2025-06-01T08:15:30.25+00:00",
-      ...extra,
-    });
-    const writes = (t: { calls: Call[] }) =>
-      t.calls.filter((c) => kind(c) !== "select");
-
-    it("refuses a batch whose date is not a text, without a query", async () => {
-      const t = fake();
-      for (const extra of [
-        { written_at: 1_741_953_600_000 },
-        { modified_at: 1_741_953_600_000 },
-        { written_at: null },
-        { modified_at: ["2025-03-14"] },
-      ])
-        expect(
-          await importBatchIn(t.db, W1, [
-            note("ok.md"),
-            { ...note("a.md"), ...extra },
-          ]),
-        ).toEqual({ ok: false });
-      expect(t.from).not.toHaveBeenCalled();
-      expect(t.auth.getUser).not.toHaveBeenCalled();
-    });
-
-    it("imports a note whose date is unparseable or in the future, without the date", async () => {
-      const t = fake();
-      const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
-      const r = await importBatchIn(t.db, W1, [
-        note("soon.md", { written_at: "soon", modified_at: "later" }),
-        note("future.md", { written_at: tomorrow, modified_at: tomorrow }),
-        note("half.md", { written_at: WRITTEN, modified_at: tomorrow }),
-      ]);
-      expect(outcomes(r)).toEqual([
-        ["soon.md", "created"],
-        ["future.md", "created"],
-        ["half.md", "created"],
-      ]);
-      const sent = op(writes(t)[0]!, "insert")![0] as Row[];
-      expect(sent.map((n) => Object.keys(n).sort())).toEqual([
-        [
-          "body",
-          "folder_id",
-          "frontmatter",
-          "hive_id",
-          "member_id",
-          "path",
-          "title",
-          "workspace_id",
-        ],
-        [
-          "body",
-          "folder_id",
-          "frontmatter",
-          "hive_id",
-          "member_id",
-          "path",
-          "title",
-          "workspace_id",
-        ],
-        [
-          "body",
-          "created_at",
-          "folder_id",
-          "frontmatter",
-          "hive_id",
-          "member_id",
-          "path",
-          "title",
-          "updated_at",
-          "workspace_id",
-        ],
-      ]);
-      // With no last change, the written date stands for it.
-      expect(sent[2]).toMatchObject({
-        created_at: WRITTEN,
-        updated_at: WRITTEN,
-      });
-    });
-
-    it("stores a new note with both dates, as texts the server made", async () => {
-      const t = fake();
-      const r = await importBatchIn(t.db, W1, [
-        note("a.md", {
-          written_at: "2025-03-14",
-          modified_at: "2025-06-01T10:15:30.250+02:00",
-        }),
-        note("b.md"),
-      ]);
-      expect(outcomes(r)).toEqual([
-        ["a.md", "created"],
-        ["b.md", "created"],
-      ]);
-      expect(shape(t)).toEqual([
-        "workspaces.select",
-        "members.select",
-        "notes.select",
-        "notes.insert",
-      ]);
-      expect(op(t.calls[3]!, "insert")).toEqual([
-        [
-          {
-            hive_id: HIVE,
-            member_id: ME,
-            workspace_id: W1,
-            path: "a.md",
-            title: "a",
-            body: "text of a.md\n",
-            frontmatter: {},
-            folder_id: null,
-            created_at: WRITTEN,
-            updated_at: MODIFIED,
-          },
-          {
-            hive_id: HIVE,
-            member_id: ME,
-            workspace_id: W1,
-            path: "b.md",
-            title: "b",
-            body: "text of b.md\n",
-            frontmatter: {},
-            folder_id: null,
-          },
-        ],
-      ]);
-    });
-
-    it("corrects only the dates of a note whose content is the same, and says updated", async () => {
-      // As a note imported before dates were carried: both stamped with the moment of import.
-      const t = fake({
-        notes: [
-          stored("a.md", {
-            created_at: "2026-11-20T10:00:00.123456+00:00",
-            updated_at: "2026-11-20T10:00:00.123456+00:00",
-          }),
-        ],
-      });
-      expect(outcomes(await importBatchIn(t.db, W1, [dated("a.md")]))).toEqual([
-        ["a.md", "updated"],
-      ]);
-      expect(writes(t)).toHaveLength(1);
-      expect(writes(t)[0]!.ops).toEqual([
-        ["update", [{ created_at: WRITTEN, updated_at: MODIFIED }]],
-        ["eq", ["id", "00000000-0000-4000-8000-00000000e001"]],
-        ["select", ["id"]],
-      ]);
-    });
-
-    it("corrects the dates when only one of them differs, or a stored one cannot be read", async () => {
-      for (const extra of [
-        { created_at: "2025-03-15T12:00:00+00:00" },
-        { updated_at: "2025-06-01T08:15:30.251+00:00" },
-        { created_at: null },
-        { updated_at: "not a date" },
-        { created_at: undefined },
-      ]) {
-        const t = fake({ notes: [stored("a.md", extra)] });
-        expect(
-          outcomes(await importBatchIn(t.db, W1, [dated("a.md")])),
-          JSON.stringify(extra),
-        ).toEqual([["a.md", "updated"]]);
-        expect(op(writes(t)[0]!, "update")).toEqual([
-          { created_at: WRITTEN, updated_at: MODIFIED },
-        ]);
-      }
-    });
-
-    it("sends only the dates the note carries", async () => {
-      const t = fake({
-        notes: [stored("a.md", { created_at: "2026-11-20T10:00:00+00:00" })],
-      });
-      expect(
-        outcomes(
-          await importBatchIn(t.db, W1, [
-            note("a.md", { written_at: WRITTEN }),
-          ]),
-        ),
-      ).toEqual([["a.md", "updated"]]);
-      expect(op(writes(t)[0]!, "update")).toEqual([{ created_at: WRITTEN }]);
-
-      const other = fake({
-        notes: [stored("a.md", { updated_at: "2026-11-20T10:00:00+00:00" })],
-      });
-      expect(
-        outcomes(
-          await importBatchIn(other.db, W1, [
-            note("a.md", { modified_at: MODIFIED }),
-          ]),
-        ),
-      ).toEqual([["a.md", "updated"]]);
-      expect(op(writes(other)[0]!, "update")).toEqual([
-        { updated_at: MODIFIED },
-      ]);
-    });
-
-    it("leaves a note alone when its content and its dates are the same", async () => {
-      const t = fake({
-        notes: [stored("a.md"), stored("b.md", { id: NEW_WS })],
-      });
-      expect(
-        outcomes(
-          await importBatchIn(t.db, W1, [
-            dated("a.md"),
-            // The same moments, written another way.
-            note("b.md", {
-              written_at: "2025-03-14T14:00:00+02:00",
-              modified_at: "2025-06-01 08:15:30.250",
-            }),
-          ]),
-        ),
-      ).toEqual([
-        ["a.md", "unchanged"],
-        ["b.md", "unchanged"],
-      ]);
-      expect(writes(t)).toEqual([]);
-      expect(t.tables.notes!.every((n) => n.version === 3)).toBe(true);
-    });
-
-    it("compares only the dates that were sent", async () => {
-      const t = fake({
-        notes: [stored("a.md", { updated_at: "2026-11-20T10:00:00+00:00" })],
-      });
-      expect(
-        outcomes(
-          await importBatchIn(t.db, W1, [
-            note("a.md", { written_at: WRITTEN }),
-          ]),
-        ),
-      ).toEqual([["a.md", "unchanged"]]);
-      // A note sent without dates is as before: whatever is stored, nothing is written.
-      expect(outcomes(await importBatchIn(t.db, W1, [note("a.md")]))).toEqual([
-        ["a.md", "unchanged"],
-      ]);
-      expect(writes(t)).toEqual([]);
-    });
-
-    it("sends both dates with changed content, in the one update", async () => {
-      const LATER = "2025-07-02T10:00:00.000Z";
-      const t = fake({
-        notes: [stored("a.md"), stored("b.md", { id: NEW_WS })],
-      });
-      const r = await importBatchIn(t.db, W1, [
-        dated("a.md", { body: "new text\n", modified_at: LATER }),
-        // No written date: only the last change travels.
-        note("b.md", {
-          body: "new text\n",
-          modified_at: "2025-07-02T12:00:00+02:00",
-        }),
-      ]);
-      expect(outcomes(r)).toEqual([
-        ["a.md", "updated"],
-        ["b.md", "updated"],
-      ]);
-      // One update for each note, and no other write.
-      expect(shape(t)).toEqual([
-        "workspaces.select",
-        "members.select",
-        "notes.select",
-        "notes.update",
-        "notes.update",
-      ]);
-      expect(writes(t).map((c) => op(c, "update"))).toEqual([
-        [
-          {
-            title: "a",
-            body: "new text\n",
-            frontmatter: {},
-            folder_id: null,
-            created_at: WRITTEN,
-            updated_at: LATER,
-          },
-        ],
-        [
-          {
-            title: "b",
-            body: "new text\n",
-            frontmatter: {},
-            folder_id: null,
-            // The text the server made, not the one that was sent.
-            updated_at: LATER,
-          },
-        ],
-      ]);
-    });
-
-    it("sends no last change with changed content when the note carries none", async () => {
-      const t = fake({
-        notes: [stored("a.md"), stored("b.md", { id: NEW_WS })],
-      });
-      const r = await importBatchIn(t.db, W1, [
-        note("a.md", { body: "new text\n", written_at: WRITTEN }),
-        // One that cannot be used is as none.
-        note("b.md", { body: "new text\n", modified_at: "2999-01-01" }),
-      ]);
-      expect(outcomes(r)).toEqual([
-        ["a.md", "updated"],
-        ["b.md", "updated"],
-      ]);
-      // The database stamps the last change itself.
-      expect(writes(t).map((c) => op(c, "update"))).toEqual([
-        [
-          {
-            title: "a",
-            body: "new text\n",
-            frontmatter: {},
-            folder_id: null,
-            created_at: WRITTEN,
-          },
-        ],
-        [{ title: "b", body: "new text\n", frontmatter: {}, folder_id: null }],
-      ]);
-    });
-
-    it("answers unchanged when an edited file is imported a second time", async () => {
-      const t = fake({ notes: [stored("a.md")] });
-      const edited = [
-        dated("a.md", {
-          body: "new text\n",
-          modified_at: "2025-07-02T10:00:00.000Z",
-        }),
-      ];
-      expect(outcomes(await importBatchIn(t.db, W1, edited))).toEqual([
-        ["a.md", "updated"],
-      ]);
-      t.calls.length = 0;
-      expect(outcomes(await importBatchIn(t.db, W1, edited))).toEqual([
-        ["a.md", "unchanged"],
-      ]);
-      expect(writes(t)).toEqual([]);
-    });
-
-    it("logs and returns no path, title or text when the update of changed content is refused", async () => {
-      const log = quiet();
-      const t = fake({
-        notes: [stored("a.md")],
-        fail: (c) =>
-          kind(c) === "update"
-            ? no("this hive is being deleted", "P0001")
-            : undefined,
-      });
-      const r = await importBatchIn(t.db, W1, [
-        dated("a.md", { title: "A secret title", body: "secret text\n" }),
-      ]);
-      expect(r).toEqual({
-        ok: true,
-        outcomes: [{ path: "a.md", outcome: "failed" }],
-      });
-      expect(log).toHaveBeenCalledTimes(1);
-      for (const line of log.mock.calls)
-        expect(line.join(" ")).not.toMatch(/a\.md|secret|text of/);
-    });
-
-    it("says failed for a date correction the database refuses or that changes no row", async () => {
-      const log = quiet();
-      for (const said of [no("this hive is being deleted", "P0001"), ok([])]) {
-        const t = fake({
-          notes: [stored("a.md", { created_at: "2026-11-20T10:00:00+00:00" })],
-          fail: (c) => (kind(c) === "update" ? said : undefined),
-        });
-        const r = await importBatchIn(t.db, W1, [dated("a.md")]);
-        expect(outcomes(r)).toEqual([["a.md", "failed"]]);
-        expect(JSON.stringify(r)).not.toContain("being deleted");
-      }
-      for (const line of log.mock.calls)
-        expect(line.join(" ")).not.toMatch(/a\.md|text of/);
-    });
+  const rpc = vi.fn(async () => ok([{ path: "a.md", outcome: "skipped" }]));
+  const result = await importBatchIn(
+    { ...(t.db as object), rpc } as never,
+    W1,
+    [note("a.md", { body: "new" })],
+  );
+  expect(result).toEqual({
+    ok: true,
+    outcomes: [{ path: "a.md", outcome: "skipped" }],
   });
-
-  it("ignores rows the read answers that were not asked for or are malformed", async () => {
-    const t = fake({
-      fail: (c) =>
-        c.table === "notes" && kind(c) === "select"
-          ? ok([
-              null,
-              "row",
-              { id: "nope", path: "a.md", title: "a" },
-              { id: NEW_WS, path: 7 },
-            ])
-          : undefined,
-    });
-    expect(outcomes(await importBatchIn(t.db, W1, [note("a.md")]))).toEqual([
-      ["a.md", "created"],
-    ]);
-  });
+  expect(rpc).toHaveBeenCalledWith(
+    "vault_import",
+    expect.objectContaining({
+      p_workspace: W1,
+      p_commit: true,
+      p_rows: [expect.objectContaining({ choice: "private" })],
+    }),
+  );
 });

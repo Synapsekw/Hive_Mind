@@ -1,3 +1,4 @@
+import type { SyncIssue, Inventory, Approval } from "./syncReview";
 // Shapes shared by the settings screen, its loader and its actions. The database decides who may
 // create or revoke an agent and who may invite a member; these only carry what it returned. An
 // agent's token is not part of any of them except `Created`, the one answer that shows it once.
@@ -33,6 +34,7 @@ export type Agent = {
   createdAt: string;
   lastUsedAt: string | null;
   status: AgentStatus;
+  verifiedAt?: string;
 };
 
 /** A sync key: which workspace it keeps in a vault folder, and when it was last used. */
@@ -42,6 +44,7 @@ export type SyncKey = {
   /** ISO timestamps. */
   createdAt: string;
   lastUsedAt: string | null;
+  lastSuccessAt?: string | null;
   status: "active" | "revoked";
 };
 
@@ -59,6 +62,9 @@ export type SyncRun = {
   tooBig: number;
   tooBigPaths: string[];
   heldBack: number;
+  failed?: number;
+  deferred?: number;
+  issues?: SyncIssue[];
   error: string | null;
 };
 
@@ -82,6 +88,7 @@ export type Invitation = {
 };
 
 export type SettingsData = {
+  currentHive?: string;
   hiveName: string;
   isOwner: boolean;
   workspaces: Workspace[];
@@ -136,7 +143,15 @@ export type SettingsActions = {
   createAgent(input: NewAgent): Promise<Created>;
   revokeAgent(id: string): Promise<Result>;
   /** Makes a sync key for one of the person's workspaces; `token` is shown once. */
-  createSyncKey(workspaceId: string): Promise<Created>;
+  createSyncKey(
+    workspaceId: string,
+    expected?: string | null,
+    adopt?: Approval[],
+  ): Promise<Created>;
+  syncInventory?(
+    workspaceId: string,
+    after: string | null,
+  ): Promise<Inventory | null>;
   revokeSyncKey(keyId: string): Promise<Result>;
   inviteMember(email: string, name: string): Promise<Invited>;
   revokeInvitation(id: string): Promise<Result>;

@@ -1,9 +1,5 @@
-// Sets this Mac up for one workspace: the folder must exist, the key must be well formed and
-// accepted by the hive, and only then is anything stored. A failure leaves the old local setup
-// untouched, but the page made the new key first, and making it already replaced the workspace's
-// key on the server: a Mac that was syncing keeps a key that no longer works. So a sign-in that
-// could not reach the hive is tried once more before giving up (a refused key is not).
-// The folder is only ever the one just picked in the Mac's picker; null answers "no-folder".
+// A staged key is encrypted in its own slot. Config selects the slot atomically. Until the
+// local writes succeed, the previous key remains active on the server and untouched on disk.
 import type { ConfigStore } from "../../sync/src/config.ts";
 import { KeyRefused } from "../../sync/src/store.ts";
 import type { SaveResult } from "../../web/src/settings/desktop.ts";
@@ -12,7 +8,9 @@ const KEY = /^hsync_[0-9a-f]{64}$/;
 
 export async function connect(d: {
   folder: string | null;
+  sourceId: string;
   key: string;
+  keyId: string;
   workspaceId: string;
   url: string;
   anonKey: string;
@@ -20,7 +18,7 @@ export async function connect(d: {
   signIn(key: string): Promise<void>;
   keys: { write(k: string): boolean };
   config: ConfigStore;
-  saveWorkspace(id: string): void;
+  activate(): Promise<void>;
 }): Promise<SaveResult> {
   if (!d.folder || !d.isDirectory(d.folder)) return "no-folder";
   if (!KEY.test(d.key)) return "bad-key";
@@ -33,15 +31,45 @@ export async function connect(d: {
       if (attempt >= 2) return "unreachable";
     }
   }
-  let stored = false;
+  const was = d.config.loadConfig();
+  const state = d.config.loadState();
+  const next = {
+    url: d.url,
+    anonKey: d.anonKey,
+    folder: d.folder,
+    keyId: d.keyId,
+    sourceId: d.sourceId,
+    workspaceId: d.workspaceId,
+  };
+  const restore = () => {
+    if (was) {
+      d.config.saveConfig(was);
+      d.config.saveState(state);
+    } else d.config.clearConfig();
+  };
   try {
-    stored = d.keys.write(d.key);
+    if (!d.keys.write(d.key)) return "not-stored";
+    d.config.saveConfig({ ...next, activating: true });
+    d.config.saveState({ failuresInRow: 0, notified: [] });
   } catch {
-    // A disk error while storing the key is the same answer as "could not store it".
+    restore();
+    return "not-stored";
   }
-  if (!stored) return "not-stored";
-  d.config.saveConfig({ url: d.url, anonKey: d.anonKey, folder: d.folder });
-  d.config.saveState({ failuresInRow: 0, notified: [] });
-  d.saveWorkspace(d.workspaceId);
+  try {
+    await d.activate();
+  } catch (e) {
+    if (e instanceof KeyRefused) {
+      restore();
+      return "refused";
+    }
+    // An acknowledgement could have been lost. Keep the durable setup for a safe retry.
+    return "pending";
+  }
+  try {
+    d.config.saveConfig(next);
+  } catch {
+    // The durable configuration already exists. Repeating activation is idempotent.
+    return "pending";
+  }
   return "ok";
 }

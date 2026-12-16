@@ -4,7 +4,8 @@ import { acquireLock } from "../../sync/src/lock.ts";
 import { now } from "../../sync/src/now.ts";
 import type { Config, ConfigStore } from "../../sync/src/config.ts";
 import { restStore } from "../../sync/src/rest-store.ts";
-import { runOnce, type Report } from "../../sync/src/run.ts";
+import { folderId, runOnce, type Report } from "../../sync/src/run.ts";
+import { FolderMissing, KeyRefused } from "../../sync/src/store.ts";
 import { syncSession } from "../../sync/src/session.ts";
 import type { Outcome } from "./status.ts";
 
@@ -33,12 +34,20 @@ export function stoppable(
 /** The engine's run, cut off at the network once `stopped()` is true. */
 export const realRunUntil =
   (stopped: () => boolean): RunnerDeps["run"] =>
-  ({ config, key, confirmDeletes, cachePath, progress }) => {
+  async ({ config, key, confirmDeletes, cachePath, progress }) => {
+    // Existing installations without a recorded source must review the folder once.
+    if (!config.sourceId || folderId(config.folder) !== config.sourceId)
+      throw new FolderMissing();
     const f = stoppable(stopped);
+    const store = restStore(config, syncSession({ ...config, key }, f), f);
+    if (config.activating && (await store.activate()) !== config.keyId)
+      throw new KeyRefused();
     return runOnce({
+      sourceId: config.sourceId,
+      scope: config.keyId,
       root: config.folder,
       cachePath,
-      store: restStore(config, syncSession({ ...config, key }, f), f),
+      store,
       confirmDeletes,
       progress,
     });

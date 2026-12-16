@@ -221,7 +221,7 @@ describe("downloadIn", () => {
   it("signs the path for 600 seconds and names the download itself", async () => {
     const t = stub();
     expect(await downloadIn(t.db, FILE)).toEqual({
-      url: "https://signed/one&download=Proposal%20v2.pdf",
+      url: "https://signed/one?download=Proposal%20v2.pdf",
     });
     expect(t.buckets).toEqual(["files"]);
     // No download option: the client library would encode the name a second time.
@@ -229,7 +229,13 @@ describe("downloadIn", () => {
   });
 
   it("encodes a name with reserved characters exactly once", async () => {
-    const t = stub({ file: ok([row({ name: "R&D #3 (final) Račun.pdf" })]) });
+    const t = stub({
+      sign: {
+        data: { signedUrl: "https://signed/one?token=abc" },
+        error: null,
+      },
+      file: ok([row({ name: "R&D #3 (final) Račun.pdf" })]),
+    });
     const out = await downloadIn(t.db, FILE);
     const name = out!.url.split("&download=")[1]!;
     expect(name).not.toContain("%25");
@@ -240,7 +246,7 @@ describe("downloadIn", () => {
   it("still downloads, under the stored name, a file whose name is empty", async () => {
     const t = stub({ file: ok([row({ name: "" })]) });
     expect(await downloadIn(t.db, FILE)).toEqual({
-      url: "https://signed/one&download=",
+      url: "https://signed/one?download=",
     });
   });
 
@@ -397,36 +403,56 @@ describe("openIn: kinds", () => {
 });
 
 describe("setHomeIn", () => {
-  it("setHome calls file_set_home and answers ok; a refusal answers { ok: false }", async () => {
-    const t = stub();
-    expect(await setHomeIn(t.db, FILE, NOTE)).toEqual({ ok: true });
-    expect(t.rpc).toHaveBeenCalledWith("file_set_home", {
+  const stamp = "a".repeat(32);
+  it("moves only the reviewed audience and returns the actual note", async () => {
+    const note = {
+      id: NOTE,
+      title: "Work",
+      access: { stamp, scope: "group", readers: [], held: false, rule: null },
+    };
+    const t = stub({ rpc: ok({ note }) });
+    expect(await setHomeIn(t.db, HIVE, FILE, NOTE, null, stamp)).toEqual({
+      ok: true,
+      note,
+    });
+    expect(t.rpc).toHaveBeenCalledWith("gallery_move", {
       p_file: FILE,
+      p_hive: HIVE,
       p_note: NOTE,
+      p_before: null,
+      p_after: stamp,
     });
-    const none = stub();
-    expect(await setHomeIn(none.db, FILE, null)).toEqual({ ok: true });
-    expect(none.rpc).toHaveBeenCalledWith("file_set_home", {
-      p_file: FILE,
-      p_note: null,
-    });
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const refused = stub({ rpc: boom });
-    expect(await setHomeIn(refused.db, FILE, NOTE)).toEqual({ ok: false });
-    expect(JSON.stringify(log.mock.calls)).not.toContain("Secret name");
-    expect(JSON.stringify(log.mock.calls)).toContain("XX000");
+    expect(
+      await setHomeIn(t.db, HIVE, FILE, NOTE, null, "b".repeat(32)),
+    ).toEqual({ ok: false });
+    expect(
+      await setHomeIn(stub({ rpc: boom }).db, HIVE, FILE, NOTE, null, stamp),
+    ).toEqual({ ok: false });
+    expect(
+      await setHomeIn(
+        stub({ rpc: ok({ note: null }) }).db,
+        HIVE,
+        FILE,
+        null,
+        stamp,
+        null,
+      ),
+    ).toEqual({ ok: true, note: null });
   });
-
-  it("refuses ids that are not uuids before any call", async () => {
+  it("rejects bad ids, missing stamps and unknown homes before any request", async () => {
     const t = stub();
-    expect(await setHomeIn(t.db, "nope", NOTE)).toEqual({ ok: false });
-    expect(await setHomeIn(t.db, FILE, "nope")).toEqual({ ok: false });
-    expect(await setHomeIn(t.db, FILE, undefined)).toEqual({ ok: false });
+    for (const args of [
+      [HIVE, "nope", NOTE, null, stamp],
+      [HIVE, FILE, "bad", stamp, stamp],
+      [HIVE, FILE, NOTE, null, null],
+      [HIVE, FILE, null, null, stamp],
+    ] as const)
+      expect(
+        await setHomeIn(t.db, args[0], args[1], args[2], args[3], args[4]),
+      ).toEqual({ ok: false });
     expect(t.rpc).not.toHaveBeenCalled();
-    expect(t.from).not.toHaveBeenCalled();
   });
 });
-
 describe("findNotesIn", () => {
   it("findMyNotes searches the caller's own notes by title, at most 20", async () => {
     const t = stub({
@@ -438,7 +464,9 @@ describe("findNotesIn", () => {
       { id: NOTE, title: "Acme", path: "clients/acme.md" },
     ]);
     const [q] = table(t, "notes");
-    expect(op(q!, "select")[0]![1]).toEqual(["id,title,path"]);
+    expect(op(q!, "select")[0]![1]).toEqual([
+      "id,title,path,access:gallery_access",
+    ]);
     expect(op(q!, "ilike")[0]![1]).toEqual(["title", "%acme%"]);
     expect(op(q!, "in")[0]![1]).toEqual(["member_id", [ME]]);
     expect(op(q!, "limit")[0]![1]).toEqual([20]);
@@ -468,4 +496,21 @@ describe("findNotesIn", () => {
     expect(await findNotesIn(stub({ notes: boom }).db, "acme")).toEqual([]);
     expect(await findNotesIn(stub({ own: ok([]) }).db, "acme")).toEqual([]);
   });
+});
+
+it("preserves Unicode in the download name and refuses injected headers", async () => {
+  for (const name of [
+    "文档.pdf",
+    "ملف.pdf",
+    "😀 Q&A.pdf",
+    "Ré.pdf",
+    "x".repeat(230) + ".pdf",
+  ]) {
+    const t = stub({ file: ok([row({ name })]) });
+    const res = await downloadIn(t.db, FILE);
+    expect(new URL(res!.url).searchParams.get("download")).toBe(name);
+  }
+  const t = stub({ file: ok([row({ name: "file\r\nSet-Cookie: x" })]) });
+  const res = await downloadIn(t.db, FILE);
+  expect(new URL(res!.url).searchParams.get("download")).toBe("");
 });

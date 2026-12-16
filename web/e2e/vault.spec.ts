@@ -508,11 +508,11 @@ test("held notes are listed and can be released", async ({ page }) => {
     DATA.notes.filter((n) => n.quarantined).length,
   );
   const preview = page.getByRole("region", { name: "Note" });
-  await expect(preview).toContainText(
-    "This note was written by a self-hosted agent.",
-  );
-  await preview.getByRole("button", { name: "Release" }).click();
-  expect(await calls(page)).toEqual([{ name: "release", args: [HELD] }]);
+  await expect(preview).toContainText("Who can read it after release");
+  await preview.getByRole("button", { name: "Release revision 1" }).click();
+  expect(await calls(page)).toEqual([
+    { name: "release", args: [HELD, "a".repeat(64)] },
+  ]);
 });
 
 test("the shared tab groups colleagues' notes and offers no control", async ({
@@ -667,7 +667,7 @@ test("your own note has Delete in its menu, a held one too; a colleague's has no
 
   await open(page, `?note=${HELD}`);
   await expect(
-    preview(page).getByRole("button", { name: "Release" }),
+    preview(page).getByRole("button", { name: "Release revision 1" }),
   ).toBeVisible();
   await moreButton(page).click();
   await expect(deleteButton(page)).toBeVisible();
@@ -791,7 +791,9 @@ test("a burst of presses on the question's Delete deletes nothing; a later one d
 
   await page.mouse.click(x, y);
   await expect(status(page)).toHaveText(DELETED);
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
   await expect(noteLinks(page).filter({ hasText: "Readme" })).toHaveCount(0);
 });
 
@@ -808,7 +810,9 @@ test("a second, deliberate Delete removes the note", async ({ page }) => {
   });
   await expect(status(page)).toHaveText(DELETED);
   await expect(status(page)).toBeVisible();
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
   // The note is closed and out of the list.
   await expect(page).not.toHaveURL(/note=/);
   await expect(preview(page).getByRole("heading", { level: 2 })).toHaveText(
@@ -825,7 +829,9 @@ test("a second, deliberate Delete removes the note", async ({ page }) => {
   expect(await inList(page)).toBe(true);
   await expect(status(page)).toHaveText(DELETED);
   await expect(status(page)).toBeVisible();
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("the line that says a note was deleted stays until it is dismissed", async ({
@@ -894,7 +900,9 @@ test("a refused delete says so, keeps the note and closes the question", async (
   await expect(openTitle(page, "Readme")).toBeVisible();
   await expect(page).toHaveURL(/note=/);
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length);
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
   // It is said once, and stays through the re-read.
   await page.waitForLoadState("networkidle");
   await expect(page.getByText(DELETE_FAILED)).toHaveCount(1);
@@ -919,11 +927,15 @@ test("while a delete runs, neither answer nor Escape does anything", async ({
   await expect(question(page)).toHaveAttribute("aria-busy", "true");
   await expect(openTitle(page, "Readme")).toBeVisible();
   await expect(status(page)).toHaveText("");
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 
   await expect(status(page)).toHaveText(DELETED);
   await expect(noteLinks(page).filter({ hasText: "Readme" })).toHaveCount(0);
-  expect(await calls(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await calls(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("a note opened while a delete runs stays open", async ({ page }) => {
@@ -948,7 +960,9 @@ test("a note opened while a delete runs stays open", async ({ page }) => {
   ).toHaveAttribute("aria-current", "page");
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length - 1);
   await expect(status(page)).toHaveText(DELETED);
-  expect(await writes(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await writes(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("a delete refused after another note was opened says so beside that note", async ({
@@ -970,7 +984,9 @@ test("a delete refused after another note was opened says so beside that note", 
   await expect(openTitle(page, "Client list")).toBeVisible();
   await expect(status(page)).toHaveText(DELETE_FAILED);
   await expect(noteLinks(page)).toHaveCount(DATA.notes.length);
-  expect(await writes(page)).toEqual([{ name: "deleteNote", args: [README] }]);
+  expect(await writes(page)).toEqual([
+    { name: "deleteNote", args: [README, "c".repeat(64), true] },
+  ]);
 });
 
 test("deleting the only note a filter lists leaves the empty list and a focused tab", async ({
@@ -1079,7 +1095,7 @@ test("by keyboard: the topics and ⋯ follow the sharing control; Delete note as
   await page.keyboard.press("Enter");
   await expect(status(page)).toHaveText(DELETED);
   expect(await calls(page)).toEqual([
-    { name: "deleteNote", args: [INTERVIEW_1] },
+    { name: "deleteNote", args: [INTERVIEW_1, "c".repeat(64), true] },
   ]);
 });
 
@@ -1772,6 +1788,7 @@ test("importing into an existing workspace makes none; a second import changes n
   // The open workspace is offered first.
   await expect(select).toHaveValue(DATA.workspaces[0]!.id);
   await select.selectOption({ label: "Operations" });
+  await panel.getByRole("button", { name: "Review import" }).click();
   await panel.getByRole("button", { name: T.START, exact: true }).click();
   const done = panelNamed(page, T.FINISHED);
   await expect(done.getByText("Created 2", { exact: true })).toBeVisible();
@@ -1789,12 +1806,13 @@ test("importing into an existing workspace makes none; a second import changes n
   await panel.getByLabel(T.WORKSPACE, { exact: true }).selectOption({
     label: "Operations",
   });
+  await panel.getByRole("button", { name: "Review import" }).click();
   await panel.getByRole("button", { name: T.START, exact: true }).click();
   await expect(done.getByText("Unchanged 2", { exact: true })).toBeVisible();
   await expect(done.getByText("Created 0", { exact: true })).toBeVisible();
 });
 
-test("each note travels with its dates; importing again with only a date corrected counts as updated", async ({
+test("each note travels with its dates; a different timestamp cannot alter an identical target", async ({
   page,
 }) => {
   await open(page);
@@ -1816,6 +1834,7 @@ test("each note travels with its dates; importing again with only a date correct
     await panel.getByLabel(T.WORKSPACE, { exact: true }).selectOption({
       label: "Operations",
     });
+    await panel.getByRole("button", { name: "Review import" }).click();
     await panel.getByRole("button", { name: T.START, exact: true }).click();
   };
   const sentDates = async () => {
@@ -1828,7 +1847,10 @@ test("each note travels with its dates; importing again with only a date correct
       modified_at?: string;
     }[];
     return Object.fromEntries(
-      notes.map((n) => [n.path, [n.written_at, n.modified_at]]),
+      notes.map((n) => [
+        n.path.slice("Journal/".length),
+        [n.written_at, n.modified_at],
+      ]),
     );
   };
 
@@ -1849,8 +1871,8 @@ test("each note travels with its dates; importing again with only a date correct
   touch("plain.md", SECOND);
   await page.getByLabel(T.FOLDER_INPUT).setInputFiles(dir);
   await run();
-  await expect(done.getByText("Updated 2", { exact: true })).toBeVisible();
-  await expect(done.getByText("Unchanged 1", { exact: true })).toBeVisible();
+  await expect(done.getByText("Updated 0", { exact: true })).toBeVisible();
+  await expect(done.getByText("Unchanged 3", { exact: true })).toBeVisible();
   await expect(done.getByText("Created 0", { exact: true })).toBeVisible();
   await expect(done.getByText("Failed 0", { exact: true })).toBeVisible();
   expect(await sentDates()).toEqual({
@@ -2030,7 +2052,7 @@ test("a refused batch fails its notes and the import goes on", async ({
   expect((await sentPaths(page)).length).toBe(3);
 });
 
-test("three refused batches in a row stop the import; the list of failures is cut at 50", async ({
+test("three refused batches stop the import and every failed path can be inspected", async ({
   page,
 }) => {
   await open(page, "?failbatch=all");
@@ -2047,7 +2069,8 @@ test("three refused batches in a row stop the import; the list of failures is cu
     .getByRole("region", { name: T.FAILED_PATHS })
     .getByRole("listitem");
   await expect(failed).toHaveCount(51);
-  await expect(failed.last()).toHaveText(T.andMore(25));
+  await failed.last().getByRole("button", { name: "Show 25 more" }).click();
+  await expect(failed).toHaveCount(75);
   expect((await sentPaths(page)).length).toBe(3);
 });
 
@@ -3302,7 +3325,17 @@ test("with no note open the vault shows its summary", async ({ page }) => {
   await expect(pane.getByRole("heading", { level: 2 })).toHaveText(
     DATA.workspaces[0]!.name,
   );
-  await expect(pane).toContainText(/\d+\s*notes/);
+  const owned = DATA.notes.filter(
+    (n) => n.workspace_id === DATA.workspaces[0]!.id,
+  );
+  const noteCount = pane
+    .locator("dl > div")
+    .filter({ hasText: /^notes/ })
+    .locator("dd");
+  await expect(noteCount).toHaveText(String(owned.length));
+  await expect(pane).toContainText(
+    `${owned.filter((n) => n.quarantined).length} revisions are waiting for your review.`,
+  );
   await expect(pane.getByRole("link")).toHaveCount(6);
 });
 
@@ -3367,4 +3400,129 @@ test("Shared with me says how many notes from how many colleagues", async ({
 }) => {
   await open(page, "?tab=shared");
   await expect(preview(page)).toContainText(/\d+ notes? from \d+ colleagues?/);
+});
+
+test("review keeps root folders distinct, offers inherited sharing, and skips conflicting originals", async ({
+  page,
+}) => {
+  await open(page);
+  const panel = importPanel(page);
+  await pick(page, folder("Team", { "index.md": "First" }));
+  await panel.getByRole("radio", { name: T.EXISTING_WORKSPACE }).check();
+  await expect(panel.getByLabel("Destination folder")).toHaveValue("Team");
+  await panel.getByRole("button", { name: "Review import" }).click();
+  const choice = panel.getByRole("combobox", { name: "Team/index.md" });
+  await expect(choice).toHaveValue("private");
+  expect(await importCalls(page)).toHaveLength(0);
+  await expect(panel).toContainText("Everyone in this hive");
+  await choice.selectOption("inherit");
+  await panel.getByRole("button", { name: "Import and share 1" }).click();
+  const done = panelNamed(page, T.FINISHED);
+  await expect(done).toContainText("Created 1");
+  expect(await sentPaths(page)).toEqual([["Team/index.md"]]);
+  await page
+    .getByLabel(T.FOLDER_INPUT)
+    .setInputFiles(folder("Team", { "index.md": "Changed" }));
+  await panel.getByRole("button", { name: "Review import" }).click();
+  await expect(choice).toHaveValue("skip");
+  await choice.selectOption("copy");
+  await expect(panel).toContainText("Team/index (private copy).md");
+  await panel.getByRole("button", { name: T.START, exact: true }).click();
+  await expect(done).toContainText("Created 1");
+  await done.getByText("Saved paths", { exact: true }).click();
+  await expect(
+    done.getByText("Team/index (private copy).md", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByLabel(T.FOLDER_INPUT)
+    .setInputFiles(folder("B", { "index.md": "Sibling" }));
+  await panel.getByRole("button", { name: "Review import" }).click();
+  await expect(panel.getByRole("combobox", { name: "B/index.md" })).toHaveValue(
+    "private",
+  );
+});
+
+test("retry sends failed paths only and keeps successful counts", async ({
+  page,
+}) => {
+  await open(page, "?failbatch=2");
+  await pick(page, folder("Retry", many(28)));
+  await importPanel(page)
+    .getByRole("button", { name: T.START, exact: true })
+    .click();
+  const done = panelNamed(page, T.FINISHED);
+  await expect(done).toContainText("Failed 3");
+  await done.getByRole("button", { name: "Retry failed files" }).click();
+  await expect(done).toContainText("Created 28");
+  expect((await sentPaths(page)).map((b) => b.length)).toEqual([25, 3, 3]);
+});
+
+test("equal names have distinct recipient previews and Shared with me groups", async ({
+  page,
+}) => {
+  await open(page, "?twins=1&note=" + README);
+  await page.getByRole("button", { name: /^Sharing: / }).click();
+  const group = noteControl(page);
+  await group.getByRole("radio", { name: "Specific people" }).check();
+  await group.getByRole("checkbox", { name: "Alex · 000003" }).check();
+  await expect(group).toContainText(
+    "Alex · 000003 will be able to read this note.",
+  );
+  await group.getByRole("button", { name: "Save" }).click();
+  expect(await calls(page)).toContainEqual({
+    name: "saveNote",
+    args: [
+      README,
+      {
+        visibility: "members",
+        shared_with: ["00000000-0000-4000-8000-000000000003"],
+      },
+    ],
+  });
+  await open(page, "?twins=1&tab=shared");
+  const list = page.getByRole("navigation", { name: "Notes" });
+  await expect(
+    list.getByRole("heading", { name: "Alex · 000002" }),
+  ).toBeVisible();
+  await expect(
+    list.getByRole("heading", { name: "Alex · 000003" }),
+  ).toBeVisible();
+});
+
+test("revision history compares an edit and restores a private copy", async ({
+  page,
+}) => {
+  await open(page, `?note=${README}`);
+  await moreButton(page).click();
+  await page.getByRole("button", { name: "Revision history" }).click();
+  const dialog = page.getByRole("dialog", { name: "Revision history" });
+  await expect(dialog).toContainText("Revision 2");
+  await expect(dialog.locator("del")).toContainText("Before");
+  await dialog.getByRole("button", { name: "Older" }).click();
+  await expect(dialog).toContainText("Revision 1");
+  await dialog.getByRole("button", { name: "Restore private copy" }).click();
+  await expect(dialog).toContainText("Private copy restored");
+  expect(await calls(page)).toEqual([
+    { name: "restore", args: [README, false, 1] },
+  ]);
+});
+
+test("the deletion preview lists consequences and the archive is reachable without opening another note", async ({
+  page,
+}) => {
+  await open(page, `?note=${README}`);
+  await askDelete(page);
+  await expect(preview(page)).toContainText("Plan.pdf");
+  await expect(preview(page)).toContainText("Ahmed");
+  await expect(
+    preview(page).getByRole("checkbox", { name: /30 days/ }),
+  ).toBeChecked();
+  await page.waitForTimeout(600);
+  await deleteButton(page).click();
+  await expect(status(page)).toHaveText(DELETED);
+  await page.getByRole("button", { name: "Recently deleted" }).click();
+  const dialog = page.getByRole("dialog", { name: "Recently deleted" });
+  await dialog.getByRole("button", { name: /Readme/ }).click();
+  await dialog.getByRole("button", { name: "Restore private copy" }).click();
+  await expect(dialog).toContainText("Private copy restored");
 });

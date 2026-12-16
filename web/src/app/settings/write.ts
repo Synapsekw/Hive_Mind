@@ -1,3 +1,4 @@
+import type { Approval } from "../../settings/syncReview";
 // What the settings server actions do, given a client signed in as the person. Each checks its
 // arguments before any call and lets the database decide: `create_agent`, `revoke_agent`,
 // `invite_member` and `revoke_invitation` refuse an agent, someone else's workspace or agent,
@@ -107,11 +108,36 @@ function syncKeyOf(data: unknown): string | null {
 export async function createSyncKeyIn(
   db: Db,
   workspaceId: unknown,
+  expected: string | null = null,
+  adopt: Approval[] = [],
 ): Promise<Created> {
-  if (!isUuid(workspaceId)) return NOT_CREATED;
+  if (
+    !isUuid(workspaceId) ||
+    (expected !== null && !isUuid(expected)) ||
+    !Array.isArray(adopt) ||
+    adopt.length > 2000 ||
+    adopt.some(
+      (a) =>
+        !a ||
+        !isUuid(a.id) ||
+        typeof a.path !== "string" ||
+        a.path.length > 8000 ||
+        !Number.isSafeInteger(a.version) ||
+        typeof a.sha256 !== "string" ||
+        !/^[a-f0-9]{64}$/.test(a.sha256),
+    )
+  )
+    return NOT_CREATED;
   if (!(await signedIn(db))) return NOT_CREATED;
   const res = (await db.rpc("create_sync_key", {
     p_workspace: workspaceId,
+    p_expected: expected,
+    p_adopt: adopt.map(({ path, id, version, sha256 }) => ({
+      path,
+      id,
+      version,
+      sha256,
+    })),
   })) as Res;
   if (failed("create_sync_key", res)) return NOT_CREATED;
   const token = syncKeyOf(res.data);

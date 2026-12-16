@@ -32,9 +32,11 @@ export function HistoryView({
   lit,
   onPick,
   initialDay,
+  unavailable,
 }: {
   model: MapModel;
   writes: MapWrites;
+  unavailable?: boolean;
   now: number;
   lit: boolean[];
   onPick: (i: number) => void;
@@ -86,9 +88,16 @@ export function HistoryView({
           <div>
             <h1>{archive ? "Items by creation date" : "Writes over time"}</h1>
             <p>
-              {archive
-                ? "Choose a month to see notes and files."
-                : "Choose a day to see what changed."}
+              {unavailable ? (
+                <button type="button" onClick={() => location.reload()}>
+                  Write history unavailable · Retry
+                </button>
+              ) : archive ? (
+                "Choose a month to see notes and files."
+              ) : (
+                "Choose a day to see what changed."
+              )}{" "}
+              · UTC
             </p>
           </div>
           <div role="group" aria-label="Time range" className={s.ranges}>

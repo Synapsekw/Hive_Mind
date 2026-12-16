@@ -1,4 +1,5 @@
 "use server";
+import { inCurrentHive } from "../current-target";
 
 // The vault's writes, and the one read that opens a note, as server actions. These are public
 // HTTP endpoints: each one signs in as the person behind the session cookie (never a service
@@ -8,6 +9,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ImportNote } from "../../import/plan";
 import type {
+  Review,
+  Decision,
   BatchResult,
   ConnectResult,
   WorkspaceMade,
@@ -22,14 +25,24 @@ import type {
 } from "../../vault/types";
 import { attachBatchIn } from "./attach";
 import { connectBatchIn } from "./connect";
-import { createImportWorkspaceIn, importBatchIn } from "./import";
+import { ownHive } from "../own-hive";
+import {
+  createImportWorkspaceIn,
+  reviewBatchIn,
+  importBatchIn,
+} from "./import";
 import { openNoteIn } from "./load-vault";
 import {
   addTopicIn,
   deleteNoteIn,
+  deletePreviewIn,
+  historyIn,
+  recentlyDeletedIn,
+  restoreIn,
   detachTopicIn,
   previewIn,
   releaseIn,
+  reviewIn,
   saveFolderIn,
   saveNoteIn,
   unlinkIn,
@@ -53,7 +66,15 @@ async function withSession<T>(
  * of reloading the page.
  */
 export async function openNote(id: string): Promise<OpenAnswer> {
-  return withSession<OpenAnswer>({ ok: false }, (db) => openNoteIn(db, id));
+  return withSession<OpenAnswer>({ ok: false }, async (db) => {
+    return openNoteIn(db, id, async (hive) => {
+      try {
+        await db.rpc("touch_memory", { p_hive: hive, p_note: id });
+      } catch {
+        /* Activity is optional. */
+      }
+    });
+  });
 }
 
 export async function saveNote(
@@ -61,7 +82,7 @@ export async function saveNote(
   choice: unknown,
 ): Promise<Result> {
   return withSession<Result>({ ok: false }, (db) =>
-    saveNoteIn(db, noteId, choice),
+    inCurrentHive(db, "notes", noteId, () => saveNoteIn(db, noteId, choice)),
   );
 }
 
@@ -71,20 +92,54 @@ export async function saveFolder(
   choice: unknown,
 ): Promise<Result> {
   return withSession<Result>({ ok: false }, (db) =>
-    saveFolderIn(db, workspaceId, path, choice),
+    inCurrentHive(db, "workspaces", workspaceId, () =>
+      saveFolderIn(db, workspaceId, path, choice),
+    ),
   );
 }
 
-export async function release(noteId: string): Promise<Result> {
-  return withSession<Result>({ ok: false }, (db) => releaseIn(db, noteId));
+export async function reviewNote(noteId: string) {
+  return withSession(null, (db) => reviewIn(db, noteId));
+}
+export async function release(noteId: string, token: string): Promise<Result> {
+  return withSession<Result>({ ok: false }, (db) =>
+    releaseIn(db, noteId, token),
+  );
 }
 
-export async function deleteNote(noteId: string): Promise<Result> {
-  return withSession<Result>({ ok: false }, (db) => deleteNoteIn(db, noteId));
+export async function deletePreview(id: string) {
+  return withSession(null, (db) => deletePreviewIn(db, id));
+}
+export async function recentlyDeleted(
+  workspace: string,
+  after: import("../../vault/types").ArchivedNote | null,
+) {
+  return withSession(null, (db) => recentlyDeletedIn(db, workspace, after));
+}
+export async function history(
+  id: string,
+  archived: boolean,
+  version: number | null,
+) {
+  return withSession(null, (db) => historyIn(db, id, archived, version));
+}
+export async function restore(id: string, archived: boolean, version: number) {
+  return withSession(null, (db) => restoreIn(db, id, archived, version));
+}
+export async function deleteNote(
+  noteId: string,
+  token: string,
+  keep: boolean,
+): Promise<Result> {
+  return withSession<Result>({ ok: false }, (db) =>
+    deleteNoteIn(db, noteId, token, keep),
+  );
 }
 
 export async function unlink(linkId: string): Promise<Result> {
-  return withSession<Result>({ ok: false }, (db) => unlinkIn(db, linkId));
+  return withSession<Result>({ ok: false }, (db) =>
+    inCurrentHive(db, "links", linkId, () => unlinkIn(db, linkId)),
+  );
 }
 
 export async function detachTopic(
@@ -92,7 +147,9 @@ export async function detachTopic(
   topicId: string,
 ): Promise<Result> {
   return withSession<Result>({ ok: false }, (db) =>
-    detachTopicIn(db, noteId, topicId),
+    inCurrentHive(db, "notes", noteId, () =>
+      detachTopicIn(db, noteId, topicId),
+    ),
   );
 }
 
@@ -101,7 +158,7 @@ export async function addTopic(
   topicId: string,
 ): Promise<TopicChange> {
   return withSession<TopicChange>({ ok: false, reason: "failed" }, (db) =>
-    addTopicIn(db, noteId, topicId),
+    inCurrentHive(db, "notes", noteId, () => addTopicIn(db, noteId, topicId)),
   );
 }
 
@@ -123,8 +180,12 @@ export async function createImportWorkspace(
   hiveId: string,
   name: string,
 ): Promise<WorkspaceMade> {
-  return withSession<WorkspaceMade>({ ok: false, reason: "failed" }, (db) =>
-    createImportWorkspaceIn(db, hiveId, name),
+  return withSession<WorkspaceMade>(
+    { ok: false, reason: "failed" },
+    async (db) =>
+      (await activeImportHive(db, hiveId))
+        ? createImportWorkspaceIn(db, hiveId, name)
+        : { ok: false, reason: "failed" },
   );
 }
 
@@ -132,12 +193,31 @@ export async function createImportWorkspace(
  * One batch of a folder import: at most 25 notes and 3 MB, checked again in `import.ts`
  * whatever the browser checked. The hive and the member come from the workspace's own row.
  */
-export async function importBatch(
+async function activeImportHive(db: SupabaseClient, hiveId: string) {
+  const hive = await ownHive(db);
+  return hive && hive !== "error" && hive.id === hiveId;
+}
+export async function reviewBatch(
+  hiveId: string,
   workspaceId: string,
   notes: ImportNote[],
+): Promise<Review[] | null> {
+  return withSession<Review[] | null>(null, async (db) =>
+    (await activeImportHive(db, hiveId))
+      ? reviewBatchIn(db, workspaceId, notes, hiveId)
+      : null,
+  );
+}
+
+export async function importBatch(
+  hiveId: string,
+  workspaceId: string,
+  notes: (ImportNote & Partial<Decision>)[],
 ): Promise<BatchResult> {
-  return withSession<BatchResult>({ ok: false }, (db) =>
-    importBatchIn(db, workspaceId, notes),
+  return withSession<BatchResult>({ ok: false }, async (db) =>
+    (await activeImportHive(db, hiveId))
+      ? importBatchIn(db, workspaceId, notes, hiveId)
+      : { ok: false },
   );
 }
 
@@ -150,7 +230,9 @@ export async function connectWikiLinks(
   after: string | null,
 ): Promise<ConnectResult> {
   return withSession<ConnectResult>({ ok: false }, (db) =>
-    connectBatchIn(db, workspaceId, after),
+    inCurrentHive(db, "workspaces", workspaceId, () =>
+      connectBatchIn(db, workspaceId, after),
+    ),
   );
 }
 
@@ -164,6 +246,8 @@ export async function attachTopics(
   after: string | null,
 ): Promise<AttachResult> {
   return withSession<AttachResult>({ ok: false }, (db) =>
-    attachBatchIn(db, workspaceId, after),
+    inCurrentHive(db, "workspaces", workspaceId, () =>
+      attachBatchIn(db, workspaceId, after),
+    ),
   );
 }

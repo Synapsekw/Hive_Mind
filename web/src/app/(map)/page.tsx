@@ -11,7 +11,11 @@ import { Refresher } from "../Refresher";
 // Reads the session cookie, so never prerendered.
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ start?: string; note?: string }>;
+}) {
   const db = await createServerSupabase();
   const [result, inbox] = await Promise.all([loadMap(db), loadInboxCount(db)]);
 
@@ -19,7 +23,8 @@ export default async function Home() {
     // Invited, but not a member until they press Join: on to the page that asks. `/join` only
     // leads back here once a hive was joined, so this cannot loop. `redirect` works by
     // throwing: keep it outside any try/catch.
-    const to = await afterNoHive(db);
+    const to =
+      (await searchParams).start === "1" ? null : await afterNoHive(db);
     if (to) redirect(to);
     // The sentence and, where a hive can be started, the New hive form.
     return <NoHive />;
@@ -35,6 +40,8 @@ export default async function Home() {
         now={Date.now()}
         inbox={inbox}
         writes={result.writes}
+        historyUnavailable={result.historyUnavailable}
+        initialNote={(await searchParams).note}
       />
     </>
   );

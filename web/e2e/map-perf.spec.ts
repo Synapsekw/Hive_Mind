@@ -47,7 +47,7 @@ test("switching the arrangement at 5,000 items stays smooth", async ({
   expect(f.length).toBeGreaterThan(10);
   expect(p95).toBeLessThan(34);
   // A freeze at the click is one long frame, which the p95 alone does not see.
-  expect(longest).toBeLessThan(1000);
+  expect(longest).toBeLessThan(500);
 });
 
 test("switching Rings to Timeline at 5,000 items stays smooth", async ({
@@ -62,5 +62,5 @@ test("switching Rings to Timeline at 5,000 items stays smooth", async ({
   );
   expect(f.length).toBeGreaterThan(10);
   expect(p95).toBeLessThan(34);
-  expect(longest).toBeLessThan(1000);
+  expect(longest).toBeLessThan(500);
 });

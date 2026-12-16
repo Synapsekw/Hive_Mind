@@ -24,6 +24,8 @@ const Markdown = dynamic(() =>
 );
 
 export function WheelReader({
+  opened,
+  setOpened,
   reader,
   model,
   now,
@@ -42,11 +44,12 @@ export function WheelReader({
   now: number;
   camera: RefObject<CameraApi | null>;
   onChoose: (i: number) => void;
+  opened: string | null;
+  setOpened: (s: string | null) => void;
   group: string;
   expanded: boolean;
   onExpand: () => void;
 }) {
-  const [opened, setOpened] = useState<string | null>(null);
   const readButton = useRef<HTMLButtonElement>(null);
   const overlay = useRef<HTMLElement>(null);
   const [byGroup, setByGroup] = useState(false);
@@ -60,7 +63,9 @@ export function WheelReader({
       ? node.kind + ":" + node.id
       : null;
   const reading = itemKey !== null && opened === itemKey;
-  if (opened !== null && !reading) setOpened(null);
+  useEffect(() => {
+    if (opened !== null && !reading) setOpened(null);
+  }, [opened, reading, setOpened]);
   const close = () => {
     setOpened(null);
     readButton.current?.focus();
@@ -349,7 +354,7 @@ function Download({ id }: { id: string }) {
   );
 }
 
-function FileBody({
+export function FileBody({
   id,
   name,
   folder,
@@ -403,7 +408,7 @@ function FileBody({
 
 // Mounted for a single explicit read. Remounting on note or version change
 // discards the previous body immediately, even if its request is still pending.
-function NoteBody({
+export function NoteBody({
   id,
   demo,
   folder,
@@ -412,13 +417,18 @@ function NoteBody({
   demo: boolean;
   folder?: string;
 }) {
+  const [attempt, retry] = useState(0);
+  const [failure, fail] = useState(false);
   const [result, setResult] = useState<{ body: string; cut: boolean } | null>();
   useEffect(() => {
     if (demo) return;
     let active = true;
+    setResult(undefined);
+    fail(false);
     openNote(id).then(
       (res) => {
         if (!active) return;
+        fail(!res.ok);
         const note = res.ok && res.open;
         setResult(
           note && "body" in note && note.note.id === id
@@ -427,13 +437,16 @@ function NoteBody({
         );
       },
       () => {
-        if (active) setResult(null);
+        if (active) {
+          fail(true);
+          setResult(null);
+        }
       },
     );
     return () => {
       active = false;
     };
-  }, [id, demo]);
+  }, [id, demo, attempt]);
   return (
     <>
       {demo ? (
@@ -452,7 +465,16 @@ function NoteBody({
       ) : result === undefined ? (
         <p role="status">Opening note…</p>
       ) : !result ? (
-        <p role="status">This note is unavailable.</p>
+        <p role="status">
+          {failure ? (
+            <>
+              Couldn’t load the note.{" "}
+              <button onClick={() => retry((n) => n + 1)}>Retry</button>
+            </>
+          ) : (
+            "This note is unavailable."
+          )}
+        </p>
       ) : (
         <>
           {result.body ? (

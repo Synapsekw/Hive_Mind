@@ -38,7 +38,7 @@ export const DotList = memo(function DotList({
     const nodes = buttons.current;
     const prev = previous.current;
     const rebuild = prev?.model !== model;
-    const labels = ariaLabels(model);
+    const labels = rebuild ? ariaLabels(model) : [];
     const fresh = document.createDocumentFragment();
     while (nodes.length > model.nodes.length)
       nodes.pop()!.parentElement!.remove();
@@ -57,9 +57,11 @@ export const DotList = memo(function DotList({
       }
       if (rebuild) {
         // Only the model's safe, plain-text label can reach the accessible name.
-        button.setAttribute("aria-label", labels[i]!);
-        button.dataset.kind = n.kind;
-        button.dataset.topic = String(n.topic);
+        if (button.getAttribute("aria-label") !== labels[i])
+          button.setAttribute("aria-label", labels[i]!);
+        if (button.dataset.kind !== n.kind) button.dataset.kind = n.kind;
+        if (button.dataset.topic !== String(n.topic))
+          button.dataset.topic = String(n.topic);
         button.toggleAttribute("data-locked", n.locked);
       }
       if (rebuild || prev?.pos !== pos) {
@@ -69,7 +71,12 @@ export const DotList = memo(function DotList({
       }
       if (rebuild || lit[i] !== prev?.lit[i])
         button.toggleAttribute("data-lit", !!lit[i]);
-      if (rebuild || i === sel || i === prev?.sel)
+      if (
+        !prev ||
+        i === sel ||
+        i === prev?.sel ||
+        !button.hasAttribute("aria-pressed")
+      )
         button.setAttribute("aria-pressed", String(i === sel));
     }
     if (fresh.firstChild) ul.append(fresh);

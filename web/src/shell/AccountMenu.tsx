@@ -110,6 +110,15 @@ export function AccountMenu({
           >
             <span className={s.menuLabel}>Settings</span>
           </Link>
+          {account && !walkthrough && (
+            <Link
+              href="/account/password"
+              className={s.menuItem}
+              onClick={() => close(false)}
+            >
+              Set or change password
+            </Link>
+          )}
           <form method="post" action="/auth/signout" className={s.signOutForm}>
             <button type="submit" className={s.menuItem}>
               <span className={s.menuLabel}>Sign out</span>

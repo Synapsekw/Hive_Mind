@@ -10,6 +10,14 @@ import type {
   SharePreview,
   TopicChange,
 } from "../../vault/types";
+import type { ArchivedNote, DeletePlan, HistoryEntry } from "../../vault/types";
+import {
+  parseReview,
+  validToken,
+  reviewFiles,
+  revision,
+  type Review,
+} from "../../inbox/review";
 import { ownHive } from "../own-hive";
 import { cleanChoice, cleanPath, isUuid, othersIn } from "./validate";
 
@@ -128,45 +136,216 @@ export async function saveFolderIn(
   return changed(res) ? YES : NO;
 }
 
-export async function releaseIn(db: Db, noteId: unknown): Promise<Result> {
-  if (!isUuid(noteId)) return NO;
-  if (!(await userId(db))) return NO;
-  const res = (await db
-    .from("notes")
-    .update({ quarantined: false })
-    .eq("id", noteId)
-    .select("id")) as Res;
-  if (failed("release", res)) return NO;
-  return changed(res) ? YES : NO;
+export async function reviewIn(
+  db: Db,
+  noteId: unknown,
+): Promise<Review | null> {
+  if (!isUuid(noteId)) return null;
+  const uid = await userId(db);
+  if (!uid) return null;
+  const hive = await ownHive(db, uid);
+  if (!hive || hive === "error") return null;
+  const res = await db.rpc("note_review", { p_note: noteId });
+  return res.error ? null : parseReview(res.data, noteId, hive.id);
 }
 
-/** True when the answer is the one row asked for and nothing else. */
-function onlyRow(res: Res, id: string): boolean {
-  if (res.error || !Array.isArray(res.data) || res.data.length !== 1)
-    return false;
-  const row: unknown = res.data[0];
-  return (
-    typeof row === "object" &&
-    row !== null &&
-    (row as { id?: unknown }).id === id
-  );
+export async function releaseIn(
+  db: Db,
+  noteId: unknown,
+  token: unknown,
+): Promise<Result> {
+  if (!isUuid(noteId) || !validToken(token)) return NO;
+  const uid = await userId(db);
+  if (!uid) return NO;
+  const hive = await ownHive(db, uid);
+  if (!hive || hive === "error") return NO;
+  const res = await db.rpc("release_review", {
+    p_note: noteId,
+    p_token: token,
+    p_hive: hive.id,
+  });
+  return !res.error && Number.isSafeInteger(res.data) && res.data > 0
+    ? YES
+    : NO;
 }
 
-// Row-level security lets only the note's owner, signed in as a person, delete it; for anyone
-// else the delete matches no row. Nothing here says who may.
-export async function deleteNoteIn(db: Db, noteId: unknown): Promise<Result> {
-  if (!isUuid(noteId)) return NO;
-  // The database answers a uuid in lower case, however it was asked: ask in lower case too, so
-  // the row that comes back is compared with the id as the database writes it.
+async function currentHive(db: Db): Promise<string | null> {
+  const user = await userId(db);
+  if (!user) return null;
+  const hive = await ownHive(db, user);
+  return hive && hive !== "error" ? hive.id : null;
+}
+const positive = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+export async function deletePreviewIn(
+  db: Db,
+  id: unknown,
+): Promise<DeletePlan | null> {
+  if (!isUuid(id)) return null;
+  const hive = await currentHive(db);
+  if (!hive) return null;
+  const { data, error } = await db.rpc("delete_preview", {
+    p_hive: hive,
+    p_note: id,
+  });
+  if (
+    error ||
+    !data ||
+    data.id !== id.toLowerCase() ||
+    !validToken(data.token) ||
+    typeof data.title !== "string" ||
+    typeof data.path !== "string" ||
+    !positive(data.versions) ||
+    !Number.isSafeInteger(data.references) ||
+    data.references < 0 ||
+    !Array.isArray(data.links)
+  )
+    return null;
+  const files = reviewFiles(data.files);
+  if (!files) return null;
+  const links: DeletePlan["links"] = [];
+  for (const link of data.links) {
+    if (
+      !link ||
+      typeof link.name !== "string" ||
+      !["accepted", "proposed"].includes(link.status)
+    )
+      return null;
+    links.push({ name: link.name, status: link.status });
+  }
+  return {
+    id,
+    path: data.path,
+    title: data.title,
+    links,
+    files,
+    references: data.references,
+    versions: data.versions,
+    token: data.token,
+  };
+}
+
+export async function deleteNoteIn(
+  db: Db,
+  noteId: unknown,
+  token: unknown,
+  keep: unknown,
+): Promise<Result> {
+  if (!isUuid(noteId) || !validToken(token) || typeof keep !== "boolean")
+    return NO;
   const id = noteId.toLowerCase();
-  if (!(await userId(db))) return NO;
-  const res = (await db
-    .from("notes")
-    .delete()
-    .eq("id", id)
-    .select("id")) as Res;
-  if (failed("deleteNote", res)) return NO;
-  return onlyRow(res, id) ? YES : NO;
+  const hive = await currentHive(db);
+  if (!hive) return NO;
+  const res = await db.rpc("delete_reviewed_note", {
+    p_note: id,
+    p_hive: hive,
+    p_token: token,
+    p_keep: keep,
+  });
+  return !failed("deleteNote", res) && res.data === id ? YES : NO;
+}
+
+export async function recentlyDeletedIn(
+  db: Db,
+  workspace: unknown,
+  after: ArchivedNote | null,
+): Promise<ArchivedNote[] | null> {
+  if (
+    !isUuid(workspace) ||
+    (after !== null &&
+      (!after ||
+        !isUuid(after.id) ||
+        typeof after.expires !== "string" ||
+        !Number.isFinite(Date.parse(after.expires))))
+  )
+    return null;
+  const hive = await currentHive(db);
+  if (!hive) return null;
+  const { data, error } = await db.rpc("recently_deleted", {
+    p_hive: hive,
+    p_workspace: workspace,
+    p_before: after?.expires ?? null,
+    p_cursor: after?.id ?? null,
+  });
+  if (error || !Array.isArray(data) || data.length > 50) return null;
+  const rows: ArchivedNote[] = [];
+  for (const x of data) {
+    if (
+      !x ||
+      !isUuid(x.id) ||
+      !positive(x.latest) ||
+      typeof x.title !== "string" ||
+      typeof x.expires !== "string" ||
+      !Number.isFinite(Date.parse(x.expires))
+    )
+      return null;
+    rows.push({
+      id: x.id,
+      title: x.title,
+      expires: x.expires,
+      latest: x.latest,
+    });
+  }
+  return rows;
+}
+
+export async function historyIn(
+  db: Db,
+  id: unknown,
+  archived: unknown,
+  version: unknown,
+): Promise<HistoryEntry | null> {
+  if (
+    !isUuid(id) ||
+    typeof archived !== "boolean" ||
+    !(version === null || positive(version))
+  )
+    return null;
+  const hive = await currentHive(db);
+  if (!hive) return null;
+  const { data, error } = await db.rpc("recovery_version", {
+    p_hive: hive,
+    p_source: id,
+    p_archived: archived,
+    p_version: version,
+  });
+  if (error || !data || typeof data.proposed?.held !== "boolean") return null;
+  const proposed = revision(data.proposed),
+    previous = revision(data.previous);
+  if (
+    !proposed ||
+    (version !== null && proposed.version !== version) ||
+    (data.previous !== null && !previous) ||
+    (data.newer !== null &&
+      (!positive(data.newer) || data.newer <= proposed.version)) ||
+    (previous && previous.version >= proposed.version)
+  )
+    return null;
+  return {
+    proposed: { ...proposed, held: data.proposed.held },
+    previous,
+    newer: data.newer,
+  };
+}
+
+export async function restoreIn(
+  db: Db,
+  id: unknown,
+  archived: unknown,
+  version: unknown,
+): Promise<string | null> {
+  if (!isUuid(id) || typeof archived !== "boolean" || !positive(version))
+    return null;
+  const hive = await currentHive(db);
+  if (!hive) return null;
+  const { data, error } = await db.rpc("restore_private_copy", {
+    p_hive: hive,
+    p_source: id,
+    p_archived: archived,
+    p_version: version,
+  });
+  return !error && isUuid(data) && data !== id.toLowerCase() ? data : null;
 }
 
 // The database decides who may end a link (an owner of one of its two notes, as a person) and

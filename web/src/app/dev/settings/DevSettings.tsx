@@ -108,6 +108,10 @@ export function DevSettings({
   useEffect(() => {
     const stored = sessionStorage.getItem(CLOSING);
     if (stored !== null) setClosing(stored === "1");
+    document.documentElement.dataset.settingsReady = "";
+    return () => {
+      delete document.documentElement.dataset.settingsReady;
+    };
   }, []);
 
   const cancelHiveDeletion = async () => {
@@ -155,28 +159,36 @@ export function DevSettings({
       }));
       return { ok: true };
     },
-    createSyncKey: async (workspaceId) => {
-      record("createSyncKey", [workspaceId]);
+    syncInventory: async (workspaceId) => {
+      const workspace = data.workspaces.find((w) => w.id === workspaceId);
+      if (!workspace || fail) return null;
+      return {
+        workspaceId,
+        name: workspace.name,
+        keyId: null,
+        activeId:
+          data.syncKeys.find(
+            (k) => k.workspaceId === workspaceId && k.status === "active",
+          )?.id ?? null,
+        items: [
+          {
+            path: "Cloud.md",
+            sha256: null,
+            managed: false,
+            id: idOf("d", 14),
+            version: 1,
+            generated: false,
+            home: null,
+            retained: false,
+          },
+        ],
+      };
+    },
+    createSyncKey: async (workspaceId, _expected, adopt = []) => {
+      record("createSyncKey", [workspaceId, ...adopt.map((item) => item.path)]);
       await wait(slow ? SLOW_WAIT : WAIT);
       if (fail) return { ok: false };
-      // As the database does: the workspace's live key is revoked as the new one is made.
-      setData((d) => ({
-        ...d,
-        syncKeys: [
-          {
-            id: idOf("d", 50 + d.syncKeys.length),
-            workspaceId,
-            createdAt: new Date(now).toISOString(),
-            lastUsedAt: null,
-            status: "active",
-          },
-          ...d.syncKeys.map((k) =>
-            k.workspaceId === workspaceId && k.status === "active"
-              ? { ...k, status: "revoked" as const }
-              : k,
-          ),
-        ],
-      }));
+      // A generated key is a draft until the helper confirms local setup.
       return { ok: true, token: DEV_SYNC_KEY };
     },
     revokeSyncKey: async (id) => {

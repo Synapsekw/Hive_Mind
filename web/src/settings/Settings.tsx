@@ -18,6 +18,7 @@ import { AgentsTab } from "./AgentsTab";
 import { HiveTab } from "./HiveTab";
 import { PeopleTab } from "./PeopleTab";
 import { SyncTab } from "./SyncTab";
+import type { StartSync } from "./DesktopSync";
 import { getDesktop, keyToRevoke, type HiveDesktop } from "./desktop";
 import { TokenDialog } from "./TokenDialog";
 import { Topics } from "./Topics";
@@ -120,6 +121,7 @@ export function Settings({
     token: string;
     name: string;
     variant: "agent" | "sync";
+    provider?: string;
     /** The workspace a sync key was made for, where the focus returns. */
     workspaceId?: string;
   } | null>(null);
@@ -286,7 +288,12 @@ export function Settings({
       return false;
     }
     setOpen(null);
-    setFresh({ token: answer.token, name: input.name, variant: "agent" });
+    setFresh({
+      token: answer.token,
+      name: input.name,
+      variant: "agent",
+      provider: input.provider,
+    });
     return true;
   }
 
@@ -300,7 +307,12 @@ export function Settings({
     setSaid("");
     let answer: Created = { ok: false };
     try {
-      answer = await actions.createSyncKey(workspaceId);
+      answer = await actions.createSyncKey(
+        workspaceId,
+        syncKeys.find(
+          (k) => k.workspaceId === workspaceId && k.status === "active",
+        )?.id ?? null,
+      );
     } catch {
       answer = { ok: false };
     }
@@ -319,20 +331,20 @@ export function Settings({
     setFresh({ token: answer.token, name: "", variant: "sync", workspaceId });
   }
 
-  /**
-   * Makes a key and hands it straight to the Mac app. It is never put in state or drawn. Making
-   * it replaces the workspace's key on the server, so a Mac that does not take it is no longer
-   * syncing, and the words say so. (The app itself tries a sign-in that could not reach the hive
-   * once more before answering "unreachable".)
-   */
-  async function startDesktop(workspaceId: string) {
+  /** A reviewed folder gets a staged key. Only the Mac can activate it after storage. */
+  async function startDesktop({
+    workspaceId,
+    expected,
+    adopt,
+    previewId,
+  }: StartSync) {
     if (!desktop || running.current) return;
     running.current = true;
     setBusy("desktop");
     setDesktopMessage(null);
     let token: string | null = null;
     try {
-      const answer = await actions.createSyncKey(workspaceId);
+      const answer = await actions.createSyncKey(workspaceId, expected, adopt);
       if (
         answer.ok === true &&
         typeof answer.token === "string" &&
@@ -346,7 +358,9 @@ export function Settings({
     if (token === null) failure = startMessage("no-key");
     else
       failure = startMessage(
-        await desktop.saveKey(token, workspaceId).catch(() => "threw" as const),
+        await desktop
+          .saveKey(token, workspaceId, previewId)
+          .catch(() => "threw" as const),
       );
     running.current = false;
     setBusy(null);
@@ -419,7 +433,7 @@ export function Settings({
       sync && fresh?.workspaceId
         ? { row: fresh.workspaceId, pick: "revoke" }
         : { button: "connect" };
-    setSaid(sync ? SYNC_MADE_SAID : "Agent connected.");
+    setSaid(sync ? SYNC_MADE_SAID : "Token created. Waiting for verification.");
     if (!held.current) {
       router.refresh();
       return;
@@ -719,7 +733,8 @@ export function Settings({
                 desktop={desktop}
                 desktopBusy={busy === "desktop"}
                 desktopMessage={desktopMessage}
-                onDesktopStart={(id) => void startDesktop(id)}
+                inventory={actions.syncInventory}
+                onDesktopStart={(request) => void startDesktop(request)}
                 onDesktopStop={() => void stopDesktop()}
               />
             </section>
@@ -778,6 +793,7 @@ export function Settings({
         <TokenDialog
           token={fresh.token}
           agentName={fresh.name}
+          provider={fresh.provider}
           variant={fresh.variant}
           onDone={done}
         />
