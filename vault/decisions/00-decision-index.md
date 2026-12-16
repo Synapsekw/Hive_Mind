@@ -1,14 +1,14 @@
 ---
 type: index
 status: active
-last-updated: 2026-11-22
+last-updated: 2026-12-16
 tags: [project/hive-mind, adr, index]
 ---
 
 # Decision and gotcha index
 
 One line each. Two separate sequences: `decision-NN` and `gotcha-NN`. Before minting a new one,
-take the **next free number** (decision **13**, gotcha **07**) and add a row here. Never rename
+take the **next free number** (decision **24**, gotcha **14**) and add a row here. Never rename
 an existing file.
 
 ## Product and sharing model
@@ -32,6 +32,7 @@ an existing file.
 - **D13** [[2026-11-22-decision-13-keystone-glass-look-with-themes]] — Keystone glass look, 17 themes, light mode, theme-driven dot colours (superseded by D16)
 - **D16** [[2026-11-24-decision-16-eight-hand-tuned-themes-replace-keystone-glass]] — eight hand-tuned themes on flat surfaces replace the generated set; no mode, reach or dot-colour switches (superseded by D17)
 - **D17** [[2026-12-15-decision-17-one-glass-look-with-accent-themes]] — one grey glass look for every page, seven accent-only themes, Rings as the instrument ring, a zoomed-in level with seven panels
+- **D23** [[2026-12-16-decision-23-desktop-workspace-and-sync]] — open the cloud workspace first and manage Mac capture under Settings → Sync
 
 ## Workflow
 

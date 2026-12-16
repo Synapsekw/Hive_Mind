@@ -9,6 +9,7 @@ related:
   [
     "[[2026-12-16-1711-private-mac-capture-preview]]",
     "[[2026-12-16-gotcha-13-codex-background-turns]]",
+    "[[2026-12-16-2114-desktop-workspace-and-sync]]",
   ]
 ---
 

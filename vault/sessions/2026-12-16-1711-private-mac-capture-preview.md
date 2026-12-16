@@ -10,6 +10,7 @@ related:
     "[[2026-12-16-1626-mac-session-capture-pilot]]",
     "[[2026-12-16-gotcha-12-cowork-folder-access-and-hooks]]",
     "[[2026-12-16-1738-native-codex-project-capture]]",
+    "[[2026-12-16-2114-desktop-workspace-and-sync]]",
   ]
 ---
 
