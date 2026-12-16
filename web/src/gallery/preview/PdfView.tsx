@@ -5,7 +5,7 @@
 // annotation or text layer, so nothing in the file can be clicked, filled in or run.
 // ArrowLeft and ArrowRight belong to the viewer (they move between files); PageUp and PageDown
 // move between pages here.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   drawPage,
   openPdf,
@@ -124,10 +124,12 @@ export function PdfView({
   blob,
   name,
   fitWidth,
+  fallback,
 }: {
   blob: Blob;
   name: string;
   fitWidth?: boolean;
+  fallback: ReactNode;
 }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [failed, setFailed] = useState(false);
@@ -202,12 +204,7 @@ export function PdfView({
       ?.scrollIntoView({ block: "nearest" });
   }, [strip, current]);
 
-  if (failed)
-    return (
-      <p role="alert" className={p.note}>
-        Couldn&apos;t draw this PDF.
-      </p>
-    );
+  if (failed) return fallback;
   if (!doc)
     return (
       <p role="status" className={p.note}>

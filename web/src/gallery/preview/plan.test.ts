@@ -96,3 +96,41 @@ describe("pdfThumbOf", () => {
     expect(pdfThumbOf(file({ kind: "image", thumb: "t" }))).toBe(false);
   });
 });
+
+it("plans a bounded static read for compatible document sources without PDF copies", () => {
+  for (const [kind, name] of [
+    ["slides", "Talk.PPTX"],
+    ["sheet", "Rates.xlsx"],
+    ["doc", "Report.docx"],
+    ["other", "charts.zip"],
+    ["other", "Brief.odt"],
+    ["other", "Charts.ods"],
+    ["other", "Talk.odp"],
+  ] as const) {
+    const original = file({ kind, name });
+    expect(fetchPlan(original, link({ kind }))).toEqual({
+      as: "source",
+      max: 8 * MB,
+    });
+    expect(fetchPlan({ ...original, size: 8 * MB + 1 }, link({ kind }))).toBe(
+      "too-big",
+    );
+    expect(fetchPlan(original, link({ kind, copy: "html" }))).toBeNull();
+  }
+  for (const [kind, name] of [
+    ["doc", "Report.rtf"],
+    ["other", "app.json"],
+    ["other", "list.tsv"],
+  ] as const) {
+    expect(
+      fetchPlan(file({ kind, name, size: 2 * MB }), link({ kind })),
+    ).toEqual({ as: "source", max: MB / 2 });
+  }
+  for (const name of ["bad.pdf", "page.htm", "sketch.svg", "binary.exe"])
+    expect(
+      fetchPlan(file({ kind: "other", name }), link({ kind: "other" })),
+    ).toBeNull();
+  expect(fetchPlan(file({ kind: "pdf", size: 26 * MB }), link({}))).toBe(
+    "too-big",
+  );
+});

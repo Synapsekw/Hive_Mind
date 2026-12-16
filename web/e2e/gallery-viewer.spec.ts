@@ -3,7 +3,7 @@ import { fixtureGallery } from "../src/gallery/fixture";
 import { applyFilters, DEFAULT_FILTERS } from "../src/gallery/filters";
 import type { GalleryFile } from "../src/gallery/types";
 
-// The v2 viewer over the dev gallery, with every file opening in the viewer (?every=1). PDFs,
+// The viewer over the dev gallery. PDFs,
 // CSV and Markdown open the samples under web/public/dev.
 const NOW = Date.UTC(2026, 10, 22, 12, 0, 0);
 const DATA = fixtureGallery(NOW);
@@ -12,7 +12,7 @@ const file = (name: string): GalleryFile =>
 const PROPOSAL = file("Proposal - Harbour Logistics v3.pdf");
 const CSV = file("pricing-tiers.csv"); // Ahmed's
 const NOTES = file("meeting-notes.md");
-const DECK = file("Kickoff deck - Harbour Logistics.pptx");
+const DRAWING = file("process-diagram.svg");
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const card = (page: Page, f: GalleryFile) =>
@@ -31,7 +31,7 @@ async function open(page: Page, query = "") {
   page.on("dialog", (d) => {
     throw new Error(`unexpected dialog: ${d.message()}`);
   });
-  await page.goto(`/dev/gallery?every=1${query}`, {
+  await page.goto(`/dev/gallery${query}`, {
     waitUntil: "networkidle",
   });
   await expect(page.getByRole("main", { name: "Gallery" })).toBeVisible();
@@ -109,18 +109,18 @@ test("Markdown opens as plain text and nothing in it runs", async ({
   await expect(dialog.locator("h1")).toHaveCount(0);
 });
 
-test("a 'PDF' that is really a web page shows the tile and Download", async ({
+test("a 'PDF' that is really a web page shows the summary and Download", async ({
   page,
 }) => {
-  await open(page, "&mislabel=1");
+  await open(page, "?mislabel=1");
   await view(page, PROPOSAL);
   const dialog = viewer(page, PROPOSAL);
   await expect(dialog).toContainText(
-    "No preview yet for this kind of file. Download to open it.",
+    "Couldn’t preview this file. Download to open it.",
   );
   await expect(dialog.locator("canvas, iframe, img")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Download" })).toHaveCount(
-    // The viewer's own and the tile's.
+    // The viewer's own and the summary's.
     2,
   );
   await expect(page.getByText("mislabelled page")).toHaveCount(0);
@@ -130,7 +130,7 @@ test("a 'PDF' that is really a web page shows the tile and Download", async ({
 test("the arrows move through the view; Escape returns to the card", async ({
   page,
 }) => {
-  await open(page, "&view=grid&scope=mine");
+  await open(page, "?view=grid&scope=mine");
   const mine = applyFilters(
     DATA.files,
     { ...DEFAULT_FILTERS, scope: "mine" },
@@ -153,13 +153,16 @@ test("the arrows move through the view; Escape returns to the card", async ({
   await expect(card(page, mine[1]!)).toBeFocused();
 });
 
-test("a deck shows its tile with Download and no canvas", async ({ page }) => {
+test("an unsupported file shows its own details with Download, without a link request", async ({
+  page,
+}) => {
   await open(page);
-  await view(page, DECK);
-  const dialog = viewer(page, DECK);
-  await expect(dialog).toContainText(
-    "No preview yet for this kind of file. Download to open it.",
-  );
+  await view(page, DRAWING);
+  const dialog = viewer(page, DRAWING);
+  const metadata = dialog.getByRole("group", { name: "File summary" });
+  await expect(metadata).toContainText("process-diagram");
+  await expect(metadata).toContainText(DRAWING.owner);
+  await expect(metadata).toContainText("38 KB");
   await expect(dialog.locator("canvas, iframe, img")).toHaveCount(0);
   const calls = await page.evaluate(() =>
     (window.__galleryCalls ?? []).filter((c) => c.name === "openFile"),
@@ -173,7 +176,7 @@ test("a deck shows its tile with Download and no canvas", async ({ page }) => {
         (window.__galleryCalls ?? []).filter((c) => c.name === "downloadFile"),
       ),
     )
-    .toEqual([{ name: "downloadFile", args: [DECK.id] }]);
+    .toEqual([{ name: "downloadFile", args: [DRAWING.id] }]);
 });
 
 test.describe("on a 2x screen", () => {
@@ -210,4 +213,22 @@ test.describe("on a 2x screen", () => {
     expect(Math.max(...sizes)).toBeGreaterThan(10_000_000);
     for (const px of sizes) expect(px).toBeLessThanOrEqual(16_000_000);
   });
+});
+
+test("an oversized file shows its summary without fetching bytes", async ({
+  page,
+}) => {
+  await open(page);
+  const scan = file("Site survey - full scan.pdf");
+  await view(page, scan);
+  const dialog = viewer(page, scan);
+  await expect(
+    dialog.getByRole("group", { name: "File summary" }),
+  ).toContainText("31 MB");
+  await expect(dialog.getByRole("status")).toContainText("Too big to preview");
+  expect(
+    await page.evaluate(() =>
+      (window.__galleryCalls ?? []).filter((c) => c.name === "openFile"),
+    ),
+  ).toEqual([]);
 });

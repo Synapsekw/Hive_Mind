@@ -250,6 +250,7 @@
 }
 
 .table {
+  min-width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 13px;
@@ -258,7 +259,7 @@
 
 .table th,
 .table td {
-  padding: 7px 14px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   white-space: nowrap;
@@ -368,4 +369,96 @@
 }
 .audio {
   width: min(480px, 100%);
+}
+
+.summary {
+  width: min(100%, 440px);
+  max-height: 100%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+.summary > [role="group"] {
+  flex: none;
+  height: auto;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+.sourceBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.sourceBar select {
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  font: inherit;
+}
+.reader {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.reader:focus-visible,
+.sourceBar select:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+.reader article,
+.code,
+.entries {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: clamp(18px, 4vw, 56px);
+  margin: 0 auto;
+  max-width: 800px;
+  font-size: 16px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.reader[data-source="slides"] article {
+  margin-bottom: 16px;
+  font-size: clamp(16px, 1.65vw, 24px);
+  line-height: 1.5;
+}
+.reader h3 {
+  margin: 0 0 1.5em;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.reader article > b {
+  display: block;
+  margin-bottom: 0.4em;
+  font-size: 1.25em;
+  font-weight: 600;
+  line-height: 1.6;
+  letter-spacing: -0.025em;
+}
+.entries,
+.code {
+  padding: 16px 24px;
+  font:
+    400 14px/1.6 var(--font-mono),
+    monospace;
+  list-style: none;
+  max-width: none;
+}
+.entries li {
+  padding: 10px 0;
+}
+.entries li + li {
+  border-top: 1px solid var(--line);
 }

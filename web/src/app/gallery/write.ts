@@ -5,7 +5,7 @@
 // sign or remove it and is never returned. Only an error's code and message are logged. Moving a
 // file's home note uses `gallery_move`, which checks the reviewed audiences and ownership.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { OFFICE } from "../../gallery/kind";
+import { canPreviewSource, OFFICE } from "../../gallery/kind";
 import type {
   MoveResult,
   Kind,
@@ -110,8 +110,8 @@ export async function openIn(db: Db, id: unknown): Promise<OpenLink | null> {
   if (!isUuid(id)) return null;
   const file = await readable(db, id);
   if (!file) return null;
-  // An Office file is shown only as its PDF copy, drawn like any PDF.
-  if (OFFICE.has(file.kind)) {
+  // Prefer the imported PDF, including for legacy Office formats.
+  if (OFFICE.has(file.kind) && file.copy) {
     if (file.copy?.as !== "pdf") return null;
     const url = await sign(db, file.copy.path);
     return url ? { url, kind: file.kind, copy: "pdf" } : null;
@@ -126,6 +126,12 @@ export async function openIn(db: Db, id: unknown): Promise<OpenLink | null> {
     return copy
       ? { url: saving(url, file.name), kind: "web", copy: "html" }
       : { url: saving(url, file.name), kind: "web" };
+  }
+  // Read supported document originals as data. Opening the URL itself must download
+  // the file, regardless of the MIME type a sender may have declared.
+  if (canPreviewSource(file)) {
+    const url = await sign(db, file.path);
+    return url ? { url: saving(url, file.name), kind: file.kind } : null;
   }
   // Video and audio play from the link. Their kind comes from the extension alone, whatever
   // type was declared, so the link carries the download disposition too: opened on its own it is

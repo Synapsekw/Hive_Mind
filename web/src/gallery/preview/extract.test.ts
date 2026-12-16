@@ -154,3 +154,64 @@ describe("extractFileText", () => {
     expect(await extractFileText(doc, packed)).toEqual(empty);
   });
 });
+
+it("reads ODF body text, slides and tabular values without revealing metadata or scripts", async () => {
+  for (const [name, content, expected] of [
+    [
+      "Notes.odt",
+      "<text:h>Memo</text:h><text:p>Light &amp; shade</text:p>",
+      "Memo\nLight & shade",
+    ],
+    [
+      "Slide.odp",
+      "<draw:page><text:p>Part 1</text:p></draw:page><draw:page><text:p>Part 2</text:p></draw:page>",
+      "Part 1\nPart 2",
+    ],
+    [
+      "Rates.ods",
+      "<table:table><table:table-row><table:table-cell><text:p>River</text:p></table:table-cell><table:table-cell><text:p>15</text:p></table:table-cell></table:table-row></table:table>",
+      "River\t15",
+    ],
+  ] as const) {
+    const bytes = await zip({
+      "meta.xml": "<text:p>secret</text:p>",
+      "content.xml":
+        "<office:document-content><office:scripts><text:p>hidden</text:p></office:scripts><office:body>" +
+        content +
+        "</office:body></office:document-content>",
+    });
+    expect((await extractFileText(file("other", name), bytes)).text).toBe(
+      expected,
+    );
+  }
+});
+
+it("extracts visible RTF words and ignores code, embedded data and formatting", async () => {
+  const doc = file("doc", "Contract.rtf");
+  const rtf = String.raw`{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\*\secret hidden}{\pict abc123}\b A \b0 river\par \u1052?\u1086?\u1089?\u1090? and caf\'e9}`;
+  expect((await extractFileText(doc, new Blob([rtf]))).text).toBe(
+    "A river\nМост and café",
+  );
+  expect(await extractFileText(doc, new Blob(["markup"]))).toEqual(empty);
+  expect(
+    await extractFileText(doc, new Blob([String.raw`{\rtf1\bin123 broken}`])),
+  ).toEqual(empty);
+});
+
+it("can separate slides and sheets for readers without changing legacy indexing", async () => {
+  const { archiveText } = await import("./archive");
+  const slides = await zip({
+    "ppt/slides/slide2.xml": "<a:p><a:t>Navigation</a:t></a:p>",
+    "ppt/slides/slide3.xml": "<a:p><a:t>Findings</a:t></a:p>",
+  });
+  expect(
+    (await archiveText("talk.pptx", slides, 1000, undefined, true)).text.trim(),
+  ).toBe("[Slide 2]\nNavigation\n[Slide 3]\nFindings");
+  const sheets = await zip({
+    "xl/worksheets/sheet1.xml":
+      '<row><c r="A1"><v>42</v></c><c r="C1"><v>50</v></c></row>',
+  });
+  expect(
+    (await archiveText("tax.xlsx", sheets, 1000, undefined, true)).text.trim(),
+  ).toBe("[Sheet 1]\n42\t\t50");
+});

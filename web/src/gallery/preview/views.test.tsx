@@ -53,3 +53,14 @@ describe("MediaView", () => {
     expect(audio).toMatch(/^<audio[^>]*\scontrols=""/);
   });
 });
+
+it("limits sparse and extremely wide tabular previews before padding any rows", async () => {
+  const { PreviewTable } = await import("./CsvView");
+  const html = renderToStaticMarkup(
+    <PreviewTable rows={[Array(1024).fill("col"), ["value"]]} />,
+  );
+  expect(html.match(/<th /g)?.length).toBeLessThanOrEqual(64);
+  expect(html.match(/<td/g)?.length).toBeLessThanOrEqual(64);
+  expect(html).toContain("64 columns");
+  expect(html).toContain("value");
+});

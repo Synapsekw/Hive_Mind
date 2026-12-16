@@ -10,12 +10,13 @@ type Extraction = {
   status: "ready" | "partial" | "unavailable";
 };
 const UNAVAILABLE: Extraction = { text: "", status: "unavailable" };
-const MAX_CHARS = 64_000;
+export const MAX_CHARS = 64_000;
 const MAX_PAGES = 50;
 const ARCHIVE_MAX = 8 * 1024 * 1024;
 
 export function textFormat({ kind, name }: Input) {
   if (kind === "web" || /\.html?$/i.test(name)) return "web";
+  if (/\.rtf$/i.test(name)) return "rtf";
   if (kind === "csv" || /\.csv$/i.test(name)) return "csv";
   if (/\.(jsonl?|xml|log|ya?ml|[jt]sx?|css|sql|py|sh|ini|toml)$/i.test(name))
     return "source";
@@ -27,7 +28,7 @@ export function textFormat({ kind, name }: Input) {
 export function indexLimit(file: Input): number {
   if (file.kind === "pdf") return PDF_VIEW_MAX;
   if (textFormat(file)) return TEXT_VIEW_MAX;
-  if (/\.(docx|pptx|xlsx|zip)$/i.test(file.name)) return ARCHIVE_MAX;
+  if (/\.(docx|pptx|xlsx|od[pts]|zip)$/i.test(file.name)) return ARCHIVE_MAX;
   return 0;
 }
 
@@ -92,10 +93,13 @@ export async function extractFileText(
       const partial = source.size > limit || file.size > source.size;
       const bytes = await source.slice(0, limit).arrayBuffer();
       // A range can end midway through a code point. Invalid UTF-8 elsewhere is binary.
-      let text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, {
+      let text = new TextDecoder(format === "rtf" ? "windows-1252" : "utf-8", {
+        fatal: true,
+      }).decode(bytes, {
         stream: partial,
       });
       if (text.includes("\0")) return UNAVAILABLE;
+      if (format === "rtf") text = (await import("./rtf")).rtfText(text);
       if (format === "web") text = (await import("./markup")).htmlText(text);
       extracted = result(text, partial);
     } else if (source.size > limit) {

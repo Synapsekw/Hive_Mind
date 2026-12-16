@@ -2,7 +2,7 @@
 
 // A text or Markdown file as plain text: decoded and put in a <pre> as a text node, so markup
 // inside it is shown as written and never interpreted.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { sizeText } from "../text";
 import { TEXT_VIEW_MAX } from "../kind";
 import p from "./preview.module.css";
@@ -27,9 +27,11 @@ export function TextView({
   blob,
   truncated,
   name,
+  fallback,
 }: {
   blob: Blob;
   truncated: boolean;
+  fallback: ReactNode;
   name: string;
 }) {
   const text = useText(blob);
@@ -39,6 +41,7 @@ export function TextView({
         Opening…
       </p>
     );
+  if (!text.trim() || text.includes("\0")) return fallback;
   return (
     <div className={p.sheetWrap}>
       {truncated && (

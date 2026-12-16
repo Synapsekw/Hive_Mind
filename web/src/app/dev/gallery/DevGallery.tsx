@@ -6,7 +6,6 @@
 // /dev/ (web/public/dev); uploads PUT to /dev/upload-sink, which throws the bytes away.
 //   fail      every action answers nothing: no link, no page, { ok: false }
 //   mislabel  a PDF's link answers with a web page, as a file whose declared type lies would
-//   everyFile every file opens in the viewer (the viewer's tests)
 //   slowStart startUpload answers after 1.5 s
 //   failFinish the first finishUpload answers null, as a refused record after a stored PUT
 //   many      the server also holds the 250-PDF archive, so a filtered answer pages
@@ -57,7 +56,6 @@ export function DevGallery({
   now,
   fail,
   mislabel,
-  everyFile,
   slowStart,
   failFinish,
   many,
@@ -69,7 +67,6 @@ export function DevGallery({
   now: number;
   fail: boolean;
   mislabel: boolean;
-  everyFile: boolean;
   slowStart: boolean;
   failFinish: boolean;
   many: boolean;
@@ -264,12 +261,5 @@ export function DevGallery({
       return ok();
     },
   };
-  return (
-    <Gallery
-      data={data}
-      now={now}
-      actions={actions}
-      viewable={everyFile ? () => true : undefined}
-    />
-  );
+  return <Gallery data={data} now={now} actions={actions} />;
 }
