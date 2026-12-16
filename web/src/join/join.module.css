@@ -1,20 +1,6 @@
 /* The Join page's own few rules, inside the sign-in card (login.module.css carries the card, the
    buttons and the status line). Colours are tokens only, read with var(). */
 
-.heading,
-.title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 550;
-  letter-spacing: -0.01em;
-}
-
-.lead {
-  margin: 0;
-  font-size: 13px;
-  color: var(--fg2);
-}
-
 .list {
   margin: 0;
   padding: 0;
@@ -64,6 +50,20 @@
 .item .join {
   flex: none;
   min-width: 66px;
+}
+
+.item:only-child {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+.item:only-child .hive {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+
+.item:only-child .by {
+  font-size: 13px;
 }
 
 /* Who is signed in, under the list: the hint line's type, with a way out for someone else. */

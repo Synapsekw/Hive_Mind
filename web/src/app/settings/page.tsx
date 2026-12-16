@@ -1,4 +1,5 @@
 import { createServerSupabase } from "../../lib/supabase/server";
+import { clientIds } from "../../settings/clientIds";
 import { Settings } from "../../settings/Settings";
 import { tabFromParam } from "../../settings/tabs";
 import { Notice } from "../../shell/Notice";
@@ -55,6 +56,12 @@ export default async function SettingsPage({
     <Settings
       data={{ ...result.data, currentHive: result.hiveId }}
       now={now}
+      connect={q.connect === "1" && asked === "agents"}
+      clients={clientIds(
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+        process.env.NEXT_PUBLIC_CLAUDE_CLIENT_ID,
+        process.env.NEXT_PUBLIC_CHATGPT_CLIENT_ID,
+      )}
       tab={tabFromParam(asked, result.data.isOwner)}
       inbox={inbox}
       deletion={result.deletion}

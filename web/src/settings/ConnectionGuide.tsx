@@ -1,30 +1,9 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { CheckPrompts } from "./AgentSetup";
 import { firstNote } from "../app/settings/membership";
 import type { Agent } from "./types";
 import s from "./settings.module.css";
-export function RemoteGuide() {
-  const [address, show] = useState("");
-  useEffect(() => {
-    show(location.origin + "/mcp");
-  }, []);
-  return (
-    <details className={s.guide}>
-      <summary>Connect Claude or ChatGPT</summary>
-      <p>
-        In Claude, add a custom connector. In ChatGPT, create a custom app in
-        developer mode. Use this server address.
-      </p>
-      <code>{address}</code>
-      <p>
-        Sign in to Hive Mind, choose the right hive and workspace, then approve.
-        Ask your agent to run <code>hive_overview</code>. Refresh Settings to
-        check for Verified.
-      </p>
-      <p>For local tools that need a token, use the form below.</p>
-    </details>
-  );
-}
 export function ConnectionGuide({
   agent,
   hive,
@@ -99,11 +78,8 @@ export function ConnectionGuide({
         )
       ) : (
         <>
-          <p>
-            Ask {agent.name} to run <code>hive_overview</code>. Check that it
-            returns this workspace. If it’s wrong, revoke the connection and
-            start again.
-          </p>
+          <CheckPrompts />
+          <p>If the workspace is wrong, revoke the connection and reconnect.</p>
           <button
             type="button"
             className={s.secondary}
