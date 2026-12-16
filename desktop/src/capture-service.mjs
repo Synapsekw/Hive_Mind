@@ -41,6 +41,7 @@ export function startCaptureService({ getWindow, openNote, onState }) {
     lastLine = "";
   const engine = captureEngine({
     root: join(homedir(), "HivePilot"),
+    resumeFile: join(app.getPath("userData"), "capture", "resume-id"),
     login,
     hook: join(__dirname, "project-hook.py"),
     inspectTurn: (folder, e, signal) =>
@@ -70,13 +71,14 @@ export function startCaptureService({ getWindow, openNote, onState }) {
   }
   function publish() {
     const s = state();
-    const line = s.active
-      ? s.error
+    const line =
+      s.error && (s.autoResume || s.active)
         ? "Capture needs attention"
-        : s.pending
-          ? "Saving to Hive"
-          : "Capturing · " + s.prompts + " prompts"
-      : "";
+        : !s.active
+          ? ""
+          : s.pending
+            ? "Saving to Hive"
+            : "Capturing · " + s.prompts + " prompts";
     if (line !== lastLine) {
       lastLine = line;
       onState(line);
@@ -93,6 +95,7 @@ export function startCaptureService({ getWindow, openNote, onState }) {
       panel.webContents.send("capture:update", s);
     }
   }
+  if (connected) void engine.restore();
   const timer = setInterval(() => {
     if (connected) void engine.tick();
   }, 4000);
@@ -218,7 +221,7 @@ export function startCaptureService({ getWindow, openNote, onState }) {
   return {
     stop: () => {
       clearInterval(timer);
-      engine.pause();
+      engine.stop();
     },
   };
 }

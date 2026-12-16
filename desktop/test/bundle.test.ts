@@ -55,6 +55,8 @@ test("only the preview integrates capture into the single workspace window", () 
   const preview = readFileSync(dir + "/dist/main.cjs", "utf8");
   assert.ok(preview.includes("CmdOrCtrl+Shift+C"));
   assert.ok(!preview.includes("setLoginItemSettings"));
+  assert.ok(preview.includes("resume-id"));
+  assert.ok(!main.includes("resume-id"));
   assert.ok(!preview.includes("checkForUpdatesAndNotify"));
   const isolated = readFileSync(dir + "/dist/preload.cjs", "utf8");
   assert.equal(preview.match(/new [\w.]*BrowserWindow\(/g)?.length, 1);

@@ -7,6 +7,7 @@ import {
   rmSync,
   readFileSync,
   existsSync,
+  linkSync,
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -39,6 +40,7 @@ function fixture(t, overrides = {}) {
   };
   const config = {
     root,
+    resumeFile: join(root, "approved"),
     login: async () => sink,
     execute: async (p, prompt) => {
       const n = p.events.filter((e) => e.kind === "prompt").length + 1;
@@ -177,4 +179,176 @@ test("never launch a different thread or turn a local saved string into Codex fl
   assert.ok(
     readFileSync(join(p.folder, "001.prompt.txt"), "utf8").includes("mint.txt"),
   );
+});
+test("quit preserves one approved folder, Pause persists, Resume opts back in and Disconnect forgets", async (t) => {
+  const { cap, config, delivered } = fixture(t);
+  await cap.start("cowork");
+  const { folder, id } = cap.view();
+  cap.stop();
+  writeFileSync(join(folder, "draft.csv"), "while closed");
+  const reopened = captureEngine(config);
+  await reopened.restore();
+  assert.equal(reopened.view().active, true);
+  assert.equal(reopened.view().id, id);
+  assert.equal(delivered.length, 1);
+  reopened.pause();
+  reopened.stop();
+  writeFileSync(join(folder, "draft.csv"), "while paused");
+  const paused = captureEngine(config);
+  await paused.restore();
+  await paused.tick();
+  assert.equal(paused.view().active, false);
+  assert.equal(delivered.length, 1);
+  await paused.resume();
+  paused.stop();
+  const again = captureEngine(config);
+  await again.restore();
+  assert.equal(again.view().active, true);
+  assert.equal(delivered.length, 2);
+  again.clear();
+  assert.equal(existsSync(config.resumeFile), false);
+  const forgotten = captureEngine(config);
+  await forgotten.restore();
+  assert.equal(forgotten.view().id, undefined);
+});
+
+test("an absent or different approval never enables the last pilot or re-runs an exec task", async (t) => {
+  const { cap, config, delivered } = fixture(t);
+  await cap.start("exec");
+  const id = cap.view().id;
+  cap.stop();
+  let attempts = 0,
+    runs = 0;
+  const settings = {
+    ...config,
+    login: () => {
+      attempts++;
+      return config.login();
+    },
+    execute: () => {
+      runs++;
+    },
+  };
+  rmSync(config.resumeFile);
+  await captureEngine(settings).restore();
+  writeFileSync(config.resumeFile, "00000000-0000-0000-0000-000000000000");
+  await captureEngine(settings).restore();
+  assert.equal(attempts, 0);
+  writeFileSync(config.resumeFile, id);
+  const approved = captureEngine(settings);
+  await approved.restore();
+  assert.equal(approved.view().active, true);
+  assert.equal(runs, 0);
+  assert.equal(attempts, 1);
+  assert.equal(delivered.length, 3);
+});
+
+test("automatic startup cancels a late login on pause or shutdown, with different restart intent", async (t) => {
+  for (const action of ["pause", "stop"]) {
+    const { cap, config, sink, delivered } = fixture(t);
+    await cap.start("cowork");
+    cap.stop();
+    writeFileSync(join(cap.view().folder, "a.csv"), "pending");
+    let release;
+    const loading = captureEngine({
+      ...config,
+      login: () =>
+        new Promise((r) => {
+          release = r;
+        }),
+    });
+    const work = loading.restore();
+    loading[action]();
+    release(sink);
+    await work;
+    assert.equal(loading.view().active, false);
+    assert.equal(existsSync(config.resumeFile), action === "stop");
+    assert.equal(delivered.length, 0);
+  }
+});
+
+test("initial offline login retries with backoff and Pause cancels retry", async (t) => {
+  for (const pause of [true, false]) {
+    const { cap, config, sink } = fixture(t);
+    await cap.start("cowork");
+    cap.stop();
+    let now = 0,
+      attempts = 0;
+    const restored = captureEngine({
+      ...config,
+      now: () => now,
+      login: async () => {
+        if (++attempts === 1)
+          throw Error("Hive sign-in failed: the hive is not reachable");
+        return sink;
+      },
+    });
+    await restored.restore();
+    assert.ok(restored.view().error);
+    assert.equal(restored.view().active, false);
+    await restored.tick();
+    assert.equal(attempts, 1);
+    if (pause) restored.pause();
+    now = 61000;
+    await restored.tick();
+    assert.equal(restored.view().active, !pause);
+    assert.equal(attempts, pause ? 1 : 2);
+  }
+});
+
+test("resume validates a freshly locked identity and marker before enabling the worker", async (t) => {
+  for (const invalid of ["folder", "identity", "pointer", "linked state"]) {
+    const { cap, config, sink, delivered } = fixture(t);
+    await cap.start("cowork");
+    cap.stop();
+    const { id, folder } = cap.view();
+    const restored = captureEngine({
+      ...config,
+      login: async () => {
+        if (invalid === "folder")
+          writeFileSync(join(folder, ".hive-pilot"), "changed");
+        if (invalid === "pointer")
+          writeFileSync(join(config.root, ".last"), "other");
+        if (invalid === "linked state")
+          linkSync(
+            join(config.root, ".queue", id, "state.json"),
+            join(config.root, "linked"),
+          );
+        if (invalid === "identity") {
+          const file = join(config.root, ".queue", id, "state.json");
+          const state = JSON.parse(readFileSync(file, "utf8"));
+          state.me.workspace_id = "other";
+          writeFileSync(file, JSON.stringify(state));
+        }
+        return sink;
+      },
+    });
+    await restored.restore();
+    assert.equal(restored.view().active, false, invalid);
+    assert.ok(restored.view().error);
+    assert.equal(delivered.length, 0);
+  }
+});
+test("a rejected agent cannot upload staged work or loop on sign-in", async (t) => {
+  const { cap, config, delivered } = fixture(t);
+  await cap.start("cowork");
+  cap.stop();
+  writeFileSync(join(cap.view().folder, "sample.md"), "offline");
+  let attempts = 0,
+    now = 0;
+  const next = captureEngine({
+    ...config,
+    now: () => now,
+    login: async () => {
+      attempts++;
+      throw Error("Hive sign-in failed: unknown, expired or revoked token");
+    },
+  });
+  await next.restore();
+  now = 1e6;
+  await next.tick();
+  assert.equal(attempts, 1);
+  assert.equal(next.view().active, false);
+  assert.ok(next.view().error);
+  assert.equal(delivered.length, 0);
 });

@@ -8,6 +8,7 @@ import {
   lstatSync,
 } from "node:fs";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { parseEnv } from "node:util";
 import {
   createPilot,
@@ -62,6 +63,8 @@ const example = [
 ];
 export function captureEngine({
   root,
+  resumeFile,
+  now = Date.now,
   login,
   execute,
   hook,
@@ -69,7 +72,32 @@ export function captureEngine({
   changed = () => {},
 }) {
   const pointer = join(root, ".last");
+  // The folder pointer is only a shortcut. Permission to restart lives in
+  // private app data and must name exactly the same pilot.
+  function readId(file) {
+    const stat = lstatSync(file);
+    if (
+      !stat.isFile() ||
+      stat.size !== 36 ||
+      stat.nlink !== 1 ||
+      realpathSync(file) !== file
+    )
+      throw Error("Invalid pilot pointer");
+    return readFileSync(file, "utf8");
+  }
+  function remember() {
+    if (!resumeFile) return;
+    issue = "Couldn’t save the startup choice on this Mac. Try Resume again.";
+    const tmp = resumeFile + "." + randomUUID() + ".tmp";
+    writeFileSync(tmp, p.id, { flag: "wx", mode: 0o600 });
+    renameSync(tmp, resumeFile);
+    autoResume = true;
+  }
   let p,
+    autoResume = false,
+    retryAt = 0,
+    retryDelay = 8000,
+    stopped = false,
     active = false,
     busy = "",
     error = "",
@@ -78,7 +106,7 @@ export function captureEngine({
     issue = "";
   if (existsSync(pointer)) {
     try {
-      p = loadPilot(root, readFileSync(pointer, "utf8"));
+      p = loadPilot(root, readId(pointer));
     } catch {
       error = "The last session could not be opened. Start a new session.";
     }
@@ -92,6 +120,7 @@ export function captureEngine({
       chats: s.chats,
       note: s.note,
       active,
+      autoResume,
       busy,
       error,
       verified,
@@ -104,13 +133,29 @@ export function captureEngine({
       paired: !!s.complete,
     };
   }
-  function pause() {
+  function halt() {
     active = false;
+    retryAt = 0;
     controller?.abort();
+  }
+  function pause() {
+    halt();
+    error = "";
+    try {
+      if (resumeFile) rmSync(resumeFile, { force: true });
+      autoResume = false;
+    } catch {
+      error =
+        "Transfers stopped, but this Mac could not save Pause. Try Pause again before restarting.";
+    }
     changed();
   }
+  function stop() {
+    stopped = true;
+    halt();
+  }
   async function work(label, fn) {
-    if (busy) return;
+    if (busy || stopped) return;
     busy = label;
     error = "";
     controller = new AbortController();
@@ -138,6 +183,8 @@ export function captureEngine({
     const release = acquireLock(join(p.state, "lock"));
     if (!release) throw Error("Another process is capturing");
     try {
+      issue = "Check the selected pilot and its folder on this Mac.";
+      if (readId(pointer) !== p.id) throw Error("Pilot changed");
       p = loadPilot(root, p.id);
       signal.throwIfAborted();
       await fn();
@@ -154,15 +201,23 @@ export function captureEngine({
   }
   async function sync(
     signal,
-    { check = false, run = false, expected, initial } = {},
+    { check = false, run = false, expected, initial, onValidated } = {},
   ) {
     await locked(signal, async () => {
+      // Login can be slow. Check the identity read under lock, even if the
+      // folder is empty and there will be no delivery this time.
+      if (initial) {
+        issue = "Check the connected Hive agent and workspace.";
+        checkIdentity(p, initial);
+      }
       if (p.client === "codex") {
         issue =
           "Check the reviewed project hooks and the marked folder. Legacy projects require the new hook.";
         if (!p.native) throw Error("Legacy pilot");
         const count = projectStatus(p).prompts;
         const s = await collectProject(p, inspectTurn, signal);
+        signal.throwIfAborted();
+        onValidated?.();
         if (count !== s.prompts || !s.complete || check) verified = 0;
         if (!s.pending && !check) return;
         if (
@@ -186,6 +241,7 @@ export function captureEngine({
         return;
       }
       const s = inspect();
+      onValidated?.();
       if (check) verified = 0;
       if (!s.pending && !check && !run && !initial) return;
       const sink = initial || (await authorize(signal));
@@ -260,29 +316,77 @@ export function captureEngine({
       renameSync(tmp, pointer);
       p = next;
       verified = 0;
+      retryAt = 0;
+      autoResume = false;
+      remember();
       active = true;
       changed();
       if (client === "exec") await sync(signal, { run: true, initial: sink });
     });
   }
+  function resume(automatic = false) {
+    if (!p || active || busy || stopped) return;
+    retryAt = 0;
+    return work("Connecting", async (signal) => {
+      let sink;
+      try {
+        sink = await authorize(signal);
+      } catch (cause) {
+        // Only retry transient startup sign-in errors. A revoked token,
+        // another workspace or a missing folder requires human attention.
+        if (
+          automatic &&
+          !signal.aborted &&
+          /^Hive sign-in failed: (the hive is not reachable|429|5\\d\\d)$/.test(
+            cause?.message,
+          )
+        ) {
+          retryAt = now() + retryDelay;
+          retryDelay = Math.min(retryDelay * 2, 300000);
+          issue = "Waiting for Hive. Capture will retry automatically.";
+        }
+        throw cause;
+      }
+      signal.throwIfAborted();
+      checkIdentity(p, sink);
+      await sync(signal, {
+        initial: sink,
+        onValidated: () => {
+          signal.throwIfAborted();
+          if (automatic) {
+            if (readId(resumeFile) !== p.id) throw Error("Approval changed");
+          } else remember();
+          active = true;
+          retryDelay = 8000;
+          changed();
+        },
+      });
+    });
+  }
+  function restore() {
+    if (!p || !resumeFile || active || busy || stopped) return;
+    retryAt = 0;
+    try {
+      if (readId(resumeFile) !== p.id) return;
+    } catch {
+      return; // Explicit pause, legacy installation or unreadable preference.
+    }
+    autoResume = true;
+    return resume(true);
+  }
   return {
     start,
     view,
     pause,
+    stop,
+    restore,
     instruction: () => (p?.client === "cowork" ? coworkPrompt(p) : ""),
-    tick: () =>
-      active && !busy && !error
-        ? work("Checking folder", (signal) => sync(signal))
-        : undefined,
-    resume: () =>
-      p && !active
-        ? work("Connecting", async (signal) => {
-            const sink = await authorize(signal);
-            checkIdentity(p, sink);
-            active = true;
-            await sync(signal, { initial: sink });
-          })
-        : undefined,
+    tick: () => {
+      if (retryAt && now() >= retryAt) return restore();
+      if (active && !busy && !error)
+        return work("Checking folder", (signal) => sync(signal));
+    },
+    resume: () => resume(),
     retry: () =>
       active ? work("Retrying", (signal) => sync(signal)) : undefined,
     next: () =>
@@ -297,6 +401,7 @@ export function captureEngine({
         : undefined,
     clear: () => {
       pause();
+      if (error) throw Error("Cannot clear capture preference");
       rmSync(pointer, { force: true });
       p = undefined;
       verified = 0;

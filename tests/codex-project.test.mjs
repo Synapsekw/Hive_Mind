@@ -101,6 +101,7 @@ async function setup(t) {
   };
   const options = {
     root,
+    resumeFile: join(root, "approved"),
     hook,
     login: async () => sink,
     inspectTurn: async (folder, e) => {
@@ -293,4 +294,30 @@ test("a missing stop remains pending and an interrupt creates a gap without a fa
   assert.equal(sent.length, 0);
   assert.equal(cap.view().issues, 1);
   assert.equal(cap.view().pending, 0);
+});
+test("a Codex turn staged while closed is delivered once on startup, without resuming manually", async (t) => {
+  const { cap, begin, put, options, sent } = await setup(t);
+  cap.stop();
+  const end = begin(uuid(), "after quit", "done");
+  put("turn.txt", "synthetic");
+  end();
+  for (let i = 0; i < 2; i++) {
+    const next = captureEngine(options);
+    await next.restore();
+    await next.tick();
+    assert.equal(next.view().active, true);
+    assert.equal(next.view().chats, 1);
+    assert.equal(sent.length, 3);
+    next.stop();
+  }
+});
+test("automatic startup does not enable a project with a changed hook", async (t) => {
+  const { cap, put, options, sent } = await setup(t);
+  cap.stop();
+  put(".codex/hooks.json", "{}");
+  const next = captureEngine(options);
+  await next.restore();
+  assert.ok(next.view().error);
+  assert.equal(next.view().active, false);
+  assert.equal(sent.length, 0);
 });

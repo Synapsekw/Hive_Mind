@@ -58,7 +58,11 @@ export function loadPilot(root, id) {
   if (!isId(id)) throw Error("Expected pilot UUID");
   root = realpathSync(root);
   const state = join(root, ".queue", id);
-  const p = json(join(state, "state.json"));
+  const file = join(state, "state.json");
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.nlink !== 1 || realpathSync(file) !== file)
+    throw Error("Unsafe pilot state");
+  const p = json(file);
   if (
     p.id !== id ||
     state !== p.state ||
