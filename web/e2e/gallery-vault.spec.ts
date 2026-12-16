@@ -22,6 +22,9 @@ test("the Vault tree mirrors the vault: outputs open first, counts beside each f
   page,
 }) => {
   await open(page);
+  await main(page)
+    .getByRole("button", { name: /^Browse files/ })
+    .click();
   const tree = vault(page);
   await expect(tree.getByRole("button", { name: "outputs 6" })).toBeVisible();
   await expect(tree.getByRole("button", { name: "decks 2" })).toBeVisible();
@@ -67,6 +70,9 @@ test("without vault files the gallery opens by session", async ({ page }) => {
       .getByRole("group", { name: "View" })
       .getByRole("button", { name: "By session" }),
   ).toHaveAttribute("aria-pressed", "true");
+  await main(page)
+    .getByRole("button", { name: /^Browse files/ })
+    .click();
   await expect(vault(page)).toHaveCount(0);
 });
 
@@ -74,6 +80,9 @@ test("a vault folder loads with one request; kind and name then narrow it with n
   page,
 }) => {
   await open(page);
+  await main(page)
+    .getByRole("button", { name: /^Browse files/ })
+    .click();
   await vault(page).getByRole("button", { name: "decks 2" }).click();
   await expect.poll(async () => (await loads(page)).length).toBe(1);
   const [first] = await loads(page);
@@ -86,6 +95,9 @@ test("a vault folder loads with one request; kind and name then narrow it with n
   );
   await expect(main(page).locator("[data-file]")).toHaveCount(2);
 
+  await main(page)
+    .getByRole("button", { name: /^Filters/ })
+    .click();
   await page
     .getByRole("group", { name: "Filters" })
     .getByRole("button", { name: /^Type\b/ })
