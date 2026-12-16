@@ -6,6 +6,7 @@ trigger: wrapup
 status: complete
 tags: [session, gallery]
 related:
+  - "[[2026-12-16-1608-live-gallery-search-release]]"
   - "[[2026-12-16-decision-22-gallery-text-follows-file-access]]"
   - "[[2026-12-16-gallery-previews-and-search-design]]"
 ---
