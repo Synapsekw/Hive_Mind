@@ -22,7 +22,7 @@ This preserves cloud navigation and existing folder review without a production 
 
 ## Consequences
 
-- Capture starts paused after launch. The web account and the local capture agent can have different destinations.
+- The [[2026-12-16-2130-automatic-capture-on-launch|automatic capture update]] restores the selected pilot unless the user paused it. A local folder pointer alone does not authorize startup. The web account and the local capture agent can have different destinations.
 - If the expected Settings structure changes, the controls stay hidden. Recheck the desktop test fixture and the signed app after changes to Settings. Quit stops uploads even if the site is unavailable.
 - A dedicated mount point owned by the web app could replace the markup checks when public distribution is approved.
 

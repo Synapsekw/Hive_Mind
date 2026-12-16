@@ -9,6 +9,7 @@ related:
   [
     "[[2026-12-16-decision-23-desktop-workspace-and-sync]]",
     "[[2026-12-16-1738-native-codex-project-capture]]",
+    "[[2026-12-16-2130-automatic-capture-on-launch]]",
   ]
 ---
 
