@@ -1,7 +1,7 @@
 ---
 type: design
 status: active
-last-updated: 2026-12-15
+last-updated: 2026-12-16
 tags: [project/hive-mind, ui, design]
 ---
 
@@ -241,18 +241,11 @@ Rings is the instrument ring; Timeline and Orbit keep their layouts and take onl
   owner has not shared it, so the viewer sees where it sits but not what it says.
 - **Search:** matching dots stay lit and get labels when there are few enough.
 
-Layout: a glass left rail (mark and the hive's name, five destinations with icons, agents summary,
-account button) and the map on a glass card, with the counter strip and the top bar along its top.
-In windows of at least 1100 x 560 px the canvas runs under the rail, the strip, the bar, the side
-panel and the panels, and the camera fits the map into the free area between them. In smaller
-windows the map stays in a card and the panels sit below it: in one row that scrolls sideways under
-1100 px, stacked under 700 px. On a card under about 1100 px wide the bar is two rows: the view
-switch, Group by and Today on the first, the search field, chips and count on the second; the
-search field is never narrower than 220 px. The side panel is hidden until it is asked for, and
-the map card takes the width. A selected note or `]` asks for it. It is a glass panel that shows
-only the selected note: what it is, who wrote it, its folder, topics and links. With nothing
-selected it says "Select a note to see its details." Today, the day's sparkline, By person and
-Needs you are not in it; they are panels of the zoomed-in level.
+The canvas fills the window behind the floating rail and controls. The camera fits the map
+into the space between them. Rings, Timeline and the search button float together. Opening
+Search and filter brings up workspace controls, including grouping, chips and counts.
+Selecting a note or pressing `]` opens details. The detail surface holds the note's author,
+folder, topics and links. The zoomed reader opens readable notes and files in place.
 
 **The zoomed-in level.** At a settled zoom of 180% or more, in Rings only, the map is zoomed in.
 The left rail folds, held shut by the map, and seven glass panels rise from the bottom. Each is
@@ -288,23 +281,19 @@ changed", with ", 5 need you" added when that applies. It frames the busiest gro
 Rings first. The busiest group is one rule everywhere: the group with the most notes written to in
 the last hour, then the most writes in 24 hours, then the group of the newest note.
 
-**Folding.** The left rail folds to a 60 px strip of icons, on every page that has a rail. It has
-a fold button ("Fold navigation" or "Unfold navigation") and the key `[`. While the map is zoomed
-in the rail is held shut by the map: that is never written to the fold cookie, and it is given
-back when the person zooms out. Pressing a rail button or `[` while it is held opens it. The map's
-side panel does not fold to a strip: it is shut by default and is either shown or gone. A selected
-note and `]` open it; `]` and a "Close details" button at the panel's top right close it, and
-closing keeps the selection. When the panel closes with focus inside it, focus moves to the Today
-button, or to the map when that button is not shown. The keys are ignored while typing, inside a
-popover or dialog, with a modifier held, and on key repeat. The state is kept in one cookie,
-`hive-fold`, as `<rail>.<panel>` with each part `open` or `shut`, and the server draws it on the
-page, so a reload does not flash. A missing cookie, or a panel part that is missing or unknown,
-gives a shut panel; a cookie that says `open` keeps it open. Below 700 px the layout stacks, the
-panel sits under the map, the Today button is not shown and nothing folds. Folding the rail keeps
-the map's view, so a zoomed-in map stays zoomed in. The rail's active bar marks the current page
-(each page renders its own rail, so the bar does not slide between pages), the agents card
-collapses, and an account popover holds Appearance, Settings and Sign out; the member's name, role
-and hive load in the root layout.
+**Folding.** The glass rail floats in the same place on Map, Vault, Gallery, Inbox, Settings,
+loading and recovery screens. Destinations keep their positions when a page changes. The
+active bar slides to the new row, moving instantly with reduced motion. The map uses the
+space above the account for agent presence. Other pages leave that space quiet.
+
+The rail starts at 56 px and expands to 212 px using the fold button or `[`. The server reads
+`hive-fold` as `<rail>.<panel>` before first paint. Either side defaults to `shut` unless saved
+as `open`. Folding keeps the current zoom. Entering the zoomed reader temporarily folds the
+rail, with the saved preference restored on return. The user can open it while reading.
+The map detail panel opens with a selection or `]`. Closing it preserves the selection.
+Shortcuts stay quiet while typing or using a dialog. Below 700 px, the rail stays compact at
+48 px and follows the document as it scrolls. The hive switcher sits behind the mark. The
+account button opens Appearance, Settings and Sign out.
 
 **The hive switcher.** The hive's name beside the mark at the top of the rail is a button. It
 opens a popover, in the way the account button does, with:
@@ -338,18 +327,21 @@ line, and the banner says why. Cancelling works until the scheduled erase has st
 hive; after that the database refuses it. It uses no new colour or token. When the hive is erased, a
 person who had it chosen lands in their oldest remaining hive, or on the no-hive page.
 
-Known follow-ups: make the rail persistent across pages so the bar slides.
-
 Rejected and not to be reopened: the entity-level "neural map", the per-topic cluster options and
 the plain force graph ([[2026-11-20-decision-07-brain-dashboard-is-the-map]]).
 
 ## 4. Other pages
 
-- **Inbox** — what waits for the person's own answer, in two columns: a list on the left and the
-  one selected item with its decision on the right. Built so far: proposed links to answer
-  (accept or decline) and held notes (release, or open in the vault), with the number waiting
-  on the rail and beside the title. Nobody else can answer these: the line under the title says
-  "Only you can answer these."
+The graphite background continues to the edges of the window. Local tools sit above the
+work or inside its panel. Independent reading panes have 16 px corners, a fine line and
+14 px between them. Action buttons and segmented switches use the map controls' scale.
+Sign-in, join, password and consent place one form inside a quiet drawing of the ring.
+Keyboard focus brightens its accents. These pages have no workspace navigation.
+
+- **Inbox** — the waiting list has its own heading, count and glass panel. Selecting an item
+  opens a second panel for the decision. The two sides of a proposed link sit next to each
+  other on a wide screen and stack on a phone. Held notes can be released or opened in Vault.
+  The count on the rail follows the list.
 
   The list is one listbox in two groups, **Links to decide** and **Held notes**, each with its
   count; when more than 100 wait, a line says "Showing the newest 100 of N." A row only says
@@ -391,7 +383,8 @@ the plain force graph ([[2026-11-20-decision-07-brain-dashboard-is-the-map]]).
 
 - **Entities** — synthesis at the top with every fact citing its source on hover; contradictions
   pinned; linked notes and files below.
-- **Vault** — folder tree, note list, note preview. One bar runs along the top of the card:
+- **Vault** — folder tree, note list and preview sit on separate glass surfaces. On a phone,
+  selecting a note opens a dedicated reading view with a return control. Above the panes sit
   the workspace tabs and **Shared with me**, a filter field ("Filter by title or path"), and, at
   the right end, **Add notes**. Its menu lists **Import a folder** with "Markdown notes from your
   computer. Each arrives private."; on one of the person's own workspaces it also lists
@@ -486,7 +479,7 @@ the plain force graph ([[2026-11-20-decision-07-brain-dashboard-is-the-map]]).
   its last stage. In a hive with no topics it says where topics come from.
 
 - **Gallery** — the files you may read, grouped by agent session (default) or as a flat grid;
-  folders of your own on the left, a panel with the file's facts on the right, and filter chips
+  a folder selector that collapses on small screens, a panel for file details and filter chips
   for type, date, session, agent and owner. A full-window viewer opens images, PDFs (pdf.js, in
   the browser), text, Markdown and CSV; PPTX and XLSX download only. Files are uploaded from the
   browser, moved between folders by drag, and re-homed to another note from the panel. Sharing
@@ -495,9 +488,9 @@ the plain force graph ([[2026-11-20-decision-07-brain-dashboard-is-the-map]]).
   each answer, agent activity and artifacts on the right. The line under the composer always says
   which workspace is written to and whose subscription is paying.
 - **Settings** — the hive's name with "· Settings", then tabs: **Agents**, **Workspaces**,
-  **Topics**, **People** and **Hive**, each with a count beside its name (active agents,
-  workspaces, topics, members plus open invitations; Hive has none). One panel shows at a time.
-  The owner sees all five. A member has no **Topics** and no **Hive** tab (no topic list, no
+  **Sync**, **Topics**, **People** and **Hive**. A single glass panel shows the active section
+  and sizes to its contents. Counts sit beside labels where space allows.
+  The owner sees all six. A member has no **Topics** and no **Hive** tab (no topic list, no
   Find topics, no hive deletion), and no **Invite someone** or invitations; `?tab=topics` or
   `?tab=hive` opens **Agents** for a member, as does any unknown value. The tab is kept in the
   address as `?tab=` by replacing the address in place, never by navigating, so Back keeps

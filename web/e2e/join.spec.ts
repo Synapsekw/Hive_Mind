@@ -94,13 +94,13 @@ test("two invitations: each hive, who invited, and its own Join", async ({
   expect(await noScroll(page)).toBe(true);
   const cardEl = page.locator("main > div").first();
   expect(await cardEl.evaluate((e) => getComputedStyle(e).borderRadius)).toBe(
-    "20px",
+    "16px",
   );
   expect(
     await joins(page)
       .first()
       .evaluate((e) => getComputedStyle(e).borderRadius),
-  ).toBe("8px");
+  ).toBe("10px");
 });
 
 test("Join sends only the invitation's id and goes on to the map", async ({
@@ -417,7 +417,7 @@ test("the password step: heading, the optional line, two labelled fields, Save a
   expect(await noScroll(page)).toBe(true);
   const cardEl = page.locator("main > div").first();
   expect(await cardEl.evaluate((e) => getComputedStyle(e).borderRadius)).toBe(
-    "20px",
+    "16px",
   );
 });
 

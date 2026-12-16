@@ -155,12 +155,10 @@ test("in a narrow card a folder chosen by keyboard leaves the focus on the picke
   ).toBeVisible();
 });
 
-test("the vault is a glass card: a blur over a see-through fill", async ({
-  page,
-}) => {
+test("the reading pane has its own glass surface", async ({ page }) => {
   await open(page, `?note=${README}`);
   const flat = await page
-    .getByRole("main", { name: "Vault" })
+    .getByRole("region", { name: "Note" })
     .evaluate((el) => {
       const cs = getComputedStyle(el);
       return {

@@ -246,7 +246,7 @@ export function Inbox({
   const id = currentId ?? "";
 
   return (
-    <div className={s.root}>
+    <div data-workspace="" className={s.root}>
       <Shell current="inbox" inbox={waiting} />
       <main
         ref={card}
@@ -254,21 +254,9 @@ export function Inbox({
         className={`${s.panel} rise`}
         style={{ "--rise-delay": "0.08s" } as CSSProperties}
       >
-        <header className={s.bar}>
-          <h1 tabIndex={-1} className={s.title}>
-            Inbox
-            {waiting > 0 && (
-              <span className={s.titleCount}>
-                {waiting}
-                <span className={s.srOnly}> waiting</span>
-              </span>
-            )}
-          </h1>
-          {waiting > 0 && <p className={s.lede}>{ONLY_YOU}</p>}
-        </header>
         {empty ? (
           <div className={s.empty}>
-            <p className={s.emptyTitle}>{EMPTY_TITLE}</p>
+            <h1 className={s.emptyTitle}>{EMPTY_TITLE}</h1>
             <p className={s.emptyText}>{EMPTY_TEXT}</p>
             <Link href="/vault" className={s.secondary}>
               {OPEN_VAULT}
@@ -276,24 +264,39 @@ export function Inbox({
           </div>
         ) : (
           <div className={s.split} data-narrow={narrow || undefined}>
-            {(!narrow || !showing) && (
-              <InboxList
-                links={links}
-                held={held}
-                linksLeft={linksLeft}
-                heldLeft={heldLeft}
-                linksTotal={data.linksTotal}
-                heldTotal={data.heldTotal}
-                loadedLinks={data.links.length}
-                loadedHeld={data.held.length}
-                now={now}
-                selectedId={currentId}
-                leaving={leaving}
-                onSelect={select}
-              />
-            )}
+            <div className={narrow && showing ? s.srOnly : s.queue}>
+              <header className={s.bar}>
+                <h1 tabIndex={-1} className={s.title}>
+                  Inbox
+                  {waiting > 0 && (
+                    <span className={s.titleCount}>
+                      {waiting}
+                      <span className={s.srOnly}> waiting</span>
+                    </span>
+                  )}
+                </h1>
+                {waiting > 0 && <p className={s.lede}>{ONLY_YOU}</p>}
+              </header>
+              {(!narrow || !showing) && (
+                <InboxList
+                  links={links}
+                  held={held}
+                  linksLeft={linksLeft}
+                  heldLeft={heldLeft}
+                  linksTotal={data.linksTotal}
+                  heldTotal={data.heldTotal}
+                  loadedLinks={data.links.length}
+                  loadedHeld={data.held.length}
+                  now={now}
+                  selectedId={currentId}
+                  leaving={leaving}
+                  onSelect={select}
+                />
+              )}
+            </div>
             {(!narrow || showing) && (
               <InboxDetail
+                key={id}
                 onBack={narrow ? back : undefined}
                 current={current}
                 opening={opening}

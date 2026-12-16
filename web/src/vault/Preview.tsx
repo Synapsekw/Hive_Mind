@@ -475,6 +475,7 @@ export function Preview({
   onAddTopic,
   hrefNote,
   onCopied,
+  back,
   idle,
 }: {
   data: VaultData;
@@ -497,6 +498,7 @@ export function Preview({
   /** Copy link was pressed: whether the link reached the clipboard. */
   onCopied: (ok: boolean) => void;
   /** Shown when no note is open, in place of the line that asks to choose one. */
+  back: ReactNode;
   idle?: ReactNode;
 }) {
   const open = data.open;
@@ -549,6 +551,7 @@ export function Preview({
       data-idle={(open === null && !failed) || undefined}
       data-pending={pending || undefined}
     >
+      {(open || failed) && back}
       {/* Announced as it changes; not a status of its own, the screen has one. */}
       <p aria-live="polite" data-opening className={failed ? s.cut : s.srOnly}>
         {failed ? OPEN_FAILED : pending ? OPENING : ""}

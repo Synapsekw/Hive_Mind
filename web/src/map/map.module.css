@@ -1680,12 +1680,6 @@
     z-index: 2;
   }
 
-  /* The rail (Shell) over the panels, so its account menu, which hangs over them when the rail
-     is folded, is seen and can be pressed. */
-  .root.root > [data-inset="left"] {
-    z-index: 3;
-  }
-
   /* The panels stay laid out at the column's foot, hidden, so they can rise in and sink out. */
   .panel > .panels {
     display: block;
@@ -2541,19 +2535,6 @@
 .root[data-full] .latest span::before {
   margin-left: 3px;
 }
-.root[data-map-shell] > [data-inset="left"] {
-  align-self: center;
-  margin: 0 0 0 14px;
-  flex: 0 0 212px;
-  z-index: 7;
-  max-height: calc(100dvh - 32px);
-}
-:global(html[data-rail="shut"]) .root[data-map-shell] > [data-inset="left"] {
-  flex: 0 0 56px;
-  width: 56px;
-  padding: 12px 8px;
-  gap: 15px;
-}
 .root[data-full] .panelsIn .feed {
   mask-image: none;
 }
@@ -2566,12 +2547,6 @@
   }
 }
 @media (max-width: 699px) {
-  .root[data-map-shell] > [data-inset="left"] {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    margin-left: 5px;
-  }
   .root[data-full] .bar {
     padding-left: 52px;
   }

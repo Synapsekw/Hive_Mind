@@ -7,7 +7,7 @@
 // action and never comes back. The answer is only whether it worked and one of a few fixed
 // reasons. After a refusal by the server the fields are emptied.
 import { useRef, useState, type FormEvent } from "react";
-import { Logo } from "../brand/Logo";
+import { AccessFrame } from "../app/login/AccessFrame";
 import card from "../app/login/login.module.css";
 import s from "./join.module.css";
 import { checkPassword } from "./rules";
@@ -89,65 +89,58 @@ export function Password({
   }
 
   return (
-    <main className={card.page} aria-label={PASSWORD_TITLE}>
-      <div className={card.panel}>
-        <div className={card.brand}>
-          <h1 className={card.name}>
-            <Logo />
-          </h1>
-        </div>
-        <form ref={form} className={card.form} onSubmit={submit} noValidate>
-          <h2 className={s.title}>{PASSWORD_TITLE}</h2>
-          <p className={s.lead}>{PASSWORD_OPTIONAL}</p>
-          {email && (
-            <input
-              type="email"
-              name="username"
-              autoComplete="username"
-              value={email}
-              readOnly
-              hidden
-            />
-          )}
-          <label className={card.field}>
-            <span className={card.label}>{PASSWORD}</span>
-            <input
-              ref={first}
-              className={card.input}
-              type="password"
-              name="password"
-              autoComplete="new-password"
-              aria-invalid={wrong || undefined}
-              aria-describedby="password-status"
-            />
-          </label>
-          <label className={card.field}>
-            <span className={card.label}>{REPEAT_PASSWORD}</span>
-            <input
-              className={card.input}
-              type="password"
-              name="repeat"
-              autoComplete="new-password"
-              aria-invalid={wrong || undefined}
-              aria-describedby="password-status"
-            />
-          </label>
-          <button className={card.primary} type="submit" disabled={busy}>
-            {SAVE_PASSWORD}
-          </button>
-          <button
-            className={card.quiet}
-            type="button"
-            disabled={busy}
-            onClick={() => void skipIt()}
-          >
-            {SKIP}
-          </button>
-          <p className={card.status} role="status" id="password-status">
-            {message}
-          </p>
-        </form>
-      </div>
-    </main>
+    <AccessFrame title={PASSWORD_TITLE}>
+      <form ref={form} className={card.form} onSubmit={submit} noValidate>
+        <h2 className={s.title}>{PASSWORD_TITLE}</h2>
+        <p className={s.lead}>{PASSWORD_OPTIONAL}</p>
+        {email && (
+          <input
+            type="email"
+            name="username"
+            autoComplete="username"
+            value={email}
+            readOnly
+            hidden
+          />
+        )}
+        <label className={card.field}>
+          <span className={card.label}>{PASSWORD}</span>
+          <input
+            ref={first}
+            className={card.input}
+            type="password"
+            name="password"
+            autoComplete="new-password"
+            aria-invalid={wrong || undefined}
+            aria-describedby="password-status"
+          />
+        </label>
+        <label className={card.field}>
+          <span className={card.label}>{REPEAT_PASSWORD}</span>
+          <input
+            className={card.input}
+            type="password"
+            name="repeat"
+            autoComplete="new-password"
+            aria-invalid={wrong || undefined}
+            aria-describedby="password-status"
+          />
+        </label>
+        <button className={card.primary} type="submit" disabled={busy}>
+          {SAVE_PASSWORD}
+        </button>
+        <button
+          className={card.quiet}
+          type="button"
+          disabled={busy}
+          onClick={() => void skipIt()}
+        >
+          {SKIP}
+        </button>
+        <p className={card.status} role="status" id="password-status">
+          {message}
+        </p>
+      </form>
+    </AccessFrame>
   );
 }

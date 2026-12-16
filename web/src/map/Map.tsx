@@ -355,9 +355,10 @@ export function HiveMap({
   // A layout effect, before useInsets': the fold has started (`data-folding`) when the insets
   // look, so they wait for its end and measure once.
   useLayoutEffect(() => {
+    if (!zoomed) return;
     holdRail(true);
     return () => holdRail(false);
-  }, [holdRail]);
+  }, [holdRail, zoomed]);
   // What covers the canvas, for the camera (only where the canvas runs under the glass).
   useInsets(
     rootRef,

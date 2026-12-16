@@ -7,7 +7,7 @@
 // nothing else: never markup, never part of a link, never an attribute.
 import { useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
-import { Logo } from "../brand/Logo";
+import { AccessFrame } from "../app/login/AccessFrame";
 import card from "../app/login/login.module.css";
 import s from "./join.module.css";
 import type { Joined, JoinView } from "./types";
@@ -64,77 +64,66 @@ export function Join({
   afterNew?: string;
 }) {
   return (
-    <main className={card.page} aria-label={TITLE}>
-      <div className={card.panel}>
-        <div className={card.brand}>
-          <h1 className={card.name}>
-            <Logo />
-          </h1>
-        </div>
-        {view.kind === "continue" && (
-          <form className={card.form} action={continueWithLink}>
-            <input type="hidden" name="token_hash" value={view.tokenHash} />
-            <input type="hidden" name="type" value={view.type} />
-            <p className={card.status}>{OPENED}</p>
-            {view.email && (
-              <p className={s.warning} data-testid="switch-warning">
-                {SIGNED_IN_NOW}{" "}
-                <span className={s.email} data-testid="signed-in-now">
-                  {view.email}
-                </span>{" "}
-                {IN_THIS_BROWSER} {SWITCH_WARNING}
-              </p>
-            )}
-            <ContinueButton
-              label={view.email ? SIGN_OUT_AND_CONTINUE : CONTINUE}
-            />
-            {view.email && (
-              // Leaves the link unused: a plain visit to the map, as the person signed in now.
-              <a
-                className={`${card.quiet} ${s.stay}`}
-                href="/"
-                data-testid="stay"
-              >
-                {`${STAY_AS} ${view.email}`}
-              </a>
-            )}
-            <p className={card.hint}>{CONTINUE_HINT}</p>
-          </form>
-        )}
-        {view.kind === "expired" && (
-          <Lines status={EXPIRED} hint={EXPIRED_NEXT}>
-            <a className={`${card.quiet} ${s.link}`} href={SIGN_IN}>
-              {TO_SIGN_IN}
-            </a>
-          </Lines>
-        )}
-        {view.kind === "error" && (
-          <Lines status={COULD_NOT_LOAD}>
-            <a className={`${card.quiet} ${s.link}`} href="/join">
-              {TRY_AGAIN}
-            </a>
-          </Lines>
-        )}
-        {view.kind === "list" && view.waiting.length === 0 && (
-          <Lines status={NONE}>
-            <a className={`${card.quiet} ${s.link}`} href="/">
-              {TO_MAP}
-            </a>
-            <Account email={view.email} switched={view.switched} />
-          </Lines>
-        )}
-        {view.kind === "list" && view.waiting.length > 0 && (
-          <Waiting
-            waiting={view.waiting}
-            email={view.email}
-            switched={view.switched}
-            join={join}
-            after={after}
-            afterNew={afterNew}
+    <AccessFrame title={TITLE}>
+      {view.kind === "continue" && (
+        <form className={card.form} action={continueWithLink}>
+          <input type="hidden" name="token_hash" value={view.tokenHash} />
+          <input type="hidden" name="type" value={view.type} />
+          <p className={card.status}>{OPENED}</p>
+          {view.email && (
+            <p className={s.warning} data-testid="switch-warning">
+              {SIGNED_IN_NOW}{" "}
+              <span className={s.email} data-testid="signed-in-now">
+                {view.email}
+              </span>{" "}
+              {IN_THIS_BROWSER} {SWITCH_WARNING}
+            </p>
+          )}
+          <ContinueButton
+            label={view.email ? SIGN_OUT_AND_CONTINUE : CONTINUE}
           />
-        )}
-      </div>
-    </main>
+          {view.email && (
+            // Leaves the link unused: a plain visit to the map, as the person signed in now.
+            <a className={card.quiet} href="/" data-testid="stay">
+              {`${STAY_AS} ${view.email}`}
+            </a>
+          )}
+          <p className={card.hint}>{CONTINUE_HINT}</p>
+        </form>
+      )}
+      {view.kind === "expired" && (
+        <Lines status={EXPIRED} hint={EXPIRED_NEXT}>
+          <a className={card.quiet} href={SIGN_IN}>
+            {TO_SIGN_IN}
+          </a>
+        </Lines>
+      )}
+      {view.kind === "error" && (
+        <Lines status={COULD_NOT_LOAD}>
+          <a className={card.quiet} href="/join">
+            {TRY_AGAIN}
+          </a>
+        </Lines>
+      )}
+      {view.kind === "list" && view.waiting.length === 0 && (
+        <Lines status={NONE}>
+          <a className={card.quiet} href="/">
+            {TO_MAP}
+          </a>
+          <Account email={view.email} switched={view.switched} />
+        </Lines>
+      )}
+      {view.kind === "list" && view.waiting.length > 0 && (
+        <Waiting
+          waiting={view.waiting}
+          email={view.email}
+          switched={view.switched}
+          join={join}
+          after={after}
+          afterNew={afterNew}
+        />
+      )}
+    </AccessFrame>
   );
 }
 

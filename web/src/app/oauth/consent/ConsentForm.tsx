@@ -76,15 +76,15 @@ export function ConsentForm({
         void answer("approve");
       }}
     >
-      <p className={styles.status}>
-        <strong data-testid="app-name">{appName}</strong> {ASKS}
-      </p>
-      <p className={styles.status}>
-        {HIVE} <strong data-testid="hive-name">{hiveName}</strong>
-      </p>
-      <p className={styles.status} data-testid="returns-to">
-        {returnsTo(host)}
-      </p>
+      <div className={styles.request}>
+        <p>
+          <strong data-testid="app-name">{appName}</strong> {ASKS}
+        </p>
+        <p>
+          {HIVE} <strong data-testid="hive-name">{hiveName}</strong>
+        </p>
+        <p data-testid="returns-to">{returnsTo(host)}</p>
+      </div>
       <label className={styles.field}>
         <span className={styles.label}>{WORKSPACE}</span>
         <select
@@ -101,22 +101,24 @@ export function ConsentForm({
           ))}
         </select>
       </label>
-      <button className={styles.primary} type="submit" disabled={busy}>
-        {APPROVE}
-      </button>
-      <button
-        className={styles.quiet}
-        type="button"
-        disabled={busy}
-        onClick={() => void answer("deny")}
-      >
-        {DENY}
-      </button>
-      <p className={styles.status} role="status">
-        {message}
-      </p>
       <p className={styles.hint}>
         {WHAT_IT_MAY_DO} {CHECK}
+      </p>
+      <div className={styles.decisions}>
+        <button className={styles.primary} type="submit" disabled={busy}>
+          {APPROVE}
+        </button>
+        <button
+          className={styles.quiet}
+          type="button"
+          disabled={busy}
+          onClick={() => void answer("deny")}
+        >
+          {DENY}
+        </button>
+      </div>
+      <p className={styles.status} role="status">
+        {message}
       </p>
     </form>
   );

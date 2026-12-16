@@ -153,9 +153,20 @@ function LinkDetail({
             {OPEN_IN_VAULT}
           </Link>
         </div>
-        <span aria-hidden="true" className={s.swap}>
-          ⇄
-        </span>
+        <svg
+          aria-hidden="true"
+          className={s.swap}
+          width="38"
+          height="22"
+          viewBox="0 0 38 22"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        >
+          <path d="M0 11h9m20 0h9M15 11h8" />
+          <circle cx="12" cy="11" r="3" />
+          <circle cx="26" cy="11" r="3" />
+        </svg>
         <div className={s.box}>
           <p className={s.label}>{theirLabel(memberName)}</p>
           {title !== null ? (

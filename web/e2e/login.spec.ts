@@ -23,7 +23,7 @@ const noScroll = (page: Page) =>
 for (const look of LOOKS) {
   const name = look ?? "default look";
 
-  test(`sign-in: fits 1366x768, glass card, 8px controls (${name})`, async ({
+  test(`sign-in: fits 1366x768, glass card, 10px controls (${name})`, async ({
     page,
     context,
   }) => {
@@ -33,16 +33,16 @@ for (const look of LOOKS) {
       page.getByRole("heading", { name: "Hive Mind", exact: true }),
     ).toBeVisible();
     expect(await noScroll(page)).toBe(true);
-    expect(await radius(page, 'input[type="email"]')).toBe("8px");
-    expect(await radius(page, 'button[type="submit"]')).toBe("8px");
+    expect(await radius(page, 'input[type="email"]')).toBe("10px");
+    expect(await radius(page, 'button[type="submit"]')).toBe("10px");
     const card = page.locator("main > div").first();
     expect(await card.evaluate((e) => getComputedStyle(e).borderRadius)).toBe(
-      "20px",
+      "16px",
     );
     expect((await card.boundingBox())!.width).toBeLessThanOrEqual(360);
   });
 
-  test(`notice: fits 1366x768, message visible, Try again 8px (${name})`, async ({
+  test(`notice: fits 1366x768, message visible, Try again 10px (${name})`, async ({
     page,
     context,
   }) => {
@@ -53,7 +53,7 @@ for (const look of LOOKS) {
     const again = page.getByRole("link", { name: "Try again" });
     await expect(again).toBeVisible();
     expect(await again.evaluate((e) => getComputedStyle(e).borderRadius)).toBe(
-      "8px",
+      "10px",
     );
     // Reach the link by keyboard, so the ring is the :focus-visible one.
     for (let i = 0; i < 12; i++) {

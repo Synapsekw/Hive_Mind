@@ -11,9 +11,9 @@ import {
 } from "./fold";
 
 describe("parseFold", () => {
-  it("names the cookie and opens the rail but not the panel by default", () => {
+  it("names the cookie and starts compact with both sides shut", () => {
     expect(FOLD_COOKIE).toBe("hive-fold");
-    expect(DEFAULT_FOLD).toEqual({ rail: "open", panel: "shut" });
+    expect(DEFAULT_FOLD).toEqual({ rail: "shut", panel: "shut" });
   });
 
   it("reads a missing, empty or garbage value as the default", () => {
@@ -26,7 +26,7 @@ describe("parseFold", () => {
       "SHUT.SHUT",
       "x.y",
     ])
-      expect(parseFold(value)).toEqual({ rail: "open", panel: "shut" });
+      expect(parseFold(value)).toEqual({ rail: "shut", panel: "shut" });
   });
 
   it("reads one part as the rail and leaves the panel shut", () => {
@@ -59,7 +59,7 @@ describe("parseFold", () => {
 describe("formatFold", () => {
   it("writes the rail then the panel", () => {
     expect(formatFold({ rail: "open", panel: "shut" })).toBe("open.shut");
-    expect(formatFold(DEFAULT_FOLD)).toBe("open.shut");
+    expect(formatFold(DEFAULT_FOLD)).toBe("shut.shut");
   });
 
   it("is stable through a parse", () => {
