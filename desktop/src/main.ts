@@ -17,12 +17,17 @@ import {
   readFileSync,
   rmSync,
   statSync,
-  writeFileSync,
+  existsSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { autoUpdater } from "electron-updater";
-import { configAt } from "../../sync/src/config.ts";
+import { scanFolder, folderId } from "../../sync/src/run.ts";
+import { sha256Hex } from "../../sync/src/cache.ts";
+import { acquireLock } from "../../sync/src/lock.ts";
+import { restStore } from "../../sync/src/rest-store.ts";
+import { KeyRefused } from "../../sync/src/store.ts";
+import { configAt, paths as cliPaths } from "../../sync/src/config.ts";
 import { syncSession } from "../../sync/src/session.ts";
 import {
   CHANNELS,
@@ -44,11 +49,18 @@ if (!primary) app.quit();
 
 const data = app.getPath("userData");
 const config = configAt(join(data, "sync"));
-const keys = keyStore(join(data, "sync", "key.bin"), {
-  available: () => safeStorage.isEncryptionAvailable(),
-  encrypt: (s) => safeStorage.encryptString(s),
-  decrypt: (b) => safeStorage.decryptString(b),
-});
+function keySlot(keyId?: string) {
+  if (keyId && !/^[0-9a-f-]{36}$/.test(keyId)) throw new Error("bad key id");
+  return keyStore(
+    join(data, "sync", keyId ? "key-" + keyId + ".bin" : "key.bin"),
+    {
+      available: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (s) => safeStorage.encryptString(s),
+      decrypt: (b) => safeStorage.decryptString(b),
+    },
+  );
+}
+const keys = { read: () => keySlot(config.loadConfig()?.keyId).read() };
 const logFile = join(app.getPath("logs"), "sync.log");
 /** Fixed words and counts only: never a path, a note's text or the key. */
 const log = (line: string) => {
@@ -70,6 +82,7 @@ const readWorkspace = (): string | null => {
 
 let win: BrowserWindow | null = null;
 let picked: string | null = null; // the folder from the picker, held here, never sent by the page
+let reviewed: string | null = null;
 let status: DesktopStatus = IDLE;
 let quitting = false;
 let tray: ReturnType<typeof makeTray> | null = null;
@@ -87,7 +100,8 @@ function setUp(): SetUp {
   if (!c || !keys.read()) return null;
   return {
     folder: tildePath(c.folder, homedir()),
-    workspaceId: readWorkspace(),
+    workspaceId: c.workspaceId ?? readWorkspace(),
+    keyId: c.keyId,
     last: config.loadState().last,
   };
 }
@@ -164,6 +178,17 @@ function guard<A extends unknown[], R>(fn: (...a: A) => R | Promise<R>) {
 ipcMain.handle(
   CHANNELS.chooseFolder,
   guard(async () => {
+    reviewed = null;
+    picked = null;
+    if (existsSync(cliPaths.agent)) {
+      await dialog.showMessageBox(win!, {
+        type: "warning",
+        message: "Hive sync is already installed",
+        detail:
+          "Stop the command-line helper before connecting this Mac. Your existing connection is unchanged.",
+      });
+      return null;
+    }
     const r = await dialog.showOpenDialog(win!, {
       properties: ["openDirectory"],
     });
@@ -171,46 +196,90 @@ ipcMain.handle(
     return picked ? tildePath(picked, homedir()) : null;
   }),
 );
+const fingerprintOf = (scan: Awaited<ReturnType<typeof scanFolder>>) =>
+  sha256Hex(
+    JSON.stringify([scan.sourceId, scan.manifest, [...scan.unreadable]]),
+  );
+
+ipcMain.handle(
+  CHANNELS.scan,
+  guard(async () => {
+    const folder = picked;
+    if (!folder) throw new Error("no folder");
+    const scan = await scanFolder(folder);
+    if (picked !== folder) throw new Error("changed");
+    reviewed = fingerprintOf(scan);
+    return {
+      id: reviewed,
+      manifest: scan.manifest,
+      excluded: [...scan.unreadable],
+    };
+  }),
+);
+
 ipcMain.handle(
   CHANNELS.saveKey,
-  guard(async (key: unknown, workspaceId: unknown) => {
-    // Only a folder just picked in the Mac's picker, used for this one attempt whatever its answer:
-    // no stored folder is reused, so no caller can repoint the sync without the picker.
+  guard(async (key: unknown, workspaceId: unknown, previewId: unknown) => {
     const folder = picked;
+    const previous = config.loadConfig();
+    const approval = reviewed;
     picked = null;
-    const r = await connect({
-      folder,
-      key: String(key),
-      workspaceId: String(workspaceId),
-      url: SUPABASE_URL,
-      anonKey: PUBLISHABLE_KEY,
-      isDirectory: (p) => {
-        try {
-          return statSync(p).isDirectory();
-        } catch {
-          return false;
-        }
-      },
-      signIn: async (k) => {
-        await syncSession({
-          url: SUPABASE_URL,
-          anonKey: PUBLISHABLE_KEY,
-          key: k,
-        }).token();
-      },
-      keys,
-      config,
-      saveWorkspace: (id) =>
-        writeFileSync(workspaceFile, JSON.stringify({ id }), { mode: 0o600 }),
-    });
-    if (r === "ok") {
-      generation++; // a run for the old setup is cut off and not shown
+    reviewed = null;
+    if (
+      !folder ||
+      !approval ||
+      previewId !== approval ||
+      typeof key !== "string" ||
+      typeof workspaceId !== "string"
+    )
+      return "no-folder";
+    const release = acquireLock(config.paths.lock);
+    if (!release) return "not-stored";
+    let released = false;
+    try {
+      const scan = await scanFolder(folder);
+      if (fingerprintOf(scan) !== approval) return "no-folder";
+      const cfg = { url: SUPABASE_URL, anonKey: PUBLISHABLE_KEY };
+      const session = syncSession({ ...cfg, key });
+      const store = restStore(cfg, session);
+      const draft = await store.inventory(null);
+      if (!draft.keyId || draft.workspaceId !== workspaceId) return "refused";
+      const keyId = draft.keyId;
+      const result = await connect({
+        ...cfg,
+        folder,
+        workspaceId,
+        key,
+        keyId,
+        sourceId: scan.sourceId,
+        isDirectory: (p) =>
+          statSync(p).isDirectory() && folderId(p) === scan.sourceId,
+        signIn: async () => {
+          await session.token();
+        },
+        keys: keySlot(keyId),
+        config,
+        activate: async () => {
+          if ((await store.activate()) !== keyId) throw new KeyRefused();
+        },
+      });
+      if (result !== "ok" && result !== "pending") {
+        keySlot(keyId).remove();
+        return result;
+      }
+      generation++;
+      if (result === "ok" && previous && previous.keyId !== keyId)
+        keySlot(previous.keyId).remove();
       refresh({ state: "idle", progress: null });
-      // `start` runs once itself; an already running schedule is asked for one run.
+      release();
+      released = true;
       if (scheduler.started()) void scheduler.trigger();
       else scheduler.start();
+      return result;
+    } finally {
+      // The new scheduler run acquires the same lock. Never remove its lock.
+      if (!released) release();
     }
-    return r;
   }),
 );
 ipcMain.handle(
@@ -234,7 +303,7 @@ ipcMain.handle(
   guard(() => {
     generation++; // a run in flight stops sending and its result is dropped
     scheduler.stop();
-    keys.remove();
+    keySlot(config.loadConfig()?.keyId).remove();
     config.clearConfig();
     rmSync(workspaceFile, { force: true });
     picked = null;

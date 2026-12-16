@@ -86,14 +86,14 @@ function nowDeps(run: () => Promise<Report>) {
   return { deps, state, notes, logs };
 }
 
-test("completed runs with one stuck file each are successes and send nothing", async () => {
+test("completed runs with one stuck file are partial and send no outage notice", async () => {
   const t = nowDeps(async () => report({ failed: ["stuck.md"] }));
   for (let i = 0; i < 3; i++) assert.equal(await now(false, t.deps), 0);
   assert.deepEqual(t.notes, []);
   assert.equal(t.state.failuresInRow, 0);
-  assert.equal(t.state.last?.ok, true);
+  assert.equal(t.state.last?.ok, false);
   assert.equal(t.state.last?.failed, 1);
-  assert.match(t.logs[0]!, /^ok .* failed 1 /);
+  assert.match(t.logs[0]!, /^partial .* failed 1 /);
 });
 
 test("three Unreachable runs notify once", async () => {
@@ -110,7 +110,7 @@ test("a run that stored something resets the count", async () => {
   t.state.failuresInRow = 2;
   assert.equal(await now(false, t.deps), 0);
   assert.equal(t.state.failuresInRow, 0);
-  assert.equal(t.state.last?.ok, true);
+  assert.equal(t.state.last?.ok, false);
 });
 
 test("a refused key is told once", async () => {
@@ -126,7 +126,7 @@ test("held-back deletes are told once per count, and again after a run without",
   let held = 30;
   const t = nowDeps(async () => report({ refusedDeletes: held }));
   const phrase = (n: number) =>
-    `Hive sync held back ${n} deletions. Run hive-sync --confirm-deletes to let them through.`;
+    `Hive sync held back ${n} removals. Open Sync to review the cloud copies.`;
   await now(false, t.deps);
   await now(false, t.deps);
   assert.deepEqual(t.notes, [phrase(30)]);
@@ -208,4 +208,41 @@ test("a refused, unreachable or malformed key leaves the old key in place", asyn
     assert.equal(k.store.get("default"), "old");
     assert.equal(k.store.has("pending"), false);
   }
+});
+
+test("a state file error releases the run lock", async () => {
+  const t = nowDeps(async () => report({}));
+  let released = false;
+  t.deps.acquireLock = () => () => {
+    released = true;
+  };
+  t.deps.saveState = () => {
+    throw new Error("disk full");
+  };
+  await assert.rejects(now(false, t.deps), /disk full/);
+  assert.equal(released, true);
+});
+
+test("a stopped run keeps the last clean timestamp, including on first launch", async () => {
+  const t = nowDeps(async () => report({}));
+  await now(false, t.deps);
+  const last = t.state.last!.at;
+  t.deps.run = () => Promise.reject(new Unreachable());
+  await now(false, t.deps);
+  assert.equal(t.deps.loadState().last?.stopped, "offline");
+  assert.equal(t.state.last?.successAt, last);
+  delete t.state.last;
+  await now(false, t.deps);
+  assert.equal(t.deps.loadState().last?.stopped, "offline");
+});
+
+test("CLI cancellation and an alternate slot never replace the old credential", async () => {
+  const k = keyDeps({});
+  const deps = { ...k.deps, account: "alternate", review: async () => false };
+  assert.equal(await replaceKey(deps), "cancelled");
+  assert.equal(k.store.get("default"), "old");
+  assert.equal(k.store.has("alternate"), false);
+  assert.equal(await replaceKey({ ...deps, review: async () => true }), "ok");
+  assert.equal(k.store.get("default"), "old");
+  assert.equal(k.store.get("alternate"), KEY);
 });

@@ -104,7 +104,7 @@ test("second run with no change sends only the plan and the finish", async () =>
   assert.deepEqual(store.calls, ["plan", "finish"]);
 });
 
-test("a rename is a move, an edit is a change, a removal a delete", async () => {
+test("a rename is a move, an edit is a change, a removal held", async () => {
   const v = vault();
   v.write("A.md", "a");
   v.write("B.md", "b");
@@ -127,8 +127,8 @@ test("a rename is a move, an edit is a change, a removal a delete", async () => 
   });
   assert.equal(r.counts.moved, 1);
   assert.equal(r.counts.changed, 1);
-  // One delete of three kept items is 33%, but a single item never trips the guard.
-  assert.equal(r.counts.deleted, 1);
+  assert.equal(r.counts.deleted, 0);
+  assert.equal(r.refusedDeletes, 1);
   assert.equal(store.notes.get("A2.md")!.from, "A.md");
 });
 
@@ -158,7 +158,9 @@ test("a mass delete is held back until the next run is told to let it through", 
     store,
     confirmDeletes: true,
   });
-  assert.equal(r.counts.deleted, 30);
+  assert.equal(r.counts.deleted, 0);
+  assert.equal(r.refusedDeletes, 0);
+  assert.equal(store.kept.has("n/0.md"), true);
 });
 
 test("a missing folder stops before anything is compared", async () => {
@@ -365,11 +367,8 @@ test("one file that always fails to upload does not block the others or the run"
   assert.deepEqual(r.failed, ["bad2.pdf"]);
   assert.equal(store.kept.has("good2.pdf"), true);
   assert.equal(store.kept.has("bad2.pdf"), false);
-  assert.equal(r.counts.deleted, 1);
-  assert.equal(
-    store.runs[store.runs.length - 1]!.finished!.error,
-    "1 items failed",
-  );
+  assert.equal(r.refusedDeletes, 1);
+  assert.equal(store.runs[store.runs.length - 1]!.finished!.error, null);
   const again = await runOnce(opts);
   assert.deepEqual(again.failed, ["bad2.pdf"]);
   assert.equal(store.kept.has("good2.pdf"), true);
@@ -525,4 +524,115 @@ test("progress counts file uploads against the run's file total", async () => {
     [2, 3],
     [3, 3],
   ]);
+});
+
+test("an unchanged source links to a later target and retried links are deduplicated", async () => {
+  const v = vault();
+  v.write("A.md", "[[B]] [[B]]");
+  const store = new FakeStore();
+  const pairs: unknown[] = [];
+  let offline = true;
+  store.linkNotes = async (_, batch) => {
+    if (offline) throw new Unreachable();
+    pairs.push(...batch);
+    return batch.length;
+  };
+  const run = () => runOnce({ ...v, store, confirmDeletes: false });
+  await run();
+  v.write("B.md", "target");
+  await assert.rejects(run(), Unreachable);
+  offline = false;
+  await run();
+  await run();
+  assert.deepEqual(pairs, [{ from: "A.md", to: "B.md" }]);
+  renameSync(join(v.root, "B.md"), join(v.root, "C.md"));
+  await run();
+  renameSync(join(v.root, "C.md"), join(v.root, "B.md"));
+  await run();
+  assert.equal(pairs.length, 2);
+});
+
+test("a changed volume or directory identity stops before opening a run", async () => {
+  const v = vault();
+  const store = new FakeStore();
+  const options = {
+    ...v,
+    sourceId: "other drive",
+    store,
+    confirmDeletes: false,
+  };
+  await assert.rejects(runOnce(options), FolderMissing);
+  assert.deepEqual(store.runs, []);
+});
+
+test("a held removal, an oversized note and a deferred file each explain their path", async () => {
+  const v = vault();
+  const store = new FakeStore();
+  for (const path of ["A.md", "B.md"])
+    store.kept.set(path, { sha: "a".repeat(64), note: true });
+  v.write("big.md", "x".repeat(1000001));
+  v.write("file.pdf", "content");
+  const r = await runOnce({
+    ...v,
+    store,
+    confirmDeletes: false,
+    uploadBudget: 0,
+  });
+  assert.deepEqual(r.issues?.map((i) => i.reason).sort(), [
+    "held",
+    "held",
+    "too-big",
+    "waiting",
+  ]);
+  assert.equal(r.issues?.find((i) => i.reason === "waiting")?.path, "file.pdf");
+});
+
+test("a local preview fingerprints without starting a run or persisting anything", async () => {
+  const v = vault();
+  v.write("a.md", "one");
+  const { scanFolder } = await import("../src/run.ts");
+  const scan = await scanFolder(v.root);
+  assert.equal(scan.manifest[0]?.path, "a.md");
+  assert.equal(scan.manifest.length, 1);
+  assert.ok(scan.sourceId);
+  assert.equal((await import("node:fs")).existsSync(v.cachePath), false);
+});
+
+test("the same path, size and time in another source never reuse the first folder's fingerprint", async () => {
+  const first = vault(),
+    second = vault(),
+    store = new FakeStore();
+  const { utimesSync } = await import("node:fs");
+  first.write("A.md", "111");
+  second.write("A.md", "222");
+  for (const source of [first, second])
+    utimesSync(join(source.root, "A.md"), 10000, 10000);
+  for (const source of [first, second])
+    await runOnce({
+      ...source,
+      cachePath: first.cachePath,
+      store,
+      confirmDeletes: false,
+    });
+  assert.equal(store.notes.get("A.md")?.body, "222");
+});
+
+test("a plan collision holds the local note and its attachments before any uploads", async () => {
+  const v = vault();
+  v.write("Cloud.md", "[[doc.pdf]]");
+  v.write("doc.pdf", "data");
+  const store = new FakeStore();
+  store.plan = async () => ({
+    new: ["doc.pdf"],
+    changed: [],
+    moved: [],
+    gone: [],
+    rehome: [],
+    kept: 0,
+    conflicts: ["Cloud.md"],
+  });
+  const r = await runOnce({ ...v, store, confirmDeletes: false });
+  assert.deepEqual(r.failed.sort(), ["Cloud.md", "doc.pdf"]);
+  assert.equal(store.objects.size, 0);
+  assert.equal(store.notes.size, 0);
 });

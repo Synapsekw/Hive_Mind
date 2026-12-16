@@ -1,6 +1,7 @@
 // What a run asks of the hive. The shapes are the JSON of the database's sync_* functions
 // (supabase/migrations/*_vault_sync.sql); rest-store.ts speaks them over the REST API, the
 // tests' stand-in keeps them in memory.
+import type { SyncIssue } from "../../web/src/settings/syncReview.ts";
 export type ManifestEntry = {
   path: string;
   sha256: string;
@@ -9,6 +10,7 @@ export type ManifestEntry = {
 };
 export type Moved = { from: string; to: string };
 export type PlanResult = {
+  conflicts?: string[];
   new: string[];
   changed: string[];
   moved: Moved[];
@@ -75,6 +77,7 @@ export interface Store {
     counts: Counts,
     tooBig: string[],
     error: string | null,
+    details?: { failed: number; deferred: number; issues: SyncIssue[] },
   ): Promise<void>;
 }
 

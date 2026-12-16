@@ -902,7 +902,7 @@ describe("sync keys", () => {
     const out = await createSyncKeyIn(t.db, W1);
     expect(out).toEqual({ ok: true, token: SYNC });
     expect(t.rpc.mock.calls).toEqual([
-      ["create_sync_key", { p_workspace: W1 }],
+      ["create_sync_key", { p_workspace: W1, p_expected: null, p_adopt: [] }],
     ]);
     expect(t.from).not.toHaveBeenCalled();
   });

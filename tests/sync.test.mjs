@@ -265,7 +265,7 @@ const KEEPS = /the sync only changes the notes it keeps/;
 const KEEPS_FILES = /the sync only changes the files it keeps/;
 const OWN_WS = /the sync writes only in its own workspace/;
 
-test("the sync adopts only an unsynced note of its own workspace", async () => {
+test("the sync cannot adopt even in its own workspace without explicit consent", async () => {
   const t = await setupHive();
   const theirs = await t.addNote("ahmed", "Theirs");
   const mine = await t.addNote("dani", "Mine");
@@ -280,13 +280,16 @@ test("the sync adopts only an unsynced note of its own workspace", async () => {
     t.as(s.claims, `select public.zz_adopt($1, $2)`, [theirs.id, s.keyId]),
     KEEPS,
   );
-  await t.as(s.claims, `select public.zz_adopt($1, $2)`, [mine.id, s.keyId]);
+  await assert.rejects(
+    t.as(s.claims, `select public.zz_adopt($1, $2)`, [mine.id, s.keyId]),
+    /adoption/,
+  );
   const row = (
     await t.db.query(`select synced_by from public.notes where id = $1`, [
       mine.id,
     ])
   ).rows[0];
-  assert.equal(row.synced_by, s.keyId);
+  assert.equal(row.synced_by, null);
 });
 
 test("the sync cannot edit a note another member's key keeps, or clear its mark", async () => {
@@ -441,15 +444,21 @@ test("a run opens only with a live key, and names its storage folder", async () 
 
 test("the plan lists new, changed, moved and gone, and adopts imported notes", async () => {
   const t = await setupHive();
-  await t.addNote("dani", "Imported", { path: "a/Imported.md" });
+  const imported = await t.addNote("dani", "Imported", {
+    path: "a/Imported.md",
+  });
   await t.addNote("dani", "Uploads", { path: "Uploads.md" });
-  const s = await syncFor(t, "dani");
+  const s = await syncFor(t, "dani", {
+    adopt: [
+      { id: imported.id, path: "a/Imported.md", version: 1, sha256: sha("1") },
+    ],
+  });
   let run = (await openRun(t, s)).run_id;
   let p = await plan(t, s, run, [
     { path: "a/Imported.md", sha256: sha("1"), size: 4 },
     { path: "b/New.md", sha256: sha("2"), size: 4 },
   ]);
-  // The imported note is adopted with no fingerprint yet, so it is "changed".
+  // Adoption is only applied on write, after the person approved this exact revision.
   assert.deepEqual(p.new, ["b/New.md"]);
   assert.deepEqual(p.changed, ["a/Imported.md"]);
   assert.deepEqual(p.gone, []);
@@ -1023,40 +1032,41 @@ test("the person cannot change a synced file's home note", async () => {
   );
 });
 
-test("deletes: a few go through, a mass delete is refused until confirmed once", async () => {
+test("one missing note is held, confirmation retains it in place and a restore rejoins it", async () => {
   const t = await setupHive();
   const s = await syncFor(t, "dani");
   let r = await openRun(t, s);
-  const notes = Array.from({ length: 30 }, (_, i) => note(`d/${i}.md`, "9"));
-  await putNotes(t, s, r.run_id, notes);
-  r = await openRun(t, s);
-  assert.deepEqual(await del(t, s, r.run_id, ["d/0.md"]), {
-    deleted: 1,
-    refused: 0,
-  });
-  const many = notes.slice(1).map((n) => n.path);
-  assert.deepEqual(await del(t, s, r.run_id, many), {
+  const [saved] = (await putNotes(t, s, r.run_id, [note("a.md", "a")])).written;
+  assert.deepEqual(await del(t, s, r.run_id, ["a.md"]), {
     deleted: 0,
-    refused: 29,
-  });
-  // The confirm lets exactly that list through, on the next run only.
-  r = await openRun(t, s, true);
-  assert.deepEqual(await del(t, s, r.run_id, [...many, "x.md"]), {
-    deleted: 0,
-    refused: 30,
+    refused: 1,
   });
   r = await openRun(t, s, true);
-  assert.deepEqual(await del(t, s, r.run_id, many), {
-    deleted: 29,
+  assert.deepEqual(await del(t, s, r.run_id, ["a.md"]), {
+    deleted: 0,
     refused: 0,
   });
-  const audit = await t.db.query(
-    `select count(*)::int as n from public.audit_log where action = 'note.deleted'`,
+  assert.deepEqual((await plan(t, s, r.run_id, [])).gone, []);
+  assert.equal(
+    (await t.db.query("select body from public.notes where id=$1", [saved.id]))
+      .rows[0].body,
+    "body a",
   );
-  assert.equal(audit.rows[0].n, 30);
+  const restore = await openRun(t, s);
+  const entry = { path: "a.md", sha256: sha("a"), size: 4 };
+  assert.deepEqual((await plan(t, s, restore.run_id, [entry])).changed, [
+    "a.md",
+  ]);
+  assert.equal(
+    (await putNotes(t, s, restore.run_id, [note("a.md", "a")])).written[0].id,
+    saved.id,
+  );
+  assert.deepEqual((await plan(t, s, (await openRun(t, s)).run_id, [])).gone, [
+    "a.md",
+  ]);
 });
 
-test("deleting a synced file queues its object as an orphan", async () => {
+test("a missing synced file keeps its stored object for recovery", async () => {
   const t = await setupHive();
   const s = await syncFor(t, "dani");
   let r = await openRun(t, s);
@@ -1074,13 +1084,13 @@ test("deleting a synced file queues its object as an orphan", async () => {
   ]);
   r = await openRun(t, s);
   assert.deepEqual(await del(t, s, r.run_id, ["g.pdf"]), {
-    deleted: 1,
-    refused: 0,
+    deleted: 0,
+    refused: 1,
   });
   const o = await t.db.query(`select storage_path from public.sync_orphans`);
   assert.deepEqual(
     o.rows.map((x) => x.storage_path),
-    [p],
+    [],
   );
 });
 
@@ -1147,7 +1157,7 @@ test("runs are trimmed to the last 200 of a key", async () => {
   assert.equal(n.rows[0].n, 200);
 });
 
-test("finishing a run removes a generated note no file lives in", async () => {
+test("a held file keeps its generated home until it is restored", async () => {
   const t = await setupHive();
   const s = await syncFor(t, "dani");
   let r = await openRun(t, s);
@@ -1174,7 +1184,7 @@ test("finishing a run removes a generated note no file lives in", async () => {
   await t.as(s.claims, `select public.sync_finish($1, '{}', '{}', null)`, [
     r.run_id,
   ]);
-  assert.equal(await count(), 0);
+  assert.equal(await count(), 1);
 });
 
 test("a real Vault files note written over a generated one is kept as a real note", async () => {
@@ -1314,7 +1324,7 @@ const countNotes = async (t, s, n) => {
   return openRun(t, s);
 };
 
-test("the 2% arm: with 30 kept, deleting 2 is refused", async () => {
+test("two missing notes are held", async () => {
   const t = await setupHive();
   const s = await syncFor(t, "dani");
   const r = await countNotes(t, s, 30);
@@ -1326,17 +1336,17 @@ test("the 2% arm: with 30 kept, deleting 2 is refused", async () => {
   assert.equal(n.rows[0].n, 30);
 });
 
-test("the 2% arm: with 30 kept, deleting 1 is allowed", async () => {
+test("one disappearance is held", async () => {
   const t = await setupHive();
   const s = await syncFor(t, "dani");
   const r = await countNotes(t, s, 30);
   assert.deepEqual(await del(t, s, r.run_id, ["g/0.md"]), {
-    deleted: 1,
-    refused: 0,
+    deleted: 0,
+    refused: 1,
   });
 });
 
-test("the 2% arm: with 120 kept, deleting 2 is allowed", async () => {
+test("even a small fraction of missing files is held", async () => {
   const t = await setupHive();
   const s = await syncFor(t, "dani");
   const r = await openRun(t, s);
@@ -1350,8 +1360,8 @@ test("the 2% arm: with 120 kept, deleting 2 is allowed", async () => {
   }
   const r2 = await openRun(t, s);
   assert.deepEqual(await del(t, s, r2.run_id, ["g/0.md", "g/1.md"]), {
-    deleted: 2,
-    refused: 0,
+    deleted: 0,
+    refused: 2,
   });
 });
 
@@ -1488,4 +1498,163 @@ test("the check answers only paths still orphaned, a day old and unused", async 
     ok.rows.map((r) => r.p),
     ["a/old"],
   );
+});
+
+test("planning and unapproved writes preserve unrelated note ownership", async () => {
+  const t = await setupHive();
+  const row = await t.addNote("dani", "Cloud", { path: "Mine.md" });
+  const s = await syncFor(t, "dani");
+  const r = await openRun(t, s);
+  const proposed = await plan(t, s, r.run_id, [
+    { path: "Mine.md", sha256: sha("1"), size: 3 },
+  ]);
+  assert.deepEqual(proposed.conflicts, ["Mine.md"]);
+  assert.deepEqual(proposed.changed, []);
+  const owner = async () =>
+    (
+      await t.db.query("select synced_by from public.notes where id=$1", [
+        row.id,
+      ])
+    ).rows[0].synced_by;
+  assert.equal(await owner(), null);
+  const result = await putNotes(t, s, r.run_id, [note("Mine.md", "1")]);
+  assert.equal(result.failed.length, 1);
+  assert.equal(await owner(), null);
+});
+
+test("preview is scoped and read only, replacement is staged until activation, stale drafts fail", async () => {
+  const t = await setupHive();
+  const s = await syncFor(t, "dani");
+  await t.addNote("dani", "Cloud", { path: "Mine.md" });
+  await t.addNote("ahmed", "Other", { path: "Other.md" });
+  const query = "select public.sync_inventory($1, null) as r";
+  const preview = (await t.as(t.person("dani"), query, [t.ws.dani]))[0].r;
+  assert.deepEqual(
+    preview.items.map((x) => x.path),
+    ["Mine.md"],
+  );
+  await assert.rejects(t.as(t.person("ahmed"), query, [t.ws.dani]));
+  await assert.rejects(t.as(await t.agentFor("dani"), query, [t.ws.dani]));
+  assert.equal(
+    (await t.db.query("select count(*)::int as n from public.sync_runs"))
+      .rows[0].n,
+    0,
+  );
+  const a = await syncFor(t, "dani", { pending: true });
+  const b = await syncFor(t, "dani", { pending: true });
+  await assert.rejects(openRun(t, a), /not live/);
+  await openRun(t, s);
+  await t.as(a.claims, "select public.sync_activate()");
+  await assert.rejects(t.as(b.claims, "select public.sync_activate()"));
+  await assert.rejects(openRun(t, s), /not live/);
+  await openRun(t, a);
+});
+
+test("adoption is bound to an approved revision and incoming digest", async () => {
+  const t = await setupHive();
+  const mine = await t.addNote("dani", "Mine", { path: "A.md" });
+  const s = await syncFor(t, "dani", {
+    adopt: [{ id: mine.id, path: "A.md", version: 1, sha256: sha("a") }],
+  });
+  const r = await openRun(t, s);
+  assert.equal(
+    (await putNotes(t, s, r.run_id, [note("A.md", "b")])).failed.length,
+    1,
+  );
+  await t.as(
+    t.person("dani"),
+    "update public.notes set body='newer' where id=$1",
+    [mine.id],
+  );
+  assert.equal(
+    (await putNotes(t, s, r.run_id, [note("A.md", "a")])).failed.length,
+    1,
+  );
+  assert.equal(
+    (await t.db.query("select body from public.notes where id=$1", [mine.id]))
+      .rows[0].body,
+    "newer",
+  );
+});
+
+test("an expired or cancelled draft cannot displace a working key", async () => {
+  const t = await setupHive();
+  const s = await syncFor(t, "dani");
+  await assert.rejects(
+    t.as(t.person("dani"), "select public.create_sync_key($1)", [t.ws.dani]),
+    /connection changed/,
+  );
+  const pending = await syncFor(t, "dani", { pending: true });
+  assert.equal(
+    (
+      await t.as(pending.claims, "select public.sync_inventory(null,null) as r")
+    )[0].r.activeId,
+    s.keyId,
+  );
+  await t.as(t.person("dani"), "select public.revoke_sync_key($1)", [
+    pending.keyId,
+  ]);
+  await assert.rejects(t.as(pending.claims, "select public.sync_activate()"));
+  const expired = await syncFor(t, "dani", { pending: true });
+  await t.db.query(
+    "update public.sync_keys set pending_until=now()-interval '1 minute' where id=$1",
+    [expired.keyId],
+  );
+  await assert.rejects(t.as(expired.claims, "select public.sync_activate()"));
+  await openRun(t, s);
+});
+
+test("partial results retain bounded path reasons beside counts", async () => {
+  const t = await setupHive();
+  const s = await syncFor(t, "dani");
+  const r = await openRun(t, s);
+  await t.as(s.claims, "select public.sync_finish($1,$2,'{}',null)", [
+    r.run_id,
+    JSON.stringify({
+      failed: 1,
+      deferred: 200,
+      issues: Array.from({ length: 201 }, (_, i) => ({
+        path: String(i),
+        reason: "waiting",
+      })),
+    }),
+  ]);
+  const [row] = await t.as(
+    t.person("dani"),
+    "select failed,deferred,issues from public.sync_runs",
+  );
+  assert.equal(row.failed, 1);
+  assert.equal(row.deferred, 200);
+  assert.equal(row.issues.length, 200);
+  assert.deepEqual(row.issues[0], { path: "0", reason: "waiting" });
+});
+
+test("the last fully successful timestamp survives partial and stopped runs", async () => {
+  const t = await setupHive();
+  const s = await syncFor(t, "dani");
+  const finish = async (counts, error = null) => {
+    const r = await openRun(t, s);
+    await t.as(s.claims, "select public.sync_finish($1,$2,'{}',$3)", [
+      r.run_id,
+      JSON.stringify(counts),
+      error,
+    ]);
+  };
+  const success = async () =>
+    (
+      await t.as(
+        t.person("dani"),
+        "select last_success_at from public.sync_keys where id=$1",
+        [s.keyId],
+      )
+    )[0].last_success_at;
+  await finish({ deferred: 1 });
+  assert.equal(await success(), null);
+  await finish({});
+  const first = await success();
+  assert.ok(first);
+  await finish({ failed: 1 });
+  await finish({ too_big: 1 });
+  await finish({}, "offline");
+  assert.deepEqual(await success(), first);
 });

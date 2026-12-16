@@ -1,6 +1,7 @@
 // The Store over Supabase's REST API and Storage, as the sync identity. Every permission is the
 // database's: this file only carries the calls. An error keeps the function's name, the status
 // and the database's error code, never its message (which may quote a path).
+import type { Inventory } from "../../web/src/settings/syncReview.ts";
 import type {
   Counts,
   FileUp,
@@ -19,7 +20,10 @@ export function restStore(
   cfg: { url: string; anonKey: string },
   session: Session,
   fetchFn: typeof fetch = fetch,
-): Store {
+): Store & {
+  activate(): Promise<string>;
+  inventory(after: string | null): Promise<Inventory>;
+} {
   const base = cfg.url.replace(/\/+$/, "");
   const headers = async (extra: Record<string, string>) => ({
     apikey: cfg.anonKey,
@@ -63,6 +67,9 @@ export function restStore(
   };
 
   return {
+    activate: () => rpc<string>("sync_activate", {}),
+    inventory: (after) =>
+      rpc<Inventory>("sync_inventory", { p_workspace: null, p_after: after }),
     async openRun(confirm) {
       const r = await rpc<{ run_id: string; storage_prefix: string }>(
         "sync_open_run",
@@ -89,10 +96,10 @@ export function restStore(
         p_run: runId,
         p_paths: paths,
       }),
-    async finish(runId, counts: Counts, tooBig, error) {
+    async finish(runId, counts: Counts, tooBig, error, details) {
       await rpc<null>("sync_finish", {
         p_run: runId,
-        p_counts: counts,
+        p_counts: { ...counts, ...details },
         p_too_big: tooBig,
         p_error: error,
       });

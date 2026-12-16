@@ -136,13 +136,12 @@ export class FakeStore implements Store {
     const run = this.runs[this.runs.length - 1]!;
     const mine = paths.filter((p) => this.kept.has(p));
     const n = mine.length;
-    const trips = n > 25 || (n > 1 && n * 50 > this.kept.size);
+    const trips = n > 0;
     if (trips && !paths.every((p) => run.confirmable.includes(p))) {
       run.refused = paths;
       return { deleted: 0, refused: paths.length };
     }
-    for (const p of mine) this.kept.delete(p);
-    return { deleted: n, refused: 0 };
+    return { deleted: 0, refused: 0 };
   }
 
   async finish(

@@ -8,6 +8,8 @@
 // what was thrown, never its message or the answer. `inviteMember` and `resendInvitation` have
 // the invitation's email sent by the mail function, called from here with the person's own
 // session; the browser never calls it.
+import type { Approval, Inventory } from "../../settings/syncReview";
+import { isUuid } from "../vault/validate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerSupabase } from "../../lib/supabase/server";
 import type {
@@ -52,10 +54,39 @@ export async function revokeAgent(id: string): Promise<Result> {
 }
 
 /** A sync key passes through here once, like a token: answered to the caller, never logged. */
-export async function createSyncKey(workspaceId: string): Promise<Created> {
-  return withSession<Created>((db) => createSyncKeyIn(db, workspaceId), {
-    ok: false,
-  });
+export async function syncInventory(
+  workspaceId: string,
+  after: string | null,
+): Promise<Inventory | null> {
+  if (
+    !isUuid(workspaceId) ||
+    !(after === null || (typeof after === "string" && after.length <= 8000))
+  )
+    return null;
+  return withSession<Inventory | null>(async (db) => {
+    const { data, error } = await db.rpc("sync_inventory", {
+      p_workspace: workspaceId,
+      p_after: after,
+    });
+    return !error &&
+      data?.workspaceId === workspaceId &&
+      Array.isArray(data.items)
+      ? data
+      : null;
+  }, null);
+}
+
+export async function createSyncKey(
+  workspaceId: string,
+  expected: string | null = null,
+  adopt: Approval[] = [],
+): Promise<Created> {
+  return withSession<Created>(
+    (db) => createSyncKeyIn(db, workspaceId, expected, adopt),
+    {
+      ok: false,
+    },
+  );
 }
 
 export async function revokeSyncKey(keyId: string): Promise<Result> {

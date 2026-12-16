@@ -18,6 +18,7 @@ import { AgentsTab } from "./AgentsTab";
 import { HiveTab } from "./HiveTab";
 import { PeopleTab } from "./PeopleTab";
 import { SyncTab } from "./SyncTab";
+import type { StartSync } from "./DesktopSync";
 import { getDesktop, keyToRevoke, type HiveDesktop } from "./desktop";
 import { TokenDialog } from "./TokenDialog";
 import { Topics } from "./Topics";
@@ -306,7 +307,12 @@ export function Settings({
     setSaid("");
     let answer: Created = { ok: false };
     try {
-      answer = await actions.createSyncKey(workspaceId);
+      answer = await actions.createSyncKey(
+        workspaceId,
+        syncKeys.find(
+          (k) => k.workspaceId === workspaceId && k.status === "active",
+        )?.id ?? null,
+      );
     } catch {
       answer = { ok: false };
     }
@@ -325,20 +331,20 @@ export function Settings({
     setFresh({ token: answer.token, name: "", variant: "sync", workspaceId });
   }
 
-  /**
-   * Makes a key and hands it straight to the Mac app. It is never put in state or drawn. Making
-   * it replaces the workspace's key on the server, so a Mac that does not take it is no longer
-   * syncing, and the words say so. (The app itself tries a sign-in that could not reach the hive
-   * once more before answering "unreachable".)
-   */
-  async function startDesktop(workspaceId: string) {
+  /** A reviewed folder gets a staged key. Only the Mac can activate it after storage. */
+  async function startDesktop({
+    workspaceId,
+    expected,
+    adopt,
+    previewId,
+  }: StartSync) {
     if (!desktop || running.current) return;
     running.current = true;
     setBusy("desktop");
     setDesktopMessage(null);
     let token: string | null = null;
     try {
-      const answer = await actions.createSyncKey(workspaceId);
+      const answer = await actions.createSyncKey(workspaceId, expected, adopt);
       if (
         answer.ok === true &&
         typeof answer.token === "string" &&
@@ -352,7 +358,9 @@ export function Settings({
     if (token === null) failure = startMessage("no-key");
     else
       failure = startMessage(
-        await desktop.saveKey(token, workspaceId).catch(() => "threw" as const),
+        await desktop
+          .saveKey(token, workspaceId, previewId)
+          .catch(() => "threw" as const),
       );
     running.current = false;
     setBusy(null);
@@ -725,7 +733,8 @@ export function Settings({
                 desktop={desktop}
                 desktopBusy={busy === "desktop"}
                 desktopMessage={desktopMessage}
-                onDesktopStart={(id) => void startDesktop(id)}
+                inventory={actions.syncInventory}
+                onDesktopStart={(request) => void startDesktop(request)}
                 onDesktopStop={() => void stopDesktop()}
               />
             </section>

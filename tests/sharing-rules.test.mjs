@@ -5328,6 +5328,7 @@ test("an app pass reads and writes nothing", async () => {
     memory_pulses: "member_id",
     sync_manifest: "path",
     sync_orphans: "storage_path",
+    sync_retained: "item_id",
   };
   for (const { s, t, rowsecurity } of tables) {
     const name = `${s}.${t}`;
@@ -5487,10 +5488,11 @@ test("every function refuses an app pass except connector_login", async () => {
   // proved below), so a pass gains nothing from it.
   const syncNarrows = ["sync_object_ok"];
   // Refused to a pass in their own words: only a person makes or revokes a key.
-  const forSyncKeys = ["create_sync_key", "revoke_sync_key"];
+  const forSyncKeys = ["create_sync_key", "revoke_sync_key", "sync_inventory"];
   // Refused to anyone but the sync's own identity: a person and a pass both get
   // "this sync key is not live".
   const forSync = [
+    "sync_activate",
     "sync_open_run",
     "sync_plan",
     "sync_put_notes",
@@ -5735,6 +5737,10 @@ test("every function refuses an app pass except connector_login", async () => {
   // agent_login: a pass that holds no token gets what anyone gets.
   const guess = await trial(pass, `select * from public.agent_login('hive_x')`);
   assert.match(guess.error?.message ?? "", /unknown, expired or revoked/);
+  await assert.rejects(
+    as(pass, "select public.sync_inventory($1,null)", [ws.kai]),
+    /permission denied|not yours/,
+  );
   for (const [sql, params] of [
     [`select * from public.create_sync_key($1)`, [ws.kai]],
     [`select public.revoke_sync_key($1)`, [syncKey.key_id]],
@@ -5747,6 +5753,7 @@ test("every function refuses an app pass except connector_login", async () => {
     );
   }
   for (const [sql, params] of [
+    [`select public.sync_activate()`, []],
     [`select public.sync_open_run(false)`, []],
     [`select public.sync_plan(gen_random_uuid(), '[]', true)`, []],
     [`select public.sync_put_notes(gen_random_uuid(), '[]')`, []],
@@ -7045,6 +7052,7 @@ const HD_OPEN = [
   "sync_keys", // made and revoked only by a person's own functions; goes with its workspace
   "sync_manifest", // the server's own: no API role has any right on it
   "sync_orphans", // the server's own: no API role has any right on it
+  "sync_retained", // private sync metadata, removed with its workspace
   "sync_runs", // written only by the sync functions of a live key
 ];
 const hdSnapshot = async (hiveId) => {

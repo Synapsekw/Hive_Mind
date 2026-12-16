@@ -127,7 +127,7 @@ export type Phrase =
   | "Your sync key was refused. Run hive-sync setup."
   | "Your vault folder is missing. Nothing was synced."
   | "Hive sync has failed 3 times in a row. See the log."
-  | `Hive sync held back ${number} deletions. Run hive-sync --confirm-deletes to let them through.`;
+  | `Hive sync held back ${number} removals. Open Sync to review the cloud copies.`;
 
 export function notify(phrase: Phrase): void {
   spawnSync(

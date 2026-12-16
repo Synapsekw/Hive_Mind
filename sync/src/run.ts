@@ -16,7 +16,8 @@ import {
   type Cached,
 } from "./cache.ts";
 import { chooseHomes } from "./homes.ts";
-import { notePairs } from "./links.ts";
+import type { SyncIssue } from "../../web/src/settings/syncReview.ts";
+import { noteIndex, resolvePairs } from "./links.ts";
 import { loadIgnore } from "./skip.ts";
 import {
   FolderMissing,
@@ -44,6 +45,8 @@ export const UPLOAD_BUDGET = 2_000_000_000;
 
 export type RunOptions = {
   root: string;
+  sourceId?: string;
+  scope?: string;
   cachePath: string;
   store: Store;
   confirmDeletes: boolean;
@@ -59,6 +62,7 @@ export type Report = {
   refusedDeletes: number;
   failed: string[];
   deferred: number;
+  issues?: SyncIssue[];
 };
 
 const chunks = <T>(xs: T[], n: number): T[][] => {
@@ -97,16 +101,19 @@ export function pathOk(path: string): boolean {
   );
 }
 
-function isReadableDir(root: string): boolean {
+export function folderId(root: string): string {
   try {
-    return statSync(root).isDirectory();
-  } catch {
-    return false;
-  }
+    const info = statSync(root, { bigint: true });
+    if (info.isDirectory())
+      return [info.dev, info.ino, info.birthtimeNs].join(":");
+  } catch {}
+  throw new FolderMissing();
 }
 
 function readNote(e: Entry, sha256: string, now: number): NoteUp {
-  const parsed = parseNote(readFileSync(e.abs, "utf8"), e.path);
+  const bytes = readFileSync(e.abs);
+  if (sha256Hex(bytes) !== sha256) throw new Error("changed while reading");
+  const parsed = parseNote(bytes.toString("utf8"), e.path);
   const dates = noteDates(parsed.frontmatter, e.path, e.mtimeMs, now);
   return {
     path: e.path,
@@ -170,16 +177,19 @@ export function noteBatches(notes: NoteUp[]): NoteUp[][] {
   return out;
 }
 
-export async function runOnce(o: RunOptions): Promise<Report> {
-  const now = o.now ?? Date.now;
-  const budget = o.uploadBudget ?? UPLOAD_BUDGET;
-  // A missing folder must never read as "everything was deleted".
-  if (!isReadableDir(o.root)) throw new FolderMissing();
-
-  const walked = walk(o.root, loadIgnore(o.root));
+/** A first scan never creates a cloud run, a local cache or a key. */
+export async function scanFolder(
+  root: string,
+  old: Cache = { version: 1, entries: {} },
+  expected?: string,
+) {
+  const sourceId = folderId(root);
+  if (expected !== undefined && sourceId !== expected)
+    throw new FolderMissing();
+  const walked = walk(root, loadIgnore(root));
   if (walked.unreadable.includes("")) throw new FolderMissing();
-  const old = loadCache(o.cachePath);
-  const cache: Cache = { version: 1, entries: {} };
+  if (old.sourceId !== sourceId) old = { version: 1, entries: {} };
+  const cache: Cache = { version: 1, sourceId, entries: {} };
   const byPath = new Map<string, Entry>();
   const prints = new Map<string, Cached>();
   const tooBig: string[] = [];
@@ -214,7 +224,7 @@ export async function runOnce(o: RunOptions): Promise<Report> {
       unreadable.add(e.path);
     }
   }
-  saveCache(o.cachePath, cache);
+  if (folderId(root) !== sourceId) throw new FolderMissing();
 
   const notes = [...prints]
     .filter(([p]) => isNote(p))
@@ -228,17 +238,59 @@ export async function runOnce(o: RunOptions): Promise<Report> {
     ...(isNote(path) ? {} : { home: homes.get(path)! }),
   }));
 
+  return {
+    sourceId,
+    manifest,
+    notes,
+    homes,
+    cache,
+    prints,
+    byPath,
+    unreadable,
+    tooBig,
+    isKept,
+    skipped: walked.skipped + refused,
+  };
+}
+
+export async function runOnce(o: RunOptions): Promise<Report> {
+  const now = o.now ?? Date.now;
+  const budget = o.uploadBudget ?? UPLOAD_BUDGET;
+  const old = loadCache(o.cachePath);
+  const {
+    sourceId,
+    manifest,
+    notes,
+    homes,
+    cache,
+    prints,
+    byPath,
+    unreadable,
+    tooBig,
+    isKept,
+    skipped,
+  } = await scanFolder(
+    o.root,
+    old.scope === o.scope ? old : undefined,
+    o.sourceId,
+  );
+  cache.scope = o.scope;
+  const ensureSource = () => {
+    if (folderId(o.root) !== sourceId) throw new FolderMissing();
+  };
   const counts: Counts = {
     added: 0,
     changed: 0,
     moved: 0,
     deleted: 0,
-    skipped: walked.skipped + refused,
+    skipped,
     too_big: tooBig.length,
   };
   const failed: string[] = [];
   let refusedDeletes = 0;
   let deferred = 0;
+  const issues: SyncIssue[] = [];
+  const collisions = new Set<string>();
 
   const { runId, storagePrefix } = await o.store.openRun(o.confirmDeletes);
   let finishing = false; // finish is called once, whichever way the run ends
@@ -249,6 +301,12 @@ export async function runOnce(o: RunOptions): Promise<Report> {
       plan = await o.store.plan(runId, pages[i]!, i === pages.length - 1);
     }
     if (!plan) throw new Error("no plan");
+    ensureSource();
+    // Unapproved notes stay in the cloud and their local bodies never leave the Mac.
+    for (const path of plan.conflicts ?? []) {
+      collisions.add(path);
+      failed.push(path);
+    }
     // A move whose source is still on disk (too big, unreadable, refused) is no move: the
     // destination goes up as a new item and the source's row stays.
     const moves = plan.moved.filter((m) => !isKept(m.from));
@@ -292,32 +350,59 @@ export async function runOnce(o: RunOptions): Promise<Report> {
     }
     counts.too_big = tooBig.length;
     for (const batch of noteBatches(noteUps)) {
+      ensureSource();
       const r = await o.store.putNotes(runId, batch);
+      for (const f of r.failed) if (f.code === "42501") collisions.add(f.path);
       const sent = new Map(batch.map((n) => [n.path, n]));
       for (const w of r.written) tally(w.path, sent.get(w.path)?.from);
       failed.push(...r.failed.map((f) => f.path));
     }
 
-    const pairs = notePairs(
-      noteUps.map((n) => ({
-        path: n.path,
-        targets: prints.get(n.path)?.targets ?? [],
-      })),
-      notes.map((n) => n.path),
-    );
-    for (const chunk of chunks(pairs, BATCH_LINKS))
-      await o.store.linkNotes(runId, chunk);
+    // Each fingerprint caches at most MAX_TARGETS. Re-resolve locally against this
+    // workspace, even for unchanged sources. Only changed resolutions cross the wire.
+    // Commit the digest after all batches succeed so an interruption cannot lose links.
+    const unavailable = new Set([...failed, ...unreadable]);
+    const available = notes.filter((n) => !unavailable.has(n.path));
+    const index = noteIndex(available.map((n) => n.path));
+    let links: ReturnType<typeof resolvePairs> = [];
+    for (const note of available) {
+      const entry = prints.get(note.path)!;
+      const pairs = resolvePairs([note], index);
+      const digest = sha256Hex(JSON.stringify(pairs));
+      if (
+        entry.linked !== digest ||
+        added.has(note.path) ||
+        changed.has(note.path) ||
+        pairs.some((pair) => added.has(pair.to))
+      ) {
+        links.push(...pairs);
+        entry.linked = digest;
+        while (links.length >= BATCH_LINKS)
+          await o.store.linkNotes(runId, links.splice(0, BATCH_LINKS));
+      }
+    }
+    if (links.length) await o.store.linkNotes(runId, links);
+    saveCache(o.cachePath, cache);
 
     // Then files: upload, then record, at most the run's budget of bytes.
     const fileUps: FileUp[] = [];
+    const blocked = (path: string) => {
+      const home = homes.get(path)!;
+      if (!unavailable.has(home)) return false;
+      if (collisions.has(home)) collisions.add(path);
+      failed.push(path);
+      return true;
+    };
     let spent = 0;
     let uploaded = 0;
     const toUpload = [...newPaths, ...plan.changed].filter((p) => !isNote(p));
     for (const path of toUpload) {
+      if (blocked(path)) continue;
       const e = byPath.get(path)!;
       const sha = prints.get(path)!.sha256;
       if (spent + e.size > budget) {
         deferred++;
+        issues.push({ path, reason: "waiting" });
         continue;
       }
       let bytes: Uint8Array;
@@ -334,9 +419,15 @@ export async function runOnce(o: RunOptions): Promise<Report> {
       const name = nameOf(path);
       const storage_path = `${storagePrefix}${objectKey(path, sha)}/${storageName(name)}`;
       try {
+        ensureSource();
         await o.store.upload(storage_path, bytes, mimeFor(name));
       } catch (err) {
-        if (err instanceof KeyRefused || err instanceof Unreachable) throw err;
+        if (
+          err instanceof FolderMissing ||
+          err instanceof KeyRefused ||
+          err instanceof Unreachable
+        )
+          throw err;
         // This file alone failed: leave it for the next run, and go on with the rest.
         failed.push(path);
         unreadable.add(path);
@@ -355,6 +446,7 @@ export async function runOnce(o: RunOptions): Promise<Report> {
       });
     }
     for (const m of moves.filter((x) => !isNote(x.to))) {
+      if (blocked(m.to)) continue;
       const name = nameOf(m.to);
       fileUps.push({
         path: m.to,
@@ -367,6 +459,7 @@ export async function runOnce(o: RunOptions): Promise<Report> {
       });
     }
     for (const r of plan.rehome) {
+      if (blocked(r.path)) continue;
       const name = nameOf(r.path);
       fileUps.push({
         path: r.path,
@@ -378,6 +471,7 @@ export async function runOnce(o: RunOptions): Promise<Report> {
       });
     }
     for (const batch of chunks(fileUps, BATCH_FILES)) {
+      ensureSource();
       const r = await o.store.putFiles(runId, batch);
       const sent = new Map(batch.map((f) => [f.path, f]));
       for (const w of r.written)
@@ -389,17 +483,35 @@ export async function runOnce(o: RunOptions): Promise<Report> {
     // Deletes last. A too-big or unreadable path is still in the vault: never deleted.
     const gone = plan.gone.filter((p) => !isKept(p));
     if (gone.length) {
+      ensureSource();
       const d = await o.store.deletePaths(runId, gone);
       counts.deleted = d.deleted;
       refusedDeletes = d.refused;
+      if (d.refused)
+        for (const path of gone) issues.push({ path, reason: "held" });
     }
+    const oversized = new Set(tooBig);
+    const known = new Set([...failed, ...tooBig]);
+    for (const path of unreadable)
+      if (!known.has(path)) {
+        failed.push(path);
+        issues.push({ path, reason: "unreadable" });
+      }
+    for (const path of known)
+      issues.push({
+        path,
+        reason: collisions.has(path)
+          ? "collision"
+          : oversized.has(path)
+            ? "too-big"
+            : "failed",
+      });
     finishing = true;
-    await o.store.finish(
-      runId,
-      counts,
-      tooBig,
-      failed.length ? `${failed.length} items failed` : null,
-    );
+    await o.store.finish(runId, counts, tooBig, null, {
+      failed: failed.length,
+      deferred,
+      issues: issues.slice(0, 200),
+    });
   } catch (e) {
     if (!finishing) {
       const what = e instanceof Error ? e.constructor.name : "unknown";
@@ -409,5 +521,5 @@ export async function runOnce(o: RunOptions): Promise<Report> {
     }
     throw e;
   }
-  return { counts, tooBig, refusedDeletes, failed, deferred };
+  return { counts, tooBig, refusedDeletes, failed, deferred, issues };
 }

@@ -7,6 +7,7 @@ import { loadInboxCount } from "../inbox/load-inbox";
 import {
   createAgent,
   createSyncKey,
+  syncInventory,
   deleteTopic,
   deleteWorkspace,
   inviteMember,
@@ -62,6 +63,7 @@ export default async function SettingsPage({
         createAgent,
         revokeAgent,
         createSyncKey,
+        syncInventory,
         revokeSyncKey,
         inviteMember: inviteMember.bind(null, result.hiveId),
         revokeInvitation,

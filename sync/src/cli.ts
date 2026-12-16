@@ -23,6 +23,7 @@ import {
   loadConfig,
   loadState,
   paths,
+  configAt,
   saveConfig,
   saveState,
   type Config,
@@ -42,7 +43,12 @@ import {
 } from "./mac.ts";
 import { now, type NowDeps } from "./now.ts";
 import { restStore } from "./rest-store.ts";
-import { runOnce, type Report } from "./run.ts";
+import {
+  issueLabels,
+  readInventory,
+  reviewChanges,
+} from "../../web/src/settings/syncReview.ts";
+import { scanFolder, folderId, runOnce, type Report } from "./run.ts";
 import { syncSession } from "./session.ts";
 import { FolderMissing, KeyRefused, Unreachable } from "./store.ts";
 
@@ -91,15 +97,25 @@ const realNowDeps: NowDeps = {
   loadConfig,
   loadState,
   saveState,
-  keychainRead: () => keychainRead(),
+  keychainRead: () => keychainRead(loadConfig()?.account),
   acquireLock: () => acquireLock(paths.lock),
-  run: ({ config, key, confirmDeletes }) =>
-    runOnce({
+  run: async ({ config, key, confirmDeletes }) => {
+    if (!config.sourceId || folderId(config.folder) !== config.sourceId)
+      throw new FolderMissing();
+    const store = restStore(config, syncSession({ ...config, key }));
+    if (config.activating) {
+      if ((await store.activate()) !== config.keyId) throw new KeyRefused();
+      saveConfig({ ...config, activating: false });
+    }
+    return runOnce({
+      sourceId: config.sourceId,
+      scope: config.keyId,
       root: config.folder,
       cachePath: paths.cache,
-      store: restStore(config, syncSession({ ...config, key })),
+      store,
       confirmDeletes,
-    }),
+    });
+  },
   notify,
   log,
 };
@@ -113,13 +129,15 @@ export type KeyDeps = {
   write: (key: string, account: string) => boolean;
   remove: (account: string) => void;
   signIn: (key: string) => Promise<void>;
+  account?: string;
+  review?: () => Promise<boolean>;
 };
 
 export type KeyResult =
-  "ok" | "not-stored" | "bad-format" | "refused" | "unreachable";
+  "ok" | "cancelled" | "not-stored" | "bad-format" | "refused" | "unreachable";
 
 /**
- * Takes a pasted key into account `default` only after it has been read back, found well formed
+ * Takes a pasted key into a separate account only after it has been read back, found well formed
  * and accepted by the hive. Until then it waits under `pending`, so a working key is never
  * overwritten by one that does not work. On any failure `pending` is removed and `default` is
  * as it was.
@@ -132,10 +150,11 @@ export async function replaceKey(d: KeyDeps): Promise<KeyResult> {
     if (!key) return "bad-format";
     try {
       await d.signIn(key);
+      if (d.review && !(await d.review())) return "cancelled";
     } catch (e) {
       return e instanceof KeyRefused ? "refused" : "unreachable";
     }
-    return d.write(key, "default") ? "ok" : "not-stored";
+    return d.write(key, d.account ?? "default") ? "ok" : "not-stored";
   } finally {
     d.remove(PENDING);
   }
@@ -172,37 +191,160 @@ async function setup(c: Extract<Command, { cmd: "setup" }>): Promise<number> {
   console.log(
     "Paste the sync key from Settings → Sync when asked (it is not shown).",
   );
-  const result = await replaceKey({
-    prompt: (account) => keychainStore(account),
-    read: (account) => keychainRead(account),
-    write: keychainWrite,
-    remove: (account) => keychainDelete(account),
-    signIn: async (key) => {
-      await syncSession({ url, anonKey, key }).token();
-    },
-  });
-  if (result !== "ok") {
-    const was = keychainRead() ? " Your earlier key is still in place." : "";
-    console.error(
-      {
-        "not-stored": "The key was not stored in the Keychain.",
-        "bad-format":
-          "That is not a sync key (hsync_ followed by 64 characters).",
-        refused: "The hive refused that key.",
-        unreachable:
-          "The hive could not be reached, so the key was not checked.",
-      }[result] + was,
-    );
+  const release = acquireLock(paths.lock);
+  if (!release) {
+    console.error("A sync is running. Try setup when it finishes.");
     return 2;
   }
-  saveConfig({ url, anonKey, folder });
-  saveState({ failuresInRow: 0, notified: [] });
-  const cli = fileURLToPath(import.meta.url);
-  installAgent(plist({ node: process.execPath, cli, log: paths.log }));
+  const state = loadState();
+  const account = was?.account === "alternate" ? "default" : "alternate";
+  let store!: ReturnType<typeof restStore>;
+  let next!: Config;
+  try {
+    const result = await replaceKey({
+      prompt: keychainStore,
+      read: keychainRead,
+      write: keychainWrite,
+      remove: keychainDelete,
+      account,
+      signIn: async (key) => {
+        const session = syncSession({ url, anonKey, key });
+        await session.token();
+        store = restStore({ url, anonKey }, session);
+      },
+      review: async () => {
+        const [scan, cloud] = await Promise.all([
+          scanFolder(folder),
+          readInventory(store.inventory),
+        ]);
+        if (!cloud.keyId) throw new KeyRefused();
+        const preview = reviewChanges(scan.manifest, cloud.items, [
+          ...scan.unreadable,
+        ]);
+        console.log(
+          "Source",
+          JSON.stringify(folder),
+          "→",
+          JSON.stringify(cloud.name),
+          cloud.workspaceId,
+        );
+        if (cloud.activeId)
+          console.log(
+            "This replaces connection",
+            cloud.activeId,
+            "after setup succeeds.",
+          );
+        for (const [label, paths] of [
+          ["Add", preview.additions],
+          ["Replace or reconnect", preview.replacements],
+          ["Move", preview.moves],
+          [
+            "Unrelated cloud notes kept unchanged",
+            preview.adopt.map((a) => a.path),
+          ],
+          ["Missing locally, kept in the cloud", preview.removals],
+          ["Too large or unreadable", preview.excluded],
+        ] as const) {
+          console.log(label, paths.length);
+          for (const path of paths) console.log("  ", JSON.stringify(path));
+        }
+        if (preview.adopt.length)
+          console.log(
+            "Rename colliding paths or use the Mac app to review adoption.",
+          );
+        const confirm = createInterface({
+          input: process.stdin,
+          output: process.stdout,
+        });
+        try {
+          if (
+            (
+              await confirm.question(
+                "Type SYNC to connect this folder, or press return to cancel. ",
+              )
+            ).trim() !== "SYNC"
+          )
+            return false;
+        } finally {
+          confirm.close();
+        }
+        const check = await scanFolder(folder, undefined, scan.sourceId);
+        if (JSON.stringify(scan.manifest) !== JSON.stringify(check.manifest)) {
+          console.error("The folder changed. Review it again.");
+          return false;
+        }
+        next = {
+          url,
+          anonKey,
+          folder,
+          account,
+          keyId: cloud.keyId,
+          workspaceId: cloud.workspaceId,
+          sourceId: scan.sourceId,
+        };
+        return true;
+      },
+    });
+    if (result !== "ok") {
+      console.error(
+        {
+          cancelled: "Cancelled. The current connection is unchanged.",
+          "not-stored": "The key was not stored in the Keychain.",
+          "bad-format": "That is not a sync key.",
+          refused: "The hive refused that setup key.",
+          unreachable:
+            "Could not compare the folder. Check the drive and connection.",
+        }[result],
+      );
+      return 2;
+    }
+    const restore = () => {
+      if (was) {
+        saveConfig(was);
+        saveState(state);
+      } else configAt(paths.dir).clearConfig();
+      keychainDelete(account);
+    };
+    try {
+      saveConfig({ ...next, activating: true });
+      saveState({ failuresInRow: 0, notified: [] });
+      installAgent(
+        plist({
+          node: process.execPath,
+          cli: fileURLToPath(import.meta.url),
+          log: paths.log,
+        }),
+      );
+    } catch {
+      restore();
+      console.error(
+        "Local setup failed. The previous cloud connection is unchanged.",
+      );
+      return 2;
+    }
+    try {
+      if ((await store.activate()) !== next.keyId) throw new KeyRefused();
+    } catch (e) {
+      if (e instanceof KeyRefused) {
+        restore();
+        if (!was) removeAgent();
+        console.error("The connection changed. Start setup again.");
+        return 2;
+      }
+      console.error(
+        "Waiting for the hive to confirm setup. The next run will retry.",
+      );
+      return 1;
+    }
+    saveConfig(next);
+    if (was) keychainDelete(was.account);
+  } finally {
+    release();
+  }
   console.log(
-    "Hive sync is set up: it runs now, every 15 minutes, and at login.",
+    "Hive sync is set up. It runs now, every 15 minutes and at login.",
   );
-  return 0;
+  return now(false, realNowDeps);
 }
 
 /** launchd's StartInterval in the agent's plist. */
@@ -222,12 +364,18 @@ function status(): number {
   console.log(
     config ? `Folder: ${config.folder}\nHive: ${config.url}` : "Not set up.",
   );
-  console.log(`Key in Keychain: ${keychainRead() ? "yes" : "no"}`);
+  console.log(
+    `Key in Keychain: ${keychainRead(config?.account) ? "yes" : "no"}`,
+  );
   if (state.last) {
     const l = state.last;
     console.log(
-      `Last run: ${l.at} ${l.ok ? "ok" : "stopped"} (added ${l.added}, changed ${l.changed}, moved ${l.moved}, deleted ${l.deleted}, too big ${l.tooBig}, held back ${l.refused})`,
+      `Last run: ${l.at} ${l.ok ? "ok" : (l.stopped ?? "partial")} (added ${l.added}, changed ${l.changed}, moved ${l.moved}, deleted ${l.deleted}, too big ${l.tooBig}, held back ${l.refused})`,
     );
+    if (l.successAt) console.log("Last fully successful run", l.successAt);
+    if (l.deferred) console.log(l.deferred, "waiting for the next run");
+    for (const issue of l.issues ?? [])
+      console.log(JSON.stringify(issue.path), issueLabels[issue.reason]);
     if (l.failed) console.log(`${l.failed} items failed on the last run`);
   }
   console.log("Runs every 15 minutes and at login.");
@@ -245,6 +393,7 @@ function status(): number {
 function uninstall(): number {
   removeAgent();
   keychainDelete();
+  keychainDelete("alternate");
   rmSync(paths.dir, { recursive: true, force: true });
   console.log(
     "Hive sync is removed from this Mac. Revoke its key in Settings → Sync.",

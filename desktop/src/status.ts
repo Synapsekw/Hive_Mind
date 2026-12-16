@@ -15,26 +15,35 @@ import {
 export type SetUp = {
   folder: string; // display form, "~/…"
   workspaceId: string | null;
+  keyId?: string;
   last: State["last"];
 } | null;
 
 /** What the page and the menu bar are shown: idle whenever the Mac is not set up. */
 export function statusOf(mem: DesktopStatus, s: SetUp): DesktopStatus {
   if (!s) return { ...IDLE };
+  const last = s.last;
+  const partial = !!(
+    last?.failed ||
+    last?.tooBig ||
+    last?.refused ||
+    last?.deferred
+  );
+  const saved: DesktopState = !last
+    ? "syncing"
+    : (last.stopped ?? (partial ? "needs-you" : last.ok ? "synced" : "error"));
   return {
     ...mem,
     folder: s.folder,
     workspaceId: s.workspaceId,
-    lastAt: s.last?.at ?? null,
-    held: s.last?.refused ?? 0,
-    state:
-      mem.state !== "idle"
-        ? mem.state
-        : !s.last
-          ? "syncing"
-          : s.last.refused > 0
-            ? "needs-you"
-            : "synced",
+    keyId: s.keyId,
+    lastAt: last?.successAt ?? (last?.ok && !partial ? last.at : null),
+    held: last?.refused ?? 0,
+    failed: last?.failed ?? 0,
+    tooBig: last?.tooBig ?? 0,
+    deferred: last?.deferred ?? 0,
+    issues: last?.issues ?? [],
+    state: mem.state === "idle" ? saved : mem.state,
   };
 }
 
@@ -61,7 +70,13 @@ export function stateOf(o: Outcome, before: DesktopState): DesktopState {
   if (o.kind === "not-set-up") return "idle";
   if (o.kind === "skipped") return before;
   if (o.kind === "ok")
-    return o.report.refusedDeletes > 0 ? "needs-you" : "synced";
+    return o.report.refusedDeletes ||
+      o.report.failed.length ||
+      o.report.tooBig.length ||
+      o.report.counts.too_big ||
+      o.report.deferred
+      ? "needs-you"
+      : "synced";
   if (o.error instanceof KeyRefused) return "signed-out";
   if (o.error instanceof FolderMissing) return "folder-missing";
   if (o.error instanceof Unreachable) return "offline";
