@@ -3,48 +3,65 @@
   <span id="lamp" role="status">Checking…</span>
 </header>
 <section id="setup" hidden>
-  <h4>Connect your Hive agent</h4>
-  <p>
-    Use the setup file on this Mac or copy your agent token from Hive Mind →
-    Settings → Agents. Your agent determines which private workspace receives
-    the session.
-  </p>
+  <h4>Connect a Hive agent for Codex and Cowork</h4>
+  <ol>
+    <li>
+      In <b>Settings → Agents</b>, choose
+      <b>Connect an agent → Advanced · Local token</b>.
+    </li>
+    <li>
+      Name your agent, choose its workspace and provider, then select
+      <b>Vendor-hosted → Create</b>.
+    </li>
+    <li>
+      Choose <b>Copy</b> before <b>Done</b>. Come back to Sync and use the token
+      here. Keep it out of your chats.
+    </li>
+  </ol>
   <div class="actions">
-    <button data-act="import" class="primary">Choose setup file…</button>
-    <button data-act="paste">Use copied token</button>
+    <button data-act="paste" class="primary">Use copied token</button>
+    <button data-act="import">Choose setup file…</button>
   </div>
   <p class="detail">
-    Choose the project’s .env file. Hive Mind encrypts the agent token on this
-    Mac and clears a pasted token from the clipboard after setup.
+    Hive Mind encrypts your agent token on this Mac. If you already have a Hive
+    Mind .env file, you can choose it instead.
   </p>
 </section>
 <section id="choose" hidden>
-  <h4>Start a private session</h4>
+  <h4>One folder for Codex and Claude Cowork</h4>
   <p>
-    Use sample data only. Codex projects keep a separate private note for each
-    chat.
+    Create a fresh folder on this Mac and start capture. Each chat gets a
+    private note in your agent’s workspace. Your existing folders stay
+    untouched.
   </p>
-  <div class="row">
-    <div>
-      <h5>Claude Cowork</h5>
-      <p>Paste one instruction in a fresh conversation.</p>
-    </div>
-    <button data-act="cowork" class="primary">Start Cowork</button>
+  <div class="actions">
+    <button data-act="shared" class="primary">Create shared folder</button>
+    <button id="back" hidden>Back to last session</button>
   </div>
-  <div class="row">
-    <div>
-      <h5>Codex</h5>
-      <p id="codexHint">Run a sample task with your signed-in Codex.</p>
+  <details id="advanced">
+    <summary>Single-app options</summary>
+    <div class="row">
+      <div>
+        <h5>Claude Cowork</h5>
+        <p>Paste one instruction in a fresh conversation.</p>
+      </div>
+      <button data-act="cowork">Start Cowork</button>
     </div>
-    <button data-act="exec">Run Codex test</button>
-  </div>
-  <div class="row">
-    <div>
-      <h5>Codex project</h5>
-      <p>Review hooks once, then start chats in Codex.</p>
+    <div class="row">
+      <div>
+        <h5>Codex</h5>
+        <p id="codexHint">Run a sample task with your signed-in Codex.</p>
+      </div>
+      <button data-act="exec">Run Codex test</button>
     </div>
-    <button data-act="codex">Create folder</button>
-  </div>
+    <div class="row">
+      <div>
+        <h5>Codex project</h5>
+        <p>Review hooks once, then start chats in Codex.</p>
+      </div>
+      <button data-act="codex">Create folder</button>
+    </div>
+  </details>
 </section>
 <section id="session" hidden>
   <div class="row top">
@@ -53,9 +70,9 @@
       <h4 id="name"></h4>
     </div>
     <div class="actions">
-      <button data-act="pause">Pause</button
-      ><button class="primary" data-act="resume">Resume</button
-      ><button id="new">New session</button>
+      <button data-act="pause">Pause</button>
+      <button data-act="resume">Resume</button>
+      <button id="new">New session</button>
     </div>
   </div>
   <div id="metrics">
@@ -64,19 +81,118 @@
     <div><strong id="files">0</strong>File versions</div>
     <div><strong id="pending">0</strong>Pending</div>
   </div>
+  <div id="wizard" hidden>
+    <nav aria-label="Shared folder setup">
+      <button data-step="codex">Codex</button>
+      <button data-step="cowork">Cowork</button>
+      <button data-step="check">Check counts</button>
+    </nav>
+    <div id="codex-step">
+      <h5>Open the shared folder in Codex</h5>
+      <ol>
+        <li>
+          Copy the folder path. In Codex, open a project and press <b>⇧⌘G</b> in
+          the folder picker. Paste the path and open it.
+        </li>
+        <li>
+          Review the three project hooks in Codex. Approve only the ones you
+          trust. This step needs Python 3.
+        </li>
+        <li>
+          Start a <b>new chat</b> in this project. Send the sample and look for
+          mint.txt with “mint 83”. Keep Codex files outside the Cowork
+          subfolder.
+        </li>
+      </ol>
+    </div>
+    <div id="cowork-step">
+      <h5>Start a fresh chat in Claude Cowork</h5>
+      <ol>
+        <li>
+          Give Cowork access to the same shared folder. Use
+          <b>Show folder</b> to find it.
+        </li>
+        <li>
+          Copy a starter for this chat, paste it into Cowork and send it. Look
+          for mint.txt with “plum 81” in this chat’s own Cowork subfolder.
+        </li>
+      </ol>
+      <p class="detail">
+        Each copy creates a new chat folder, up to 20. Follow up in the same
+        chat without copying again. Cowork can miss or rephrase messages.
+      </p>
+    </div>
+    <div id="check-step">
+      <h5>Compare with your original chats</h5>
+      <p>
+        Count completed turns in each app across all chats. One prompt and its
+        final reply count as one turn. Check file versions separately.
+      </p>
+    </div>
+  </div>
   <p id="guide"></p>
   <div class="actions">
+    <button data-act="folder">Show folder</button>
+    <button data-act="path">Copy folder path</button>
+    <button data-act="sample">Copy Codex sample</button>
+    <button data-act="starter">Copy new starter</button>
     <button data-act="copy" class="primary">Copy starter</button>
     <button data-act="claude">Open Claude</button>
     <button data-act="next" class="primary">Run follow-up</button>
-    <button data-act="folder">Show folder</button>
+    <button id="advance" class="primary"></button>
+  </div>
+  <p id="feedback" role="status" hidden></p>
+  <div id="results" hidden>
+    <div class="source">
+      <h5>Codex</h5>
+      <p id="codex-stats"></p>
+      <button data-act="codexNote">Latest Codex note</button>
+      <p id="codex-status" role="status"></p>
+    </div>
+    <div class="source">
+      <h5>Cowork <small>Assisted</small></h5>
+      <p id="cowork-stats"></p>
+      <button data-act="coworkNote">Latest Cowork note</button>
+      <p id="cowork-status" role="status"></p>
+    </div>
   </div>
   <p id="counts" role="status"></p>
-  <div class="actions check">
-    <label
+  <div id="verification" class="actions check">
+    <label id="legacy-count"
       >Expected turns
-      <input id="turns" type="number" min="1" max="125" step="1" value="1"
-    /></label>
+      <input
+        id="turns"
+        type="number"
+        min="1"
+        max="125"
+        step="1"
+        value="1"
+        required
+      />
+    </label>
+    <label id="codex-count"
+      >Codex turns
+      <input
+        id="codex-turns"
+        type="number"
+        min="1"
+        max="125"
+        step="1"
+        value="1"
+        required
+      />
+    </label>
+    <label id="cowork-count"
+      >Cowork turns
+      <input
+        id="cowork-turns"
+        type="number"
+        min="1"
+        step="1"
+        value="1"
+        required
+      />
+    </label>
     <button data-act="verify">Verify in Hive</button>
     <button data-act="note">Open note</button>
   </div>
@@ -84,16 +200,11 @@
 <div id="message" role="alert" hidden>
   <span id="notice"></span><button data-act="retry">Retry</button>
 </div>
-<div id="previous" hidden>
-  <button id="back">Back to last session</button>
-</div>
-
 <footer>
   <p>
-    Only the selected pilot folder is captured. The connected agent determines
-    the destination. Local copies stay in plain text in <b>~/HivePilot</b>.
-    Capture continues when you close the window and resumes when you reopen Hive
-    Mind. Pause keeps uploads off until you choose Resume.
+    Use sample data only. Your agent sets the destination. Local copies stay in
+    plain text in <b>~/HivePilot</b>. Capture resumes on launch. Pause keeps
+    uploads off until you resume. Codex hooks can still save work locally.
   </p>
   <button id="forget" data-act="forget" hidden>Disconnect agent</button>
 </footer>
