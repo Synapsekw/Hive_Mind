@@ -40,7 +40,7 @@ def put(folder, key, data):
     os.replace(tmp, key, src_dir_fd=folder, dst_dir_fd=folder)
 
 
-def snapshot(root, out, before=None):
+def snapshot(root, out, shared, before=None):
     files = {}
     count = total = 0
 
@@ -51,7 +51,7 @@ def snapshot(root, out, before=None):
         with os.scandir(fd) as entries:
             for item in entries:
                 name = item.name
-                if name.startswith("."):
+                if name.startswith(".") or (shared and not prefix and name.casefold() == "cowork"):
                     continue
                 count += 1
                 if count > 250:
@@ -95,7 +95,8 @@ def record(event):
         return
     root = os.open(folder, DIR)
     pilot = read_at(root, ".hive-pilot", 36).decode()
-    if not ID.fullmatch(pilot) or folder.name != "codex-" + pilot:
+    shared = folder.name == "shared-" + pilot
+    if not ID.fullmatch(pilot) or not (shared or folder.name == "codex-" + pilot):
         return
     out = os.open(".hive-turns", DIR, dir_fd=root)
     fcntl.flock(out, fcntl.LOCK_EX)
@@ -115,7 +116,7 @@ def record(event):
         before = None
         if not pending:
             try:
-                before = snapshot(root, out)
+                before = snapshot(root, out, shared)
             except (ValueError, OSError):
                 pass
         put(out, start, json.dumps(dict(chat=chat, turn=turn, prompt=digest(prompt.encode()),
@@ -133,7 +134,7 @@ def record(event):
     meta["gap"] = True
     if before is not None and start + ".overlap" not in names and reply:
         try:
-            meta["files"] = snapshot(root, out, before)
+            meta["files"] = snapshot(root, out, shared, before)
             meta["gap"] = False
         except (ValueError, OSError):
             pass

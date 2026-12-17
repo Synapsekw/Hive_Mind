@@ -25,6 +25,8 @@ const fixture = `<!doctype html>
 <section aria-labelledby="settings-sync"><div><h2 id="settings-sync">Sync</h2></div>
 <ul role="list" aria-label="Sync keys"></ul></section></section></main>`;
 const calls = [];
+const actions = [];
+let pilot;
 let loads = 0;
 app.once("ready", () => {
   session.defaultSession.protocol.handle("https", (request) => {
@@ -36,7 +38,11 @@ app.once("ready", () => {
 const handle = ipcMain.handle.bind(ipcMain);
 ipcMain.handle = (name, listener) => {
   if (name !== "capture:action") return handle(name, listener);
-  return handle(name, async (e, action) => {
+  return handle(name, async (e, action, value) => {
+    if (pilot && action !== "status") {
+      actions.push([action, value]);
+      return pilot;
+    }
     assert.equal(action, "status");
     const result = await listener(e, action);
     assert.equal("folder" in result, false);
@@ -141,12 +147,129 @@ async function test() {
       'document.querySelector("[data-hive-capture]").offsetHeight > 260',
     ),
   );
+  // The fixture alone can inspect the closed root via Electron's debugger.
+  // Send real pointer input to test the trusted-click boundary and IPC payload.
+  wc.debugger.attach();
+  const command = (method, params) => wc.debugger.sendCommand(method, params);
+  const { root } = await command("DOM.getDocument");
+  const { nodeId } = await command("DOM.querySelector", {
+    nodeId: root.nodeId,
+    selector: "[data-hive-capture]",
+  });
+  const { node } = await command("DOM.describeNode", { nodeId });
+  const { object } = await command("DOM.resolveNode", {
+    backendNodeId: node.shadowRoots[0].backendNodeId,
+  });
+  async function inside(body) {
+    const { result, exceptionDetails } = await command(
+      "Runtime.callFunctionOn",
+      {
+        objectId: object.objectId,
+        functionDeclaration: "function(){" + body + "}",
+        returnByValue: true,
+      },
+    );
+    assert.ok(!exceptionDetails, exceptionDetails?.exception?.description);
+    return result.value;
+  }
+  const visible = () =>
+    inside(
+      'return [...this.querySelectorAll("button")].filter(b=>b.offsetWidth).map(b=>b.textContent.trim())',
+    );
+  const click = async (text) => {
+    const point =
+      await inside(`const b = [...this.querySelectorAll("button")].find(b=>b.offsetWidth && b.textContent.trim()===${JSON.stringify(text)});
+      if(!b || b.disabled) return null;
+      b.scrollIntoView({block:"nearest"});
+      const r = b.getBoundingClientRect();
+      return {x: Math.round(r.left+r.width/2), y: Math.round(r.top+r.height/2)}`);
+    assert.ok(point, text);
+    for (const type of ["mouseDown", "mouseUp"])
+      wc.sendInputEvent({ type, ...point, button: "left", clickCount: 1 });
+    await delay(80);
+  };
+  await click("Set up both apps");
+  assert.ok((await visible()).includes("Create shared folder"));
+  assert.deepEqual(actions, []);
+  const counts = {
+    chats: 1,
+    prompts: 1,
+    replies: 1,
+    files: 1,
+    pending: 0,
+    issues: 0,
+    verified: 0,
+    paired: true,
+  };
+  const empty = {
+    ...counts,
+    chats: 0,
+    prompts: 0,
+    replies: 0,
+    files: 0,
+    paired: false,
+  };
+  pilot = {
+    connected: true,
+    installed: true,
+    id: "shared01",
+    client: "shared",
+    active: true,
+    codex: empty,
+    cowork: empty,
+  };
+  await click("Create shared folder");
+  await click("Copy folder path");
+  await click("Copy Codex sample");
+  await click("Next · Cowork");
+  await click("Copy new starter");
+  await click("Next · Check counts");
+  assert.ok(
+    await inside('return this.querySelector("[data-act=verify]").disabled'),
+  );
+  pilot.codex = { ...counts, prompts: 2, replies: 2, note: "sample1" };
+  pilot.cowork = { ...counts, issues: 1, paired: false };
+  wc.send("capture:update", pilot);
+  await delay(80);
+  assert.ok(
+    await inside(
+      'return [...this.querySelectorAll("[role=status]")].some(el=>el.offsetWidth && el.textContent.includes("1 gap"))',
+    ),
+  );
+  pilot.cowork.error = "Delivery pending.";
+  wc.send("capture:update", pilot);
+  await delay(80);
+  assert.ok(
+    (await visible()).includes("Retry"),
+    "Retry a single failed client",
+  );
+  pilot.cowork = { ...counts, note: "sample2" };
+  wc.send("capture:update", pilot);
+  await delay(80);
+  await inside(
+    'this.querySelector("#codex-turns").value="2";this.querySelector("#cowork-turns").value="1"',
+  );
+  await click("Verify in Hive");
+  assert.deepEqual(actions, [
+    ["shared", undefined],
+    ["path", undefined],
+    ["sample", undefined],
+    ["starter", undefined],
+    ["verify", { codex: 2, cowork: 1 }],
+  ]);
+  assert.equal(loads, requests);
+  pilot.active = false;
+  wc.send("capture:update", pilot);
+  await delay(80);
+  assert.ok((await visible()).includes("Resume"));
+  assert.ok(!(await visible()).includes("Create shared folder"));
+  wc.debugger.detach();
   writeFileSync(
     join(home, "fixture.png"),
     (await wc.capturePage()).resize({ width: 1024 }).toPNG(),
   );
   console.log(
-    "PASS: home, Dock, second launch, shortcut, hydration, isolation, tab changes, status updates, single window",
+    "PASS: home, Dock, second launch, shortcut, hydration, isolation, tab changes, status updates, single window, shared folder setup, per-app counts",
   );
 }
 setTimeout(() => {

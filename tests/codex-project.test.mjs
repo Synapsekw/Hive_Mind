@@ -83,7 +83,7 @@ test("require persistent top-level desktop chat, exact project, turn and message
     assert.ok(!matchTurn(e, { ...h, ...x }));
 });
 
-async function setup(t) {
+async function setup(t, client = "codex") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "native-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const sent = [],
@@ -111,7 +111,7 @@ async function setup(t) {
     },
   };
   const cap = captureEngine(options);
-  await cap.start("codex");
+  await cap.start(client);
   const folder = cap.view().folder;
   assert.throws(() => scan(loadPilot(root, cap.view().id)), /desktop/);
   const put = (path, data) => writeFileSync(join(folder, path), data);
@@ -320,4 +320,156 @@ test("automatic startup does not enable a project with a changed hook", async (t
   assert.ok(next.view().error);
   assert.equal(next.view().active, false);
   assert.equal(sent.length, 0);
+});
+test("shared folder: simultaneous same-name writes, separate notes, verified readback and restart", async (t) => {
+  const { cap, folder, put, begin, sent, checks, options } = await setup(
+    t,
+    "shared",
+  );
+  const chat = uuid();
+  const finish = begin(chat, "codex one", "codex reply");
+  const starter = await cap.starter();
+  const sub = readdirSync(join(folder, "Cowork"))[0];
+  const area = "Cowork/" + sub + "/";
+  assert.ok(starter.includes(area));
+  put(area + "001.prompt.txt", "cowork one");
+  put(area + "001.reply.txt", "cowork reply");
+  put(area + "fruit.csv", "plum");
+  put("fruit.csv", "mint");
+  await cap.tick();
+  assert.equal(sent.length, 3);
+  finish();
+  await cap.tick();
+  const idFor = (v) => sent.find((x) => x[2] === v)[0];
+  const a = idFor("codex one"),
+    b = idFor("cowork one");
+  assert.notEqual(a, b);
+  assert.equal(idFor("mint"), a);
+  assert.equal(idFor("plum"), b);
+  assert.equal(sent.length, 6);
+  await cap.verify({ codex: 1, cowork: 1 });
+  assert.equal(cap.view().verified, 6);
+  assert.equal(checks.length, 6);
+  await cap.verify({ codex: 2, cowork: 0 });
+  assert.equal(cap.view().verified, 0);
+  cap.stop();
+  const second = captureEngine(options);
+  await second.restore();
+  assert.equal(second.view().active, true);
+  const end = begin(chat, "codex two", "codex reply two");
+  put("fruit.csv", "mint two");
+  put(area + "002.prompt.txt", "cowork two");
+  put(area + "002.reply.txt", "cowork reply two");
+  put(area + "fruit.csv", "plum two");
+  end();
+  second.pause();
+  const third = captureEngine(options);
+  await third.restore();
+  assert.equal(third.view().active, false);
+  assert.equal(sent.length, 6);
+  await third.resume();
+  await third.tick();
+  assert.equal(sent.length, 12);
+  assert.equal(idFor("mint two"), a);
+  assert.equal(idFor("plum two"), b);
+  assert.notEqual(await third.starter(), starter);
+  const other = readdirSync(join(folder, "Cowork")).find(
+    (name) => name !== sub,
+  );
+  put("Cowork/" + other + "/001.prompt.txt", "next chat");
+  put("Cowork/" + other + "/001.reply.txt", "next answer");
+  await third.tick();
+  assert.ok(![a, b].includes(idFor("next chat")));
+  await third.verify({ codex: 2, cowork: 3 });
+  assert.equal(third.view().verified, 14);
+  put(area + "001.reply.txt", "overwritten");
+  await third.tick();
+  assert.equal(third.view().cowork.paired, false);
+  assert.equal(third.view().codex.verified, 6);
+  assert.equal(third.view().verified, 0);
+});
+
+test("shared folder: a failed upload cannot block the other client or duplicate a receipt", async (t) => {
+  const { cap, folder, put, begin, sent, sink } = await setup(t, "shared");
+  await cap.starter();
+  const area = "Cowork/" + readdirSync(join(folder, "Cowork"))[0] + "/";
+  put(area + "001.prompt.txt", "plum");
+  put(area + "001.reply.txt", "pear");
+  const deliver = sink.deliver;
+  sink.deliver = async (p, e, b) => {
+    if (b.toString() === "pear") throw Error("offline");
+    return deliver(p, e, b);
+  };
+  begin(uuid())();
+  await cap.tick();
+  assert.equal(sent.length, 3);
+  assert.ok(cap.view().cowork.error);
+  assert.ok(cap.view().codex.paired);
+  sink.deliver = deliver;
+  await cap.retry();
+  assert.equal(sent.length, 4);
+  assert.ok(cap.view().cowork.paired);
+  put(".codex/hooks.json", "changed");
+  put(area + "test.txt", "still works");
+  await cap.tick();
+  assert.ok(cap.view().codex.error);
+  assert.equal(sent.at(-1)[2], "still works");
+});
+
+test("shared folder: reject linked or unregistered Cowork input and forged Codex paths", async (t) => {
+  const { cap, folder, put, begin, sent } = await setup(t, "shared");
+  await cap.starter();
+  const area = join(folder, "Cowork", readdirSync(join(folder, "Cowork"))[0]);
+  const finish = begin(uuid());
+  put("test.txt", "mint");
+  finish();
+  const dir = join(folder, ".hive-turns");
+  const file = join(
+    dir,
+    readdirSync(dir).find((n) => n.endsWith(".json")),
+  );
+  const event = JSON.parse(readFileSync(file));
+  event.files = { "cOwOrK/test.txt": event.files["test.txt"] };
+  writeFileSync(file, JSON.stringify(event));
+  put("Cowork/unregistered.txt", "not a chat");
+  put(".untouched", "private");
+  renameSync(area, area + "-moved");
+  symlinkSync(area + "-moved", area);
+  await cap.tick();
+  assert.ok(cap.view().codex.error);
+  assert.ok(cap.view().cowork.error);
+  assert.equal(sent.length, 0);
+  rmSync(area);
+  renameSync(area + "-moved", area);
+  writeFileSync(join(area, ".hive-pilot"), uuid());
+  await cap.retry();
+  assert.ok(cap.view().cowork.error);
+  assert.equal(sent.length, 0);
+});
+
+test("shared verification failure stays visible and identities cannot change on restart", async (t) => {
+  const { cap, put, folder, begin, options, sent, sink } = await setup(
+    t,
+    "shared",
+  );
+  await cap.starter();
+  const area = "Cowork/" + readdirSync(join(folder, "Cowork"))[0] + "/";
+  put(area + "001.prompt.txt", "plum");
+  put(area + "001.reply.txt", "pear");
+  begin(uuid())();
+  await cap.tick();
+  await cap.verify({ codex: 2, cowork: 1 });
+  await cap.tick();
+  assert.ok(cap.view().codex.error);
+  assert.equal(cap.view().cowork.verified, 2);
+  await cap.verify({ codex: 1, cowork: 1 });
+  assert.equal(cap.view().verified, 4);
+  cap.stop();
+  put(area + "unapproved.txt", "never send");
+  sink.me = { ...me, workspace_id: "other" };
+  const restored = captureEngine(options);
+  await restored.restore();
+  assert.equal(restored.view().active, false);
+  assert.equal(sent.length, 4);
+  assert.equal(await restored.starter(), undefined);
 });

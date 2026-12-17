@@ -25,7 +25,7 @@ const write = (path, bytes) => {
 export const save = (p) =>
   write(join(p.state, "state.json"), JSON.stringify(p));
 export function createPilot(root, client, me) {
-  if (!["codex", "cowork", "exec"].includes(client))
+  if (!["codex", "cowork", "exec", "shared"].includes(client))
     throw Error("Unknown pilot client");
   mkdirSync(root, { recursive: true, mode: 0o700 });
   root = realpathSync(root);
@@ -67,8 +67,18 @@ export function loadPilot(root, id) {
     p.id !== id ||
     state !== p.state ||
     realpathSync(state) !== state ||
-    !["codex", "cowork", "exec"].includes(p.client) ||
+    !["codex", "cowork", "exec", "shared"].includes(p.client) ||
     join(root, p.client + "-" + id) !== p.folder ||
+    (p.client === "shared" &&
+      (!p.native ||
+        !Array.isArray(p.cowork) ||
+        p.cowork.length > 20 ||
+        !p.cowork.every(
+          (c) =>
+            isId(c.id) &&
+            Array.isArray(c.issues) &&
+            c.events.every((e) => isId(e.id)),
+        ))) ||
     !p.events.every((e) => isId(e.id))
   )
     throw Error("Pilot identity changed");
@@ -91,8 +101,9 @@ const safeTypes = new Set(
     " ",
   ),
 );
-export function scan(p) {
-  if (p.native) throw Error("Use the desktop preview for Codex projects");
+export function scan(p, persist = save, budget) {
+  if (p.native || p.client === "shared")
+    throw Error("Use the desktop preview for Codex projects");
   const previousCount = p.events.length;
   const issues = [];
   const issue = (name, reason) => issues.push({ name, reason });
@@ -114,7 +125,7 @@ export function scan(p) {
     for (const name of readdirSync(base).sort()) {
       if (name.startsWith(".")) continue;
       const path = join(parent, name);
-      if (names.size >= 250) {
+      if (names.size >= 250 || (budget && --budget.entries < 0)) {
         issue(path, "entry limit");
         break;
       }
@@ -140,6 +151,7 @@ export function scan(p) {
       }
       if (
         !s.size ||
+        (budget && (budget.bytes -= s.size) < 0) ||
         s.size > (kind === "file" ? 50 * 1024 * 1024 : 256 * 1024)
       ) {
         issue(path, "size");
@@ -203,7 +215,7 @@ export function scan(p) {
     previousCount !== p.events.length ||
     JSON.stringify(p.issues) !== JSON.stringify(issues);
   p.issues = issues;
-  if (changed) save(p);
+  if (changed) persist(p);
   return status(p);
 }
 export function status(p) {

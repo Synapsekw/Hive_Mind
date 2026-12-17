@@ -133,7 +133,21 @@ test("unconfirmed uploads remain queued and another identity cannot submit them"
 test("capture IPC accepts only the site's main Sync tab and fixed actions", () => {
   const origin = "https://hive.example";
   const url = origin + "/settings?tab=sync";
-  assert.ok(allowedCapture(origin, url, true, "cowork"));
+  for (const action of [
+    "cowork",
+    "shared",
+    "path",
+    "starter",
+    "sample",
+    "coworkNote",
+    "codexNote",
+  ]) {
+    assert.ok(allowedCapture(origin, url, true, action));
+    assert.ok(!allowedCapture(origin, url, false, action));
+    assert.ok(
+      !allowedCapture(origin, origin + "/settings?tab=agents", true, action),
+    );
+  }
   assert.ok(allowedCapture(origin, url + "&from=menu", true, "status"));
   assert.equal(allowedCapture(origin, url, false, "exec"), false);
   assert.equal(allowedCapture(origin, url, true, "shell"), false);
