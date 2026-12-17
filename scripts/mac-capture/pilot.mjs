@@ -74,6 +74,8 @@ async function watch(id) {
 async function main() {
   if (action === "new" || action === "cowork") {
     const client = action === "cowork" ? "cowork" : param;
+    if (!["cowork", "codex"].includes(client))
+      throw Error("Use the desktop app for shared capture");
     const { me } = await login();
     const p = createPilot(root, client, me);
     prepare(p);

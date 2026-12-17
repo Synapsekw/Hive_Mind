@@ -72,7 +72,8 @@ export function startCaptureService({ getWindow, openNote, onState }) {
   function publish() {
     const s = state();
     const line =
-      s.error && (s.autoResume || s.active)
+      (s.error || s.cowork?.error || s.codex?.error) &&
+      (s.autoResume || s.active)
         ? "Capture needs attention"
         : !s.active
           ? ""
@@ -165,6 +166,7 @@ export function startCaptureService({ getWindow, openNote, onState }) {
         connected = false;
       } else if (connected && !connecting) {
         switch (action) {
+          case "shared":
           case "cowork":
           case "codex":
           case "exec":
@@ -183,6 +185,19 @@ export function startCaptureService({ getWindow, openNote, onState }) {
           case "next":
             await engine.next();
             break;
+          case "path":
+            if (s.client === "shared") clipboard.writeText(s.folder);
+            break;
+          case "starter": {
+            const text = await engine.starter();
+            if (!text) throw Error("Starter unavailable");
+            clipboard.writeText(text);
+            break;
+          }
+          case "sample":
+            if (s.active && s.client === "shared")
+              clipboard.writeText(engine.sample());
+            break;
           case "copy":
             if (s.active && s.client === "cowork")
               clipboard.writeText(engine.instruction());
@@ -198,15 +213,23 @@ export function startCaptureService({ getWindow, openNote, onState }) {
           case "claude":
             if (
               s.active &&
-              s.client === "cowork" &&
+              (s.client === "cowork" || s.client === "shared") &&
               (await shell.openPath("/Applications/Claude.app"))
             )
               throw Error("Missing Claude");
             break;
-          case "note":
-            if (/^[a-f0-9-]{36}$/.test(s.note))
-              openNote("/vault?note=" + s.note);
+          case "codexNote":
+          case "coworkNote":
+          case "note": {
+            const note =
+              action === "note"
+                ? s.note
+                : action === "codexNote"
+                  ? s.codex?.note
+                  : s.cowork?.note;
+            if (/^[a-f0-9-]{36}$/.test(note)) openNote("/vault?note=" + note);
             break;
+          }
         }
       }
     } catch {

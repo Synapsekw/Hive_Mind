@@ -29,7 +29,21 @@ import {
 import { isSyncPage } from "./sync-page.mjs";
 import { acquireLock } from "../../sync/src/lock.ts";
 
+import {
+  checkShared,
+  initShared,
+  sharedStatus,
+  newStarter,
+  syncShared,
+} from "./shared-capture.mjs";
+
 const actions = new Set([
+  "shared",
+  "path",
+  "starter",
+  "sample",
+  "codexNote",
+  "coworkNote",
   "status",
   "import",
   "paste",
@@ -102,6 +116,7 @@ export function captureEngine({
     busy = "",
     error = "",
     verified = 0,
+    health = {},
     controller,
     issue = "";
   if (existsSync(pointer)) {
@@ -112,7 +127,14 @@ export function captureEngine({
     }
   }
   function view() {
-    const s = p?.native ? projectStatus(p) : p ? status(p) : {};
+    const s =
+      p?.client === "shared"
+        ? sharedStatus(p, health)
+        : p?.native
+          ? projectStatus(p)
+          : p
+            ? status(p)
+            : {};
     return {
       id: p?.id,
       client: p?.client,
@@ -123,7 +145,9 @@ export function captureEngine({
       autoResume,
       busy,
       error,
-      verified,
+      verified: s.verified ?? verified,
+      codex: s.codex,
+      cowork: s.cowork,
       prompts: s.prompts || 0,
       replies: s.replies || 0,
       files: s.files || 0,
@@ -209,6 +233,24 @@ export function captureEngine({
       if (initial) {
         issue = "Check the connected Hive agent and workspace.";
         checkIdentity(p, initial);
+      }
+      if (p.client === "shared") {
+        issue = "Check the marked shared folder and connection.";
+        checkShared(p);
+        onValidated?.();
+        await syncShared(p, {
+          inspectTurn,
+          signal,
+          check,
+          expected,
+          health,
+          login: async () => initial || authorize(signal),
+          delivering: () => {
+            busy = check ? "Verifying" : "Saving to Hive";
+            changed();
+          },
+        });
+        return;
       }
       if (p.client === "codex") {
         issue =
@@ -297,7 +339,12 @@ export function captureEngine({
     });
   }
   async function start(client) {
-    if (active || busy || !["cowork", "codex", "exec"].includes(client)) return;
+    if (
+      active ||
+      busy ||
+      !["cowork", "codex", "exec", "shared"].includes(client)
+    )
+      return;
     return work("Connecting", async (signal) => {
       const sink = await authorize(signal);
       issue = "Could not create a private session folder.";
@@ -310,7 +357,9 @@ export function captureEngine({
       if (existsSync(q) && lstatSync(q).isSymbolicLink())
         throw Error("Invalid queue");
       const next = createPilot(root, client, sink.me);
-      if (client === "codex") installProject(next, hook);
+      if (client === "codex" || client === "shared") installProject(next, hook);
+      if (client === "shared") initShared(next);
+      health = {};
       const tmp = join(next.state, "current");
       writeFileSync(tmp, next.id, { flag: "wx", mode: 0o600 });
       renameSync(tmp, pointer);
@@ -380,6 +429,19 @@ export function captureEngine({
     pause,
     stop,
     restore,
+    sample: () => example[0],
+    starter: async () => {
+      if (!active || busy || p?.client !== "shared") return;
+      let prompt;
+      await work("Preparing starter", (signal) =>
+        locked(signal, () => {
+          issue =
+            "Check the Cowork folder. Each project supports up to 20 starters.";
+          prompt = newStarter(p);
+        }),
+      );
+      return prompt;
+    },
     instruction: () => (p?.client === "cowork" ? coworkPrompt(p) : ""),
     tick: () => {
       if (retryAt && now() >= retryAt) return restore();

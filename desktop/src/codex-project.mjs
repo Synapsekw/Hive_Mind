@@ -40,7 +40,7 @@ function read(file, max) {
 }
 function check(p) {
   if (
-    p.client !== "codex" ||
+    !["codex", "shared"].includes(p.client) ||
     read(join(p.folder, ".hive-pilot"), 36).toString() !== p.id
   )
     throw Error("Wrong pilot");
@@ -155,7 +155,11 @@ function append(p, dir, e, text) {
     throw Error("Bad manifest");
   let size = 0;
   for (const [path, digest] of files) {
-    if (!validFile(path, digest)) throw Error("Unsafe file");
+    if (
+      !validFile(path, digest) ||
+      (p.client === "shared" && /^cowork(?:\/|$)/i.test(path))
+    )
+      throw Error("Unsafe file");
     const bytes = read(join(dir, digest + ".blob"), 50 * 1024 * 1024);
     size += bytes.length;
     if (hash(bytes) !== digest || size > 100 * 1024 * 1024)
