@@ -165,6 +165,7 @@ export type UploadRequest = {
 };
 
 export type GalleryActions = {
+  approval?: import("./approved").ApprovalActions;
   indexPage?(
     after: string | null,
   ): Promise<{ files: GalleryFile[]; next: string | null } | null>;

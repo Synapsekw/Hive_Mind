@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   addTopicIn,
+  createNoteIn,
   deleteNoteIn,
   deletePreviewIn,
   historyIn,
@@ -32,6 +33,7 @@ const ok = (data: unknown): Res => ({ data, error: null });
 function stub(
   opts: {
     write?: Res;
+    existing?: Res;
     workspace?: Res;
     rpc?: Res;
     user?: { id: string } | null;
@@ -48,6 +50,8 @@ function stub(
       ]);
     if (c.table === "workspaces")
       return opts.workspace ?? ok([{ id: W1, member_id: ME }]);
+    if (c.table === "notes" && c.ops.some(([m]) => m === "maybeSingle"))
+      return opts.existing ?? ok(null);
     return opts.write ?? ok([{ id: NOTE }]);
   };
   const from = vi.fn((table: string) => {
@@ -59,6 +63,8 @@ function stub(
       "eq",
       "order",
       "limit",
+      "insert",
+      "maybeSingle",
       "update",
       "upsert",
       "delete",
@@ -875,5 +881,89 @@ describe("addTopicIn", () => {
       reason: "failed",
     });
     expect(t.from).not.toHaveBeenCalled();
+  });
+});
+
+describe("createNoteIn", () => {
+  it("inserts a private note in the active member’s workspace, independent of the title", async () => {
+    const t = stub();
+    expect(
+      await createNoteIn(t.db, HIVE, W1, NOTE, "  Site/visit  ", "A\nB"),
+    ).toEqual({ ok: true });
+    const calls = t.calls.filter((c) => c.table === "notes");
+    expect(calls).toHaveLength(1);
+    expect(args(calls[0]!, "insert")).toEqual([
+      {
+        id: NOTE,
+        member_id: ME,
+        workspace_id: W1,
+        hive_id: HIVE,
+        title: "Site/visit",
+        body: "A\nB",
+        path: "Notes/" + NOTE + ".md",
+        visibility: "private",
+      },
+    ]);
+  });
+  it("refuses malformed input before a query", async () => {
+    const t = stub();
+    for (const [workspace, id, title, body] of [
+      [W1, NOTE, "", "Text"],
+      [W1, NOTE, "Title", "  "],
+      [W1, NOTE, "Title", "a".repeat(200001)],
+      [W1, NOTE, "x".repeat(121), "Text"],
+      [W1, NOTE, "A\nB", "Text"],
+      [W1, NOTE, {}, "Text"],
+      [W1, NOTE, "Title", false],
+      ["oops", NOTE, "Title", "Text"],
+      [W1, "no id", "Title", "Text"],
+    ])
+      expect(
+        await createNoteIn(t.db, HIVE, workspace, id, title, body),
+      ).toEqual({ ok: false });
+    expect(t.calls).toEqual([]);
+    expect(t.auth.getUser).not.toHaveBeenCalled();
+  });
+  it("refuses a signed-out session or a change of hive", async () => {
+    for (const [t, id] of [
+      [stub({ user: null }), HIVE],
+      [stub(), OUTSIDE],
+    ] as const) {
+      expect(await createNoteIn(t.db, id, W1, NOTE, "Title", "Text")).toEqual({
+        ok: false,
+      });
+      expect(t.calls.filter((c) => c.table === "notes")).toEqual([]);
+    }
+  });
+  it("a retry only accepts the exact saved private note, never replacing a row", async () => {
+    const row = { title: "Title", body: "Text", visibility: "private" };
+    for (const existing of [
+      row,
+      { ...row, visibility: "group" },
+      { ...row, title: "Other" },
+      { ...row, body: "Old" },
+      null,
+    ]) {
+      const t = stub({
+        write: { error: { code: "23505", message: "Duplicate" }, data: null },
+        existing: ok(existing),
+      });
+      expect(await createNoteIn(t.db, HIVE, W1, NOTE, "Title", "Text")).toEqual(
+        { ok: existing === row },
+      );
+      expect(
+        t.calls
+          .at(-1)
+          ?.ops.filter(([op]) => op === "eq")
+          .map(([, a]) => a),
+      ).toEqual(
+        expect.arrayContaining([
+          ["id", NOTE],
+          ["workspace_id", W1],
+          ["member_id", ME],
+        ]),
+      );
+      expect(writes(t, "notes")).toEqual([]);
+    }
   });
 });

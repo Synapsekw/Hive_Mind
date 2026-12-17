@@ -1,7 +1,7 @@
 "use client";
 
 // The full-window viewer. It shows one file of the current view and moves through that view
-// with the arrows. Opening a file asks the server for a fresh link every time, and an answer
+// with the arrows. Opening supported content asks the server for a fresh link, and an answer
 // for a file that is no longer on screen is dropped. What the link holds is never run as a page
 // of ours:
 //   - an image is only ever the source of an <img>, which draws pixels and runs nothing;
@@ -11,13 +11,18 @@
 //   - a web page is fetched through `fetchChecked` and shown in a frame sandboxed to
 //     `allow-scripts` from text (srcdoc), so it runs in an opaque origin of its own;
 //   - video and audio play from their signed link in the browser's own <video>/<audio>;
-//   - an Office file shows its PDF copy, drawn as any PDF.
-// Anything else, and anything that fails those checks, shows its type tile and Download.
+//   - an Office file shows its PDF copy or a limited, static text or table preview.
+// Anything else, and anything that fails those checks, shows its file summary and Download.
 import { useEffect, useRef, useState } from "react";
 import { Chevron, Cross } from "./icons";
-import { Sheet } from "./FileCard";
+import { FileSummary } from "./preview/FileCover";
+import {
+  SourceView,
+  readSource,
+  type SourcePreview,
+} from "./preview/SourceView";
 import { viewable } from "./filters";
-import { kindLabel, TEXT_VIEW_MAX } from "./kind";
+import { canPreviewSource, kindLabel, TEXT_VIEW_MAX } from "./kind";
 import { CsvView } from "./preview/CsvView";
 import { fetchChecked } from "./preview/fetchChecked";
 import { MediaView } from "./preview/MediaView";
@@ -33,7 +38,12 @@ import p from "./preview/preview.module.css";
 
 // The map has just the name and id. Only the server can supply the preview kind there.
 type StageFile = Pick<GalleryFile, "id" | "name"> &
-  Partial<Pick<GalleryFile, "kind" | "size" | "preview">>;
+  Partial<
+    Pick<
+      GalleryFile,
+      "kind" | "size" | "preview" | "owner" | "note" | "excerpt" | "vaultDir"
+    >
+  >;
 
 /** The file as the gallery lists it, with what the map leaves out taken from the link. */
 const listed = (f: StageFile, kind: GalleryFile["kind"]): GalleryFile =>
@@ -44,7 +54,8 @@ type Shown =
   | { phase: "image"; url: string }
   | { phase: "pdf"; blob: Blob }
   | { phase: "text"; blob: Blob; truncated: boolean }
-  | { phase: "csv"; blob: Blob }
+  | { phase: "csv"; blob: Blob; truncated: boolean }
+  | { phase: "source"; source: SourcePreview }
   | { phase: "web"; html: string }
   | { phase: "media"; url: string; kind: "video" | "audio" }
   /** Past what the viewer draws (a page over 60 MB, a PDF copy over 25 MB). */
@@ -65,8 +76,8 @@ function Tile({
 }) {
   const [failed, setFailed] = useState(false);
   return (
-    <div className={s.instead}>
-      <Sheet file={{ name: file.name, kind: file.kind ?? "other" }} />
+    <div className={p.summary}>
+      <FileSummary file={file} />
       <p role="status" className={s.insteadText}>
         {text}
       </p>
@@ -103,7 +114,12 @@ export function Stage({
   // A file of unknown kind (from the map) is asked for; the link says what it is.
   const shows = file.kind === undefined || viewable(listed(file, file.kind));
   const [shown, setShown] = useState<Shown>(
-    shows ? { phase: "opening" } : { phase: "tile" },
+    shows
+      ? { phase: "opening" }
+      : file.kind === "pdf" ||
+          canPreviewSource({ kind: file.kind!, name: file.name })
+        ? { phase: "big" }
+        : { phase: "tile" },
   );
   const openFile = useRef(open);
   useEffect(() => {
@@ -131,9 +147,21 @@ export function Stage({
       if (link.kind === "video" || link.kind === "audio")
         return setShown({ phase: "media", url: link.url, kind: link.kind });
       // What to fetch, and its cap, follow the file's kind and whether the link is its copy.
-      const plan = fetchPlan(listed(file, file.kind ?? link.kind), link);
+      const target = listed(file, file.kind ?? link.kind);
+      const plan = fetchPlan(target, link);
       if (plan === null) return setShown({ phase: "tile" });
       if (plan === "too-big") return setShown({ phase: "big" });
+      if (plan.as === "source") {
+        const source = await readSource(
+          target,
+          link.url,
+          plan.max,
+          abort.signal,
+        );
+        if (live)
+          setShown(source ? { phase: "source", source } : { phase: "tile" });
+        return;
+      }
       const got = await fetchChecked(link.url, plan.as, plan.max, abort.signal);
       if (!live) return;
       // Past its cap (a page, or an Office file's PDF copy, whose size only the bytes tell).
@@ -146,19 +174,33 @@ export function Stage({
         if (live) setShown({ phase: "web", html });
         return;
       }
-      if (plan.as === "text")
+      if (plan.as === "text" || plan.as === "csv")
         return setShown({
-          phase: "text",
+          phase: plan.as,
           blob: got.blob,
           truncated: got.truncated,
         });
       setShown({ phase: plan.as, blob: got.blob });
-    })();
+    })().catch(() => {
+      if (live) setShown({ phase: "tile" });
+    });
     return () => {
       live = false;
       abort.abort();
     };
-  }, [file.id, file.kind, shows]);
+  }, [file.id, file.kind, file.name, file.size, file.preview, shows]);
+
+  const fallback = (
+    <Tile
+      file={file}
+      text={
+        shows
+          ? "Couldn’t preview this file. Download to open it."
+          : "Download to open this file."
+      }
+      download={download}
+    />
+  );
 
   switch (shown.phase) {
     case "opening":
@@ -180,13 +222,9 @@ export function Stage({
         />
       );
     case "tile":
-      return (
-        <Tile
-          file={file}
-          text="No preview yet for this kind of file. Download to open it."
-          download={download}
-        />
-      );
+      return fallback;
+    case "source":
+      return <SourceView name={file.name} source={shown.source} />;
     case "big":
       return <Tile file={file} text={TOO_BIG} download={download} />;
     case "web":
@@ -218,17 +256,32 @@ export function Stage({
         />
       );
     case "pdf":
-      return <PdfView blob={shown.blob} name={file.name} fitWidth={fitWidth} />;
+      return (
+        <PdfView
+          fallback={fallback}
+          blob={shown.blob}
+          name={file.name}
+          fitWidth={fitWidth}
+        />
+      );
     case "text":
       return (
         <TextView
+          fallback={fallback}
           blob={shown.blob}
           name={file.name}
           truncated={shown.truncated || (file.size ?? 0) > TEXT_VIEW_MAX}
         />
       );
     case "csv":
-      return <CsvView blob={shown.blob} name={file.name} />;
+      return (
+        <CsvView
+          cut={shown.truncated}
+          fallback={fallback}
+          blob={shown.blob}
+          name={file.name}
+        />
+      );
   }
 }
 
@@ -276,7 +329,7 @@ export function Viewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const box = dialog.current;
-      if (!box) return;
+      if (!box || box.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();

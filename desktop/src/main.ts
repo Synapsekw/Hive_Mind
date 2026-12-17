@@ -43,6 +43,15 @@ import { createScheduler } from "./scheduler.ts";
 import { PUBLISHABLE_KEY, SITE_ORIGIN, SUPABASE_URL } from "./site.ts";
 import { afterRun, stateOf, statusOf, type SetUp } from "./status.ts";
 import { makeTray } from "./tray.ts";
+import { startCaptureService } from "./capture-service.mjs";
+declare const __PRIVATE_PREVIEW__: boolean;
+const preview = __PRIVATE_PREVIEW__;
+if (preview) {
+  const dir = join(app.getPath("appData"), "Hive Mind Preview");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  app.setPath("userData", dir);
+}
+let capture: ReturnType<typeof startCaptureService>;
 
 const primary = app.requestSingleInstanceLock();
 if (!primary) app.quit();
@@ -318,7 +327,8 @@ ipcMain.handle(
 function openWindow(path?: string) {
   if (!app.isReady()) return;
   if (win && !win.isDestroyed()) {
-    if (path !== undefined) void win.loadURL(`${SITE_ORIGIN}${path}`);
+    if (path !== undefined && win.webContents.getURL() !== SITE_ORIGIN + path)
+      void win.loadURL(SITE_ORIGIN + path);
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
@@ -390,6 +400,10 @@ function openWindow(path?: string) {
   void win.loadURL(`${SITE_ORIGIN}${path ?? "/"}`);
 }
 
+// Electron passes event arguments. Never treat them as navigation targets.
+const openWorkspace = () => openWindow();
+const openSync = () => openWindow("/settings?tab=sync");
+
 /**
  * The app's own menu in place of Electron's default, which carries Reload and the developer tools.
  * Help → Show log points Finder at the log file (fixed words and counts only).
@@ -399,7 +413,21 @@ function setMenu() {
     Menu.buildFromTemplate([
       {
         label: "Hive Mind",
-        submenu: [{ role: "about" }, { type: "separator" }, { role: "quit" }],
+        submenu: [
+          { role: "about" },
+          { type: "separator" },
+          ...(__PRIVATE_PREVIEW__
+            ? [
+                {
+                  label: "Settings…",
+                  accelerator: "CmdOrCtrl+,",
+                  click: openSync,
+                },
+                { type: "separator" as const },
+              ]
+            : []),
+          { role: "quit" },
+        ],
       },
       {
         label: "Edit",
@@ -415,7 +443,20 @@ function setMenu() {
       },
       {
         label: "Window",
-        submenu: [{ role: "minimize" }, { role: "close" }],
+        submenu: [
+          { role: "minimize" },
+          { role: "close" },
+          ...(__PRIVATE_PREVIEW__
+            ? [
+                { type: "separator" as const },
+                {
+                  label: "Sync settings…",
+                  accelerator: "CmdOrCtrl+Shift+C",
+                  click: openSync,
+                },
+              ]
+            : []),
+        ],
       },
       {
         label: "Help",
@@ -435,27 +476,39 @@ function setMenu() {
 
 app.on("before-quit", () => {
   quitting = true;
+  capture?.stop();
 });
-app.on("second-instance", () => openWindow());
-app.on("activate", () => openWindow());
+app.on("second-instance", openWorkspace);
+app.on("activate", openWorkspace);
 void app.whenReady().then(() => {
   if (!primary) return;
   // Only the installed app opens at login; a dev run must not register the bare Electron binary.
   // Opened at login, it stays in the menu bar until asked (openAsHidden is gone on recent macOS).
-  const atLogin = app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin;
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
+  const atLogin =
+    !__PRIVATE_PREVIEW__ &&
+    app.isPackaged &&
+    app.getLoginItemSettings().wasOpenedAtLogin;
+  if (!__PRIVATE_PREVIEW__ && app.isPackaged)
+    app.setLoginItemSettings({ openAtLogin: true });
+  if (__PRIVATE_PREVIEW__)
+    capture = startCaptureService({
+      getWindow: () => win,
+      openNote: openWindow,
+      onState: (line) => tray?.capture(line),
+    });
   setMenu();
   tray = makeTray({
+    onSettings: preview ? openSync : undefined,
     onSyncNow: () => void scheduler.trigger(),
     onOpen: (p) => openWindow(p),
     onQuit: () => app.quit(),
   });
   status = statusOf(IDLE, setUp());
   tray.update(status);
-  if (!atLogin) openWindow();
+  if (!atLogin) openWorkspace();
   if (isSetUp()) scheduler.start();
   powerMonitor.on("resume", () => void scheduler.trigger());
-  if (app.isPackaged) {
+  if (!__PRIVATE_PREVIEW__ && app.isPackaged) {
     // At launch and every 6 hours: the app can stay open in the menu bar for weeks.
     const check = () =>
       void autoUpdater

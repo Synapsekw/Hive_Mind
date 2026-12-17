@@ -1,0 +1,99 @@
+<header>
+  <h3>Session capture</h3>
+  <span id="lamp" role="status">Checking…</span>
+</header>
+<section id="setup" hidden>
+  <h4>Connect your Hive agent</h4>
+  <p>
+    Use the setup file on this Mac or copy your agent token from Hive Mind →
+    Settings → Agents. Your agent determines which private workspace receives
+    the session.
+  </p>
+  <div class="actions">
+    <button data-act="import" class="primary">Choose setup file…</button>
+    <button data-act="paste">Use copied token</button>
+  </div>
+  <p class="detail">
+    Choose the project’s .env file. Hive Mind encrypts the agent token on this
+    Mac and clears a pasted token from the clipboard after setup.
+  </p>
+</section>
+<section id="choose" hidden>
+  <h4>Start a private session</h4>
+  <p>
+    Use sample data only. Codex projects keep a separate private note for each
+    chat.
+  </p>
+  <div class="row">
+    <div>
+      <h5>Claude Cowork</h5>
+      <p>Paste one instruction in a fresh conversation.</p>
+    </div>
+    <button data-act="cowork" class="primary">Start Cowork</button>
+  </div>
+  <div class="row">
+    <div>
+      <h5>Codex</h5>
+      <p id="codexHint">Run a sample task with your signed-in Codex.</p>
+    </div>
+    <button data-act="exec">Run Codex test</button>
+  </div>
+  <div class="row">
+    <div>
+      <h5>Codex project</h5>
+      <p>Review hooks once, then start chats in Codex.</p>
+    </div>
+    <button data-act="codex">Create folder</button>
+  </div>
+</section>
+<section id="session" hidden>
+  <div class="row top">
+    <div>
+      <small id="ref"></small>
+      <h4 id="name"></h4>
+    </div>
+    <div class="actions">
+      <button data-act="pause">Pause</button
+      ><button class="primary" data-act="resume">Resume</button
+      ><button id="new">New session</button>
+    </div>
+  </div>
+  <div id="metrics">
+    <div><strong id="prompts">0</strong>Prompts</div>
+    <div><strong id="replies">0</strong>Replies</div>
+    <div><strong id="files">0</strong>File versions</div>
+    <div><strong id="pending">0</strong>Pending</div>
+  </div>
+  <p id="guide"></p>
+  <div class="actions">
+    <button data-act="copy" class="primary">Copy starter</button>
+    <button data-act="claude">Open Claude</button>
+    <button data-act="next" class="primary">Run follow-up</button>
+    <button data-act="folder">Show folder</button>
+  </div>
+  <p id="counts" role="status"></p>
+  <div class="actions check">
+    <label
+      >Expected turns
+      <input id="turns" type="number" min="1" max="125" step="1" value="1"
+    /></label>
+    <button data-act="verify">Verify in Hive</button>
+    <button data-act="note">Open note</button>
+  </div>
+</section>
+<div id="message" role="alert" hidden>
+  <span id="notice"></span><button data-act="retry">Retry</button>
+</div>
+<div id="previous" hidden>
+  <button id="back">Back to last session</button>
+</div>
+
+<footer>
+  <p>
+    Only the selected pilot folder is captured. The connected agent determines
+    the destination. Local copies stay in plain text in <b>~/HivePilot</b>.
+    Capture continues when you close the window and resumes when you reopen Hive
+    Mind. Pause keeps uploads off until you choose Resume.
+  </p>
+  <button id="forget" data-act="forget" hidden>Disconnect agent</button>
+</footer>

@@ -153,9 +153,16 @@ const WAIT = "Sent a moment ago. Wait two minutes and try again.";
 const LIMIT =
   "This address has had as many invitation emails as allowed. Try again tomorrow.";
 
+async function openLocal(page: Page) {
+  await connect(page).click();
+  await connectDialog(page)
+    .getByRole("button", { name: /Advanced/ })
+    .click();
+}
+
 /** Fills the connect form and presses Create. */
 async function create(page: Page, name = "Desk agent") {
-  await connect(page).click();
+  await openLocal(page);
   await expect(connectDialog(page)).toBeVisible();
   const form = connectForm(page);
   await form.getByLabel("Name", { exact: true }).fill(name);
@@ -283,7 +290,7 @@ test("Connect an agent: a name and a workspace are needed; a valid form calls cr
   page,
 }) => {
   await open(page);
-  await connect(page).click();
+  await openLocal(page);
   // The form is in a dialog of its own, headed with its name.
   await expect(connectDialog(page)).toBeVisible();
   await expect(connectDialog(page)).toHaveAttribute("aria-modal", "true");
@@ -342,12 +349,12 @@ test("Connect an agent: a name and a workspace are needed; a valid form calls cr
   await expect(connectDialog(page)).toHaveCount(0);
   await expect(connect(page)).toBeFocused();
   // So does Escape.
-  await connect(page).click();
+  await openLocal(page);
   await expect(connectDialog(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(connectDialog(page)).toHaveCount(0);
   await expect(connect(page)).toBeFocused();
-  await connect(page).click();
+  await openLocal(page);
   await expect(name).toHaveValue("");
   await expect(form).not.toContainText("Choose a workspace.");
 
@@ -587,7 +594,7 @@ test("the Agents tab shows one primary button", async ({ page }) => {
 
   // With the connect dialog open, its Create is the one; Connect an agent keeps its place but
   // is not drawn, and nothing behind the dim (a ⋯, the fold) takes the focus.
-  await connect(page).click();
+  await openLocal(page);
   await expect(connectDialog(page)).toBeVisible();
   expect(await primaries()).toBe(1);
   await expect(connect(page)).toBeHidden();
@@ -694,7 +701,7 @@ test("Invite someone opens a dialog that says what will happen; a bad email or a
   await page.keyboard.press("Escape");
   await expect(inviteDialog(page)).toHaveCount(0);
   await openTab(page, "Agents");
-  await connect(page).click();
+  await openLocal(page);
   await expect(form).toHaveCount(0);
   await expect(connectForm(page)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -795,7 +802,7 @@ test("with any dialog open, the tabs take no focus and no press: the dialog's ta
   await expect(inviteDialog(page)).toHaveCount(0);
 
   await openTab(page, "Agents");
-  await connect(page).click();
+  await openLocal(page);
   await expect(connectDialog(page)).toBeVisible();
   await triesToLeave("agents");
   await expect(connectDialog(page)).toBeVisible();
@@ -911,7 +918,7 @@ test("inviting someone: the invitation is listed with the members, marked Invite
   // It stays: another form opened and closed, on another tab, does not take it away, and
   // neither does sending the email again.
   await openTab(page, "Agents");
-  await connect(page).click();
+  await openLocal(page);
   await connectForm(page).getByRole("button", { name: "Cancel" }).click();
   await openTab(page, "People");
   await expect(notice(page)).toHaveText(said);
@@ -1289,6 +1296,12 @@ test("at 1100 x 560 the page does not scroll; the keyboard reaches every control
   await openTab(page, "Agents");
   await connect(page).focus();
   await page.keyboard.press("Enter");
+  const chooser = connectDialog(page);
+  await expect(chooser.getByRole("button", { name: "Claude" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(chooser.getByRole("button", { name: /Advanced/ })).toBeFocused();
+  await page.keyboard.press("Enter");
   const form = connectForm(page);
   await expect(form.getByLabel("Name", { exact: true })).toBeFocused();
   await page.keyboard.type("Desk agent");
@@ -1479,7 +1492,7 @@ test("an Enter held or pressed again after submitting never copies the token; a 
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
   await page.evaluate(() => navigator.clipboard.writeText("EMPTY"));
 
-  await connect(page).click();
+  await openLocal(page);
   const form = connectForm(page);
   await form.getByLabel("Workspace").selectOption({ label: DRA.name });
   const name = form.getByLabel("Name", { exact: true });

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixtureGallery } from "../fixture";
-import { CoverContent, FileCover } from "./FileCover";
+import { CoverContent, FileCover, FileSummary } from "./FileCover";
 import { waveform } from "./coverMedia";
 import { fetchSample, readCover, queueCover, observeCover } from "./cover";
 
@@ -188,4 +188,90 @@ it("shows a file's own Markdown heading once when it matches its filename", () =
   );
   expect(html.match(/Report/g)).toHaveLength(1);
   expect(html).toContain("Flight dates");
+});
+
+it("a file with no usable bytes has its own title, owner, size and home note", () => {
+  const html = renderToStaticMarkup(
+    <FileCover
+      file={{
+        ...file,
+        kind: "other",
+        name: "Bridge & dam.dwg",
+        note: { id: "n", title: "Site visit" },
+        size: 2048,
+        owner: "Ada",
+        thumb: null,
+      }}
+    />,
+  );
+  expect(html).toContain("Bridge &amp; dam");
+  expect(html).toContain("Site visit");
+  expect(html).toContain("DWG");
+  expect(html).toContain("2 KB");
+  expect(html).toContain("Ada");
+});
+
+it("shows an escaped excerpt in the reader summary without duplicating the card’s snippet", () => {
+  const html = renderToStaticMarkup(
+    <FileSummary
+      file={{
+        ...file,
+        kind: "doc",
+        name: "Old file.doc",
+        excerpt: "A river survey <img src='hidden'>",
+      }}
+    />,
+  );
+  expect(html).toContain("A river survey &lt;img");
+  expect(html).not.toMatch(/<img|<iframe/);
+});
+
+it("crops wide tab-separated data and distinguishes OpenDocument sheets and slides", async () => {
+  const { BlobWriter, TextReader, ZipWriter } = await import("@zip.js/zip.js");
+  for (const [name, kind] of [
+    ["Budget.ods", "table"],
+    ["Talk.odp", "slides"],
+  ] as const) {
+    const writer = new ZipWriter(new BlobWriter(), { useWebWorkers: false });
+    await writer.add(
+      "content.xml",
+      new TextReader(
+        "<office:body><draw:page><table:table><text:p>North</text:p></table:table></draw:page></office:body>",
+      ),
+    );
+    const blob = await writer.close();
+    vi.stubGlobal("fetch", async () => new Response(blob));
+    const cover = await readCover(
+      { ...file, name, kind: "other" },
+      "url",
+      new AbortController().signal,
+    );
+    expect(cover?.kind).toBe(kind);
+  }
+});
+
+it("samples the first non-empty sheet or slide without appending unrelated sections", async () => {
+  const { BlobWriter, TextReader, ZipWriter } = await import("@zip.js/zip.js");
+  for (const [name, kind, stem] of [
+    ["Prices.xlsx", "sheet", "xl/worksheets/sheet"],
+    ["Regions.pptx", "slides", "ppt/slides/slide"],
+  ] as const) {
+    const writer = new ZipWriter(new BlobWriter(), { useWebWorkers: false });
+    for (const [i, word] of ["North", "South"].entries()) {
+      const xml =
+        kind === "sheet"
+          ? "<row><c><v>" + word + "</v></c></row>"
+          : "<a:p><a:t>" + word + "</a:t></a:p>";
+      await writer.add(stem + (i + 1) + ".xml", new TextReader(xml));
+    }
+    const bytes = await writer.close();
+    vi.stubGlobal("fetch", async () => new Response(bytes));
+    const cover = await readCover(
+      { ...file, name, kind, thumb: null },
+      "url",
+      new AbortController().signal,
+    );
+    expect(JSON.stringify(cover)).toContain("North");
+    expect(JSON.stringify(cover)).not.toContain("South");
+  }
 });

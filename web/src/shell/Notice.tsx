@@ -8,7 +8,7 @@ import s from "./notice.module.css";
 const SCREENS = {
   map: { label: "Hive map", href: "/" },
   vault: { label: "Vault", href: "/vault" },
-  gallery: { label: "Gallery", href: "/gallery" },
+  gallery: { label: "Library", href: "/gallery" },
   inbox: { label: "Inbox", href: "/inbox" },
   settings: { label: "Settings", href: "/settings" },
 } as const;

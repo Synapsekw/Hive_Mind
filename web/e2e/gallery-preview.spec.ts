@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const card = (page: Page, name: string) =>
   page
-    .getByRole("main", { name: "Gallery" })
+    .getByRole("main", { name: "Library" })
     .getByRole("button", { name: new RegExp(`^${escaped(name)}`) });
 
 async function open(page: Page) {
@@ -13,7 +13,7 @@ async function open(page: Page) {
     throw new Error(`unexpected dialog: ${d.message()}`);
   });
   await page.goto("/dev/gallery?vault=1", { waitUntil: "networkidle" });
-  await expect(page.getByRole("main", { name: "Gallery" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Library" })).toBeVisible();
 }
 async function view(page: Page, name: string) {
   await card(page, name).click();
@@ -90,7 +90,7 @@ test("a video plays from its link", async ({ page }) => {
     .toBeGreaterThan(0);
 });
 
-test("an Office file with a PDF copy opens as that PDF; one without opens no viewer", async ({
+test("an Office copy opens as PDF and a Word original opens as readable text", async ({
   page,
 }) => {
   await open(page);
@@ -100,9 +100,9 @@ test("an Office file with a PDF copy opens as that PDF; one without opens no vie
   ).toHaveAttribute("data-pages", "2");
   await expect(dialog.locator("iframe, embed, object")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await card(page, "Scope of work.docx").click();
-  await card(page, "Scope of work.docx").press("Enter");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const doc = await view(page, "Scope of work.docx");
+  await expect(doc.getByRole("document")).toContainText("Site inspection");
+  await expect(doc.locator("iframe, img, object, script")).toHaveCount(0);
 });
 
 test("a sound plays from its link", async ({ page }) => {
@@ -119,7 +119,7 @@ test("a sound plays from its link", async ({ page }) => {
     .toBeGreaterThan(0);
 });
 
-test("a video the browser cannot play falls back to its tile and Download", async ({
+test("a video the browser cannot play falls back to its summary and Download", async ({
   page,
 }) => {
   // Stand in for a .mov (HEVC/ProRes) the browser cannot decode: the sample answers garbage.
@@ -216,4 +216,63 @@ test("a video whose link expires mid-play gets a fresh link and resumes where it
     .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
     .toBeCloseTo(1.2, 1);
   await expect(dialog.getByRole("status")).toHaveCount(0);
+});
+
+test("Office and ZIP thumbnails use the same document content as the viewer", async ({
+  page,
+}) => {
+  await open(page);
+  for (const [name, kind, word] of [
+    ["Kickoff deck - Harbour Logistics.pptx", "slides", "Port operations"],
+    ["Pricing sheet 2026.xlsx", "table", "Survey"],
+    ["brand-assets.zip", "archive", "Guide.md"],
+    ["Statement of work - Northwind.docx", "document", "Site inspection"],
+  ]) {
+    const button = card(page, name);
+    await button.scrollIntoViewIfNeeded();
+    await expect(button.locator('[data-cover="' + kind + '"]')).toContainText(
+      word,
+    );
+    const dialog = await view(page, name);
+    await expect(dialog.getByRole("document")).toContainText(word);
+    if (kind === "slides")
+      await expect(
+        dialog.getByRole("heading", { name: "Slide 2" }),
+      ).toBeVisible();
+    if (kind === "table") {
+      await expect(dialog.getByRole("cell", { name: "2400" })).toBeVisible();
+      await dialog
+        .getByRole("combobox", { name: "Worksheet" })
+        .selectOption({ label: "Sheet 2" });
+      await expect(
+        dialog.getByRole("cell", { name: "Equipment" }),
+      ).toBeVisible();
+      await expect(dialog.getByRole("cell", { name: "2400" })).toHaveCount(0);
+    }
+    if (kind === "archive")
+      await expect(dialog).not.toContainText("private member contents");
+    await page.keyboard.press("Escape");
+    await expect(button).toBeFocused();
+  }
+});
+test("corrupt document bytes retain a legible summary on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.route("**/dev/sample.docx", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/octet-stream",
+      body: "not a zip",
+    }),
+  );
+  await open(page);
+  const doc = await view(page, "Scope of work.docx");
+  await expect(doc.getByRole("group", { name: "File summary" })).toContainText(
+    "Scope of work",
+  );
+  await expect(doc.getByRole("status")).toContainText("Download to open it");
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= window.innerWidth),
+  ).toBe(true);
 });

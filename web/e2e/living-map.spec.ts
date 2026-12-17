@@ -105,13 +105,18 @@ test("the default live map has direct navigation to every demo page", async ({
   test.setTimeout(75000);
   await page.goto("/dev/map?live=1", { waitUntil: "networkidle" });
   const nav = page.getByRole("navigation", { name: "Main" });
-  for (const name of ["Vault", "Gallery", "Inbox", "Settings", "Map"]) {
+  for (const name of ["Vault", "Library", "Inbox", "Settings", "Map"]) {
     const link = nav.getByRole("link", { name: new RegExp("^" + name) });
     await expect(link).toBeVisible();
     await link.click();
-    await expect(page).toHaveURL(new RegExp("/dev/" + name.toLowerCase()), {
-      timeout: 18000,
-    });
+    await expect(page).toHaveURL(
+      new RegExp(
+        "/dev/" + (name === "Library" ? "gallery" : name.toLowerCase()),
+      ),
+      {
+        timeout: 18000,
+      },
+    );
     await expect(
       nav.getByRole("link", { name: new RegExp("^" + name) }),
     ).toHaveAttribute("aria-current", "page");

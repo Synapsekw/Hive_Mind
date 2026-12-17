@@ -6,10 +6,10 @@ test.use({
 });
 
 for (const [path, action] of [
-  ["/login", "Sign in"],
+  ["/login", "Email me a link"],
   ["/dev/join?state=continue", "Continue"],
   ["/dev/join", "Join"],
-  ["/dev/join?state=password", "Save password"],
+  ["/dev/join?single=1", "Join"],
   ["/dev/consent", "Approve"],
 ] as const) {
   test(`${path} keeps the primary action in reach on a phone, without workspace navigation`, async ({

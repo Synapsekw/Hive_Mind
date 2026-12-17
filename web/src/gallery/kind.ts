@@ -89,3 +89,22 @@ export const OFFICE: ReadonlySet<Kind> = new Set<Kind>([
   "doc",
   "sheet",
 ]);
+
+/** Static previews use a download link and inert text. Keep this allowlist paired with
+ * indexLimit. In particular a mismatched HTML, SVG, PDF or image gets no new viewer. */
+export function canPreviewSource({ kind, name }: { kind: Kind; name: string }) {
+  switch (kind) {
+    case "slides":
+      return /\.pptx$/i.test(name);
+    case "doc":
+      return /\.(docx|rtf)$/i.test(name);
+    case "sheet":
+      return /\.xlsx$/i.test(name);
+    case "other":
+      return /\.(zip|od[pts]|markdown|tsv|jsonl?|xml|log|ya?ml|[jt]sx?|css|sql|py|sh|ini|toml)$/i.test(
+        name,
+      );
+    default:
+      return false;
+  }
+}

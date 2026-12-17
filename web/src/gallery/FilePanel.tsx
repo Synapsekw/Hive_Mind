@@ -13,6 +13,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { ApprovalControl } from "./ApprovalControl";
 import { AddToFolder } from "./AddToFolder";
 import { Preview } from "./FileCard";
 import { Cross, SharingMark } from "./icons";
@@ -156,7 +157,10 @@ export type FilePanelProps = {
   folders: GalleryFolder[];
   holding: Set<string>;
   now: number;
-  actions: Pick<GalleryActions, "downloadFile" | "findMyNotes">;
+  actions: Pick<
+    GalleryActions,
+    "downloadFile" | "findMyNotes" | "openFile" | "approval" | "saveIndex"
+  >;
   onOpen?: () => void;
   onClose(): void;
   onDelete(): Promise<boolean>;
@@ -329,6 +333,14 @@ export function FilePanel({
         <p role="alert" className={s.refused}>
           {said}
         </p>
+      )}
+      {file.mine && actions.approval && (
+        <ApprovalControl
+          key={file.id + (file.note?.id ?? "")}
+          file={file}
+          actions={actions}
+          approvals={actions.approval}
+        />
       )}
       <Facts
         file={file}

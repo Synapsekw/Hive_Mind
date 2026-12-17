@@ -310,6 +310,10 @@ export function UploadDialog({
         )}
         <div className={s.dialogField}>
           <span className={s.label}>Home note</span>
+          <p className={s.factQuiet}>
+            Choose a shared note to give its readers access. A folder alone
+            keeps your files private.
+          </p>
           {picking ? (
             <NotePicker
               findMyNotes={actions.findMyNotes}

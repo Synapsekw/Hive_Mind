@@ -3,6 +3,7 @@
 // database decides whether the change is allowed, and the screen re-reads what it now says.
 // Only an error's code and message are logged.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { NOTE_TITLE_LIMIT, NOTE_TEXT_LIMIT } from "../../vault/types";
 import { MAX_TOPICS_PER_NOTE } from "../../topics/types";
 import type {
   Choice,
@@ -77,6 +78,66 @@ async function decision(db: Db, raw: unknown): Promise<Choice | null> {
   const allowed = namedIds(raw) ? await others(db, uid) : [];
   if (!allowed) return null;
   return cleanChoice(raw, allowed);
+}
+
+/** A new note always has its own private setting, even in a shared folder. The
+ * database verifies the workspace belongs to this member on insert. */
+export async function createNoteIn(
+  db: Db,
+  hiveId: unknown,
+  workspaceId: unknown,
+  id: unknown,
+  title: unknown,
+  body: unknown,
+): Promise<Result> {
+  if (
+    !isUuid(hiveId) ||
+    !isUuid(workspaceId) ||
+    !isUuid(id) ||
+    typeof title !== "string" ||
+    !title.trim() ||
+    title.length > NOTE_TITLE_LIMIT ||
+    /[\r\n\0]/.test(title) ||
+    typeof body !== "string" ||
+    !body.trim() ||
+    body.length > NOTE_TEXT_LIMIT ||
+    body.includes("\0")
+  )
+    return NO;
+  const uid = await userId(db);
+  if (!uid) return NO;
+  const hive = await ownHive(db, uid);
+  if (!hive || hive === "error" || hive.id !== hiveId || hive.deleteAfter)
+    return NO;
+
+  const note = {
+    id,
+    member_id: hive.memberId,
+    hive_id: hive.id,
+    workspace_id: workspaceId,
+    path: "Notes/" + id + ".md",
+    title: title.trim(),
+    body,
+    visibility: "private",
+  };
+  const { error } = await db.from("notes").insert(note);
+  if (!error) return YES;
+  if (error.code !== UNIQUE_VIOLATION) return NO;
+  // A reply can go missing after the save. Never overwrite an existing row on retry.
+  const prior = await db
+    .from("notes")
+    .select("title,body,visibility")
+    .eq("id", id)
+    .eq("workspace_id", workspaceId)
+    .eq("member_id", hive.memberId)
+    .eq("path", note.path)
+    .maybeSingle();
+  return !prior.error &&
+    prior.data?.visibility === "private" &&
+    prior.data.title === note.title &&
+    prior.data.body === body
+    ? YES
+    : NO;
 }
 
 export async function saveNoteIn(

@@ -204,7 +204,7 @@ const FIRST: Row[] = [
   {
     name: "brand-assets.zip",
     mime: "application/zip",
-    size: 18.2 * MB,
+    size: 1.2 * MB,
     hoursAgo: 98,
     owner: "me",
   },

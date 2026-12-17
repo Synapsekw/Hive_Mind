@@ -14,6 +14,7 @@ Deno.serve((req) =>
   handle(req, {
     url: Deno.env.get("SUPABASE_URL") ?? "",
     anonKey: publishableKey,
+    siteUrl: Deno.env.get("HIVE_SITE_URL"),
     signingJwk: Deno.env.get("AGENT_SIGNING_JWK"),
   }),
 );

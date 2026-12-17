@@ -43,16 +43,12 @@ describe("the Join page's sentences", () => {
   });
 });
 
-describe("the password step's sentences", () => {
+describe("password rules in Account", () => {
   it("has the agreed words for each reason", () => {
     expect(passwordMessage("short")).toBe("Use at least 10 characters.");
     expect(passwordMessage("long")).toBe("That password is too long.");
     expect(passwordMessage("different")).toBe(
       "The two passwords are not the same.",
     );
-    expect(passwordMessage("refused")).toBe(
-      "That password was not accepted. Try a different one.",
-    );
-    expect(passwordMessage("failed")).toMatch(/skip for now/);
   });
 });

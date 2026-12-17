@@ -463,8 +463,7 @@ registered is refused with `invalid redirect_uri`.
 
 **ChatGPT**
 
-1. Open **Plugins**, then **Add → Add custom MCP server** (it needs developer mode and a plan
-   that allows custom servers).
+1. Open **Plugins**, then **Add → Add custom MCP server**. Your plan and workspace must allow custom servers.
 2. Name `Hive Mind`, server URL `https://<site>/mcp`, authentication **OAuth**.
 3. Open **Advanced OAuth settings**. Registration method **User-Defined OAuth Client**. Send the
    owner the **Callback URL** shown there, and wait until it is registered.
@@ -479,11 +478,19 @@ registered is refused with `invalid redirect_uri`.
 The names of these menus change between versions of the two apps. What stays the same is the
 address and the three things you do in the window.
 
-**What the app can do.** Six tools work through the connector: `hive_overview`, `hive_search`,
-`hive_read`, `hive_write`, `hive_append` and `hive_propose_link`. `hive_save_file` works only
-with the local server (Claude Code, or Claude Desktop's local config), because it reads a file
-from the computer the agent runs on. The app reads what you can read and writes only into the
-workspace you picked. It cannot change sharing, accept a link or delete a note.
+**Guided setup.** Start in **Guide → Connect AI**. Set the web build variables
+`NEXT_PUBLIC_CLAUDE_CLIENT_ID` and `NEXT_PUBLIC_CHATGPT_CLIENT_ID` to the public IDs above for
+your own project. Only the documented development project has built-in IDs. Keep dynamic
+registration off and leave the client secret empty. Colleagues can copy a validated callback
+request for the owner in the ChatGPT flow. The browser does not send it anywhere.
+
+**Document access.** Apply `20261216172552_approved_documents.sql` after the Gallery search
+migration. Set the connector’s `HIVE_SITE_URL` to the public site origin to generate absolute
+citation links. Redeploy the `mcp` Edge Function with the established authentication settings,
+then the site. Refresh tools in existing clients. The [integration guide](agent-integration.md)
+lists all nine remote tools. A vendor connection can read approved extracts allowed by the
+original file’s current permissions. A local server also offers `hive_save_file`.
+Only a person can change sharing, approve a file, accept a link or delete a note.
 
 **An app we do not know.** The database decides how far an app is trusted from every address
 the app registered when it signed up with the sign-in server, and checks again on every call.
@@ -604,8 +611,8 @@ by the project owner so that no key passes through a chat or a shell history. Th
 - `HIVE_SITE_URL` decides where the link in the email leads. During hand testing that is the
   `develop` test site; at promotion to `main` change it to the `main` site, together with the
   Site URL in part 2 of [Hosting and the connector](#2-supabase-the-dashboard-switches).
-- The name `HIVE_SITE_URL` is also an optional value in the repo's `.env`, where it only tells
-  `pnpm test:live` which site to check. The two are set separately.
+- The name `HIVE_SITE_URL` is also an optional value in the repo's `.env`, where it sets the local
+  MCP server’s citation origin and tells `pnpm test:live` which site to check. Set each separately.
 
 To check by hand, with the secrets set:
 
@@ -659,11 +666,9 @@ read. Note the result in the session note.
       person, and has one button, "Open invitation". It opens `<site>/join` with a **Continue**
       button. Continue signs the person in, shows "Signed in as" with their address and a
       sign-out link, and lists the invitation with the hive's name and who invited them.
-      **Join** then offers "Choose a password" (new accounts only). Try a 9-character password
-      ("Use at least 10 characters."), then save a real one: the map opens, and the person is
-      listed under Members. Sign out and sign in with the address and that password. Repeat
-      with another fresh address and choose **Skip for now**: the map opens the same way, and
-      opening `<site>/join/password` afterwards leads straight to the map.
+      **Join** opens the welcome guide on the map. Verify the new account appears under Members.
+      Sign out and sign in again with an email link. Password setup is optional under Account.
+      The old `/join/password` bookmark now opens the same verified Account flow.
 - [ ] **A link opened while someone else is signed in.** Signed in as the owner, open a fresh
       address's invitation link in the same browser. The page names the owner's address, says
       this browser will be signed out of it, and the button reads "Sign out and continue".

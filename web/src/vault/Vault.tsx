@@ -17,7 +17,8 @@ import {
   type MouseEvent,
 } from "react";
 import type { ImportActions } from "../import/types";
-import { Shell } from "../shell/Shell";
+import { Shell, useWalkthrough } from "../shell/Shell";
+import { NewNote } from "./NewNote";
 import { AddNotes, type AddNotesKey } from "./AddNotes";
 import { Connect } from "./Connect";
 import { CONNECT, CONNECT_LINE } from "./connectText";
@@ -124,6 +125,7 @@ export function Vault({
   inbox?: number;
 }) {
   const base = usePathname();
+  const walkthrough = useWalkthrough();
   const landing = useRef(served.open);
   useEffect(() => {
     const opened = landing.current;
@@ -545,7 +547,7 @@ export function Vault({
   if (data.notes.length === 0)
     empty = shared
       ? "Nobody has shared a note with you yet."
-      : "Nothing here yet. Notes your agent writes appear in this workspace.";
+      : "Choose New note to write your first private note.";
   else if (listed.length === 0) empty = "No notes match the filter.";
 
   const more = data.truncated
@@ -735,6 +737,24 @@ export function Vault({
               </svg>
               <span>Recently deleted</span>
             </button>
+          )}
+          {ownWorkspace && (
+            <NewNote
+              key={ownWorkspace.id}
+              workspace={ownWorkspace}
+              create={actions.createNote}
+              onSaved={(id) => {
+                setLocal(fresh(data, tabKey));
+                setSaid({ text: "Saved privately.", failed: false });
+                router.push(
+                  hrefNote(id) +
+                    "&ws=" +
+                    encodeURIComponent(ownWorkspace.id) +
+                    (walkthrough ? "&live=1" : ""),
+                  { scroll: false },
+                );
+              }}
+            />
           )}
           {importer && !shared && (
             <AddNotes

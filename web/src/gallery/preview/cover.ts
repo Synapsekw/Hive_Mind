@@ -3,6 +3,7 @@ import type { GalleryFile } from "../types";
 import { extractFileText, indexLimit, textFormat } from "./extract";
 import { audioSample, firstPage, photograph, videoFrame } from "./coverMedia";
 import { pdfThumbOf } from "./plan";
+import { readBounded } from "./fetchChecked";
 
 export type Cover =
   | { kind: "pdf" | "image"; src: string }
@@ -50,33 +51,21 @@ export async function fetchSample(
     signal,
     headers: prefix ? { Range: "bytes=0-" + (max - 1) } : undefined,
   });
-  const length = Number(response.headers.get("content-length"));
-  if (!response.ok || !response.body || (!prefix && length > max)) {
+  if (!response.ok) {
     await response.body?.cancel();
     return null;
   }
-  const reader = response.body.getReader();
-  const parts: BlobPart[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!prefix && size + value.length > max) return null;
-      parts.push(value.slice(0, max - size));
-      size += value.length;
-      if (prefix && size >= max) break;
-    }
-    const type =
-      response.headers
-        .get("content-type")
-        ?.split(";")[0]
-        ?.trim()
-        .toLowerCase() ?? "";
-    return new Blob(parts, { type });
-  } finally {
-    await reader.cancel();
-  }
+  const type =
+    response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ??
+    "";
+  const result = await readBounded(
+    response,
+    max,
+    prefix ? "sample" : "reject",
+    type,
+  );
+  signal.throwIfAborted();
+  return result.ok ? result.blob : null;
 }
 
 export async function readCover(
@@ -121,13 +110,21 @@ export async function readCover(
       (format !== "web" && blob.type === "text/html")
     )
       return null;
-    const { text } = await extractFileText(file, blob, signal);
-    if (!text) return null;
-    const part = text.slice(0, 3200);
+    // Never splice other slides or worksheets under the first section's heading.
+    let part: string | undefined;
+    if (/\.(xlsx|pptx|ods|odp)$/i.test(file.name)) {
+      const { archiveText } = await import("./archive");
+      const { parts } = await archiveText(file.name, blob, 3200, signal);
+      part = parts[0]?.text;
+    } else {
+      const { text } = await extractFileText(file, blob, signal);
+      part = text.slice(0, 3200);
+    }
+    if (!part?.trim() || part.includes("\0")) return null;
     if (
       format === "csv" ||
       file.kind === "sheet" ||
-      /\.tsv$/i.test(file.name)
+      /\.(tsv|ods)$/i.test(file.name)
     ) {
       const rows =
         format === "csv"
@@ -140,7 +137,7 @@ export async function readCover(
         ? format
         : /\.zip$/i.test(file.name)
           ? "archive"
-          : file.kind === "slides"
+          : file.kind === "slides" || /\.odp$/i.test(file.name)
             ? "slides"
             : "document";
     return { kind, text: part };

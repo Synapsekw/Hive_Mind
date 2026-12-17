@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { kindLabel } from "../kind";
+import { sizeText } from "../text";
 import type { GalleryFile, Kind } from "../types";
 import { observeCover, type Cover } from "./cover";
 import s from "./cover.module.css";
@@ -108,6 +109,67 @@ function Document({ text, title }: { text: string; title: string }) {
   );
 }
 
+type Metadata = Pick<GalleryFile, "name"> &
+  Partial<
+    Pick<
+      GalleryFile,
+      "kind" | "owner" | "note" | "size" | "vaultDir" | "excerpt"
+    >
+  >;
+
+/** The same book cover works at filmstrip size and in the reader. Only facts from
+ * the file's visible row are shown. A search snippet is identified as an excerpt. */
+function Summary({
+  file,
+  showExcerpt = false,
+}: {
+  file: Metadata;
+  showExcerpt?: boolean;
+}) {
+  const kind = file.kind ?? "other";
+  const format = kindLabel(kind, file.name);
+  const title = file.name.replace(/\.[^.]+$/, "") || file.name;
+  const context = file.note?.title || file.vaultDir;
+  return (
+    <span className={s.fallback}>
+      <span className={s.binding}>
+        <SymbolIcon kind={format === "ZIP" ? "zip" : kind} />
+        <span>{format}</span>
+        {file.size ? (
+          <span className={s.bytes}>{sizeText(file.size)}</span>
+        ) : null}
+      </span>
+      <b dir="auto">{title}</b>
+      {showExcerpt && file.excerpt?.trim() ? (
+        <span className={s.caption} dir="auto">
+          <span>Excerpt · </span>
+          {file.excerpt.slice(0, 240)}
+        </span>
+      ) : (
+        <span className={s.caption}>
+          {file.owner && <span dir="auto">{file.owner}</span>}
+          {context && <span dir="auto">{context}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function FileSummary({ file }: { file: Metadata }) {
+  return (
+    <div
+      role="group"
+      aria-label="File summary"
+      className={s.cover}
+      data-cover="fallback"
+      data-kind={file.kind}
+      data-format={kindLabel(file.kind ?? "other", file.name)}
+    >
+      <Summary file={file} showExcerpt />
+    </div>
+  );
+}
+
 /** Every file-derived string is rendered as a text node. Images come from our canvas. */
 export function CoverContent({
   file,
@@ -117,15 +179,7 @@ export function CoverContent({
   cover: Cover | null;
 }) {
   const title = file.name.replace(/\.[^.]+$/, "");
-  if (!cover) {
-    const label = kindLabel(file.kind, file.name);
-    return (
-      <span className={s.fallback}>
-        <SymbolIcon kind={label === "ZIP" ? "zip" : file.kind} />
-        <span>{label}</span>
-      </span>
-    );
-  }
+  if (!cover) return <Summary file={file} />;
   switch (cover.kind) {
     case "image":
     case "pdf":

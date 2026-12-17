@@ -1,14 +1,14 @@
 ---
 type: index
 status: active
-last-updated: 2026-11-22
+last-updated: 2026-12-16
 tags: [project/hive-mind, adr, index]
 ---
 
 # Decision and gotcha index
 
 One line each. Two separate sequences: `decision-NN` and `gotcha-NN`. Before minting a new one,
-take the **next free number** (decision **13**, gotcha **07**) and add a row here. Never rename
+take the **next free number** (decision **24**, gotcha **14**) and add a row here. Never rename
 an existing file.
 
 ## Product and sharing model
@@ -32,6 +32,7 @@ an existing file.
 - **D13** [[2026-11-22-decision-13-keystone-glass-look-with-themes]] — Keystone glass look, 17 themes, light mode, theme-driven dot colours (superseded by D16)
 - **D16** [[2026-11-24-decision-16-eight-hand-tuned-themes-replace-keystone-glass]] — eight hand-tuned themes on flat surfaces replace the generated set; no mode, reach or dot-colour switches (superseded by D17)
 - **D17** [[2026-12-15-decision-17-one-glass-look-with-accent-themes]] — one grey glass look for every page, seven accent-only themes, Rings as the instrument ring, a zoomed-in level with seven panels
+- **D23** [[2026-12-16-decision-23-desktop-workspace-and-sync]] — open the cloud workspace first and manage Mac capture under Settings → Sync
 
 ## Workflow
 
@@ -48,3 +49,4 @@ an existing file.
 - **G06** [[2026-11-22-gotcha-06-agent-sign-in-rests-on-the-legacy-jwt-secret]] — closed: agents sign in through the `agent-session` function; revoke the legacy JWT secret only once every machine runs a build from after that change
 - **G07** [[2026-11-23-gotcha-07-supabase-oauth-id-token-can-change-the-account]] — open: the ID token Supabase's OAuth server gives an app is accepted by its account endpoint and can set a new password; keep dynamic registration off or the OAuth server off until fixed
 - **G10** [[2026-11-24-gotcha-10-headless-chrome-hides-gpu-shadow-blur-cost]] — closed: headless Chrome draws canvas in software; blur cost shows only on a GPU, so batch blurred draws and measure with GPU rasterisation
+- **G12** [[2026-12-16-gotcha-12-cowork-folder-access-and-hooks]] — verify Cowork file versions and turn counts independently

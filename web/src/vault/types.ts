@@ -101,7 +101,16 @@ export type RecoveryActions = {
     version: number,
   ): Promise<string | null>;
 };
+export const NOTE_TITLE_LIMIT = 120;
+export const NOTE_TEXT_LIMIT = 200_000;
+
 export type VaultActions = RecoveryActions & {
+  createNote(
+    workspaceId: string,
+    id: string,
+    title: string,
+    body: string,
+  ): Promise<Result>;
   saveNote(noteId: string, choice: Choice): Promise<Result>;
   saveFolder(
     workspaceId: string,

@@ -53,7 +53,7 @@ const file = (name: string): GalleryFile =>
   DATA.files.find((f) => f.name === name)!;
 const PHOTO = file("site-photo-north-elevation.png"); // mine, image, session 1, Inspiration
 const PROPOSAL = file("Proposal - Harbour Logistics v3.pdf"); // mine, pdf, Proposals, a ref
-const DECK = file("Kickoff deck - Harbour Logistics.pptx"); // mine, no note, no viewer
+const DECK = file("Kickoff deck - Harbour Logistics.pptx"); // mine, no note
 const SOW = file("Statement of work - Northwind.docx"); // mine, private note, no session
 const SHEET = file("Pricing sheet 2026.xlsx"); // Ahmed's
 const BAY = file("site-photo-loading-bay.jpg"); // Sara's, image
@@ -67,7 +67,7 @@ async function open(page: Page, query = "") {
     throw new Error(`unexpected dialog: ${d.message()}`);
   });
   await page.goto(`/dev/gallery${query}`, { waitUntil: "networkidle" });
-  await expect(page.getByRole("main", { name: "Gallery" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Library" })).toBeVisible();
 }
 
 type Call = { name: string; args: unknown[] };
@@ -96,7 +96,7 @@ function watch(page: Page) {
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const main = (page: Page) => page.getByRole("main", { name: "Gallery" });
+const main = (page: Page) => page.getByRole("main", { name: "Library" });
 const cards = (page: Page) => main(page).locator("[data-file]");
 const card = (page: Page, f: GalleryFile) =>
   main(page).getByRole("button", { name: new RegExp(`^${escaped(f.name)}`) });
@@ -147,7 +147,7 @@ test("the rail marks Gallery as the current page", async ({ page }) => {
   await expect(
     page
       .getByRole("navigation", { name: "Main" })
-      .getByRole("link", { name: "Gallery" }),
+      .getByRole("link", { name: "Library" }),
   ).toHaveAttribute("aria-current", "page");
 });
 
@@ -485,9 +485,11 @@ test("formats with unavailable bytes have explicit fallback covers", async ({
   page,
 }) => {
   await open(page);
-  await expect(
-    card(page, DECK).locator('[data-cover="fallback"]'),
-  ).toHaveAttribute("data-format", "PPTX");
+  const summary = card(page, file("process-diagram.svg")).locator(
+    '[data-cover="fallback"]',
+  );
+  await expect(summary).toHaveAttribute("data-format", "SVG");
+  await expect(summary).toContainText("process-diagram");
   await expect(card(page, PHOTO).locator('[data-cover="image"]')).toHaveCount(
     1,
   );
@@ -587,13 +589,12 @@ test("Enter or a single click on a card opens the viewer", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: PROPOSAL.name })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // A deck has no viewer: Enter keeps the panel, and there is no Open.
   await card(page, DECK).press("Enter");
-  await expect(viewer(page)).toHaveCount(0);
-  await expect(panel(page).getByRole("button", { name: "Open" })).toHaveCount(
-    0,
+  await expect(viewer(page).getByRole("document")).toContainText(
+    "Port operations",
   );
-  await expect(panel(page)).toContainText(DECK.name);
+  await page.keyboard.press("Escape");
+  await expect(card(page, DECK)).toBeFocused();
 });
 
 test("Open in the panel opens the viewer on that file", async ({ page }) => {
@@ -1260,7 +1261,7 @@ test("with no files the screen says where they come from", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
 });
 
-test("a thumbnail whose link no longer works falls back to the type tile", async ({
+test("an expired thumbnail link falls back to the file summary", async ({
   page,
 }) => {
   await open(page, "?stale=1&view=grid");
@@ -1384,18 +1385,19 @@ test("the keyboard reaches every control in order, each with a visible outline",
   }
 
   // The panel comes after the files.
-  await card(page, DECK).focus();
+  await details(page, DECK).focus();
   await page.keyboard.press("Enter");
   await expect(panel(page)).toBeVisible();
   await panel(page).getByRole("button", { name: "Close details" }).focus();
   const inPanel: string[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     await page.keyboard.press("Tab");
     const at = await focused();
     expect(at.outlined, `outline on ${at.name}`).toBe(true);
     inPanel.push(at.name);
   }
   expect(inPanel).toEqual([
+    "Open",
     "Download",
     "Add to folder",
     "Delete",

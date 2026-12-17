@@ -140,6 +140,9 @@
 }
 
 @container (max-width: 440px) {
+  .workspaces + .filter {
+    flex: 1 0 100%;
+  }
   .filter {
     max-width: none;
     flex: 1;

@@ -9,6 +9,45 @@ sync engine as `sync/`. The sync key lives in the Keychain. The app never writes
 - On a Mac that used the sync CLI, run `node sync/src/cli.ts uninstall` before setting up the app,
   so the launchd agent and the app do not both sync the same folder.
 
+## Private capture preview on Mac
+
+The private preview opens the full hosted Hive Mind workspace. A Dock click or second launch brings back the same page. Folder setup and **Session capture** share **Settings → Sync**. The private controls live in the isolated desktop preload and appear only when the Mac folder block and Sync keys list are present. Regular builds omit the capture bridge and controls. The private app has a separate identity and settings directory. It does not register for login, check for updates or publish a release.
+
+1. Open **Hive Mind Preview**, sign in to Hive Mind if asked and go to **Settings → Sync** (⌘,). Under **Session capture**, choose the Hive Mind setup file (`.env`) or use a copied vendor agent token from **Settings → Agents**. Only the agent token is saved, encrypted using the Mac Keychain. The agent determines the destination independently of web sign-in. The setup file must use the same project URL as the signed app.
+2. Choose **Run Codex test**. This uses the installed Codex command-line executable behind the scenes with its existing subscription sign-in. Wait for delivery, then **Run follow-up** and **Verify in Hive** with two expected turns. Expect six items, including both versions of mint.txt. The separate **Create folder** action creates a project with reviewable Codex hooks. Open that folder in Codex and review the project hooks before using it. This option requires Python 3.
+3. **Pause** and choose **New session → Start Cowork → Copy starter**. Open Claude, start a new conversation and paste once. Allow only the indicated subfolder. Wait for a prompt, reply and file. Ask Claude to change the quantity in plum.csv to 82, then set expected turns to two and verify six items. Claude can miss or paraphrase messages. Compare to the chat.
+4. **Open note** opens the corresponding private note inside Hive Mind. Return to **Settings → Sync** from the menu bar or with Shift-Command-C. Closing the window keeps capture running. Starting or resuming a session enables automatic capture for that one pilot. Quit stops the worker. Opening the app starts it again after checking the saved agent, project and folder. This works independently of the web sign-in. It never runs a new AI task. **Pause** stops uploads across restarts until you choose **Resume**. Disconnect removes the saved agent and selection.
+
+The preview stores the enabled pilot ID in its private app data, separate from the last-folder shortcut. An older project without a matching approval needs one **Resume** unless explicitly enabled during an upgrade. Temporary connection errors during automatic sign-in retry with backoff. For a changed account, folder or hook, check **Settings → Sync**.
+
+### Start chats directly in Codex
+
+1. In the private preview choose **Codex project → Create folder** once. Use **Show folder** to identify the new local project. Open that exact folder in the Codex desktop app. Review the project's `.codex/hooks.json` and `project-hook.py` and trust only those three commands using [Codex hook review](https://learn.chatgpt.com/docs/hooks). A trusted folder alone is insufficient. The preview never approves its own hooks. The pilot uses the Mac's `/usr/bin/python3` and the local Codex app server.
+2. Start a **new** Codex chat after review. Keep the preview running in the menu bar. Ask for a sample CSV, update it in another turn, then start another chat in the same project. Each chat gets its own private note. A resumed chat adds to its original note. No Hive action is needed between chats. A chat already running before installing or updating hooks can keep its previous configuration.
+3. In the preview, enter the total number of completed user turns across chats. **Verify in Hive** checks each saved item and re-downloads each file version. **Latest note** opens the most recently captured chat. Compare against Codex independently. A hook that never runs cannot report its own absence.
+
+This mode checks the exact project and pending thread ID with the local Codex app server. Only a persistent, top-level Codex Desktop chat with one plain text user message and a matching final answer is eligible. The pilot compares hashes from native prompt and completion hooks to the completed turn. Delegated connector calls, generated suggestions, subagents, tools and commentary are outside this mode. No automatic history import. Automatic startup checks work staged while the app was closed. **Resume** also checks work staged during a deliberate pause. Pausing or quitting the preview stops uploads. To stop new local staging, disable the project hooks in Codex and start a fresh chat.
+
+Each turn compares file bytes at submission and completion. Use one chat at a time. Overlapping turns, unsupported entries or unsafe paths can withhold the turn's files and register a gap. External edits during a turn can be included. Hidden, temporary or rapidly overwritten versions can be missed. Bounds are 250 visible entries, six nested directories, 50 MiB per file, 100 MiB per scan, 256 KiB per message, 125 completed turn manifests per project and the newest 20 turns per pending chat lookup. Resume promptly. Use a new test folder when the pilot fills up. Older single-chat projects need fresh setup.
+
+Keep this preview to synthetic work. Each scan covers one marked subfolder of `~/HivePilot`. Local snapshots remain in plain text. Use **Retry** for a delivery problem. No files or notes are removed in Hive. The worker cannot see missed sessions, intermediate messages or rapid file overwrites. See the [pilot limits](../scripts/mac-capture/README.md).
+
+### Check the one-window preview
+
+For the offline Electron smoke test, run the following from the repository root on a Mac with the desktop dependencies installed. It uses a disposable profile and a local test page. Run this separately from bundle tests because both rebuild `desktop/dist`.
+
+```sh
+cd desktop
+HIVE_SITE_URL=https://workspace.example HIVE_SUPABASE_URL=https://db.example HIVE_PUBLISHABLE_KEY=sb_publishable_test node build.mjs --preview
+sandboxHome=$(mktemp -d /private/tmp/hive-workspace.XXXXXX)
+echo "$sandboxHome"
+HOME="$sandboxHome" HIVE_TEST_HOME="$sandboxHome" node_modules/.bin/electron test/workspace-smoke.cjs
+```
+
+The test checks launch, Dock activation, a second launch, direct Sync navigation, tab switches, page isolation and the capture status panel. A screenshot of the synthetic state is stored in the printed temporary directory. After a hosted Settings markup change, also check the signed app against the live site. Confirm the folder block, session controls and key list appear in that order.
+
+For maintainers, `node preview.mjs` in `desktop/` builds a signed app for the current Mac architecture under `release/private`. It requires the installed Electron runtime, a Developer ID Application certificate and the repository’s local public project settings. Submit the resulting app archive to Apple separately with a Keychain profile, staple the accepted ticket and check the bundle with codesign, stapler and Gatekeeper. Keep the app inside the testing user’s Applications folder.
+
 ## Reviewed setup
 
 The browser offers Vault import while the Mac app is in testing. This build requires the

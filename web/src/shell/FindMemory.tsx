@@ -117,6 +117,9 @@ function Finder({
           </article>
         ) : (
           <>
+            <a href={"/gallery?approved=1&q=" + encodeURIComponent(q)}>
+              Search approved documents →
+            </a>
             {(["note", "file"] as const).map(
               (kind) =>
                 page.some((x) => x.kind === kind) && (

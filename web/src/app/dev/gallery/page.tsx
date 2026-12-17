@@ -1,3 +1,4 @@
+import { Fixture as ApprovedFixture } from "../approved/Fixture";
 import { notFound } from "next/navigation";
 import { fixtureGallery, fixtureVault } from "../../../gallery/fixture";
 import { SAMPLES } from "./samples";
@@ -9,7 +10,6 @@ import { DevGallery } from "./DevGallery";
 //   ?fail=1      every action is refused
 //   ?mislabel=1  a PDF's link answers with a web page instead
 //   ?empty=1     a hive with no files
-//   ?every=1     every file opens in the viewer (the v2 viewer's tests)
 //   ?stale=1     every thumbnail link is dead, as on a page left open past ten minutes
 //   ?more=1      older files wait behind "Load more", so server-side filters ask the server
 //   ?slowstart=1 starting an upload takes 1.5 s
@@ -28,6 +28,7 @@ export default async function DevGalleryPage({
 }) {
   if (process.env.NODE_ENV === "production") notFound();
   const q = await searchParams;
+  if (one(q.approved) === "1") return <ApprovedFixture list stale={false} />;
   let data =
     one(q.empty) === "1"
       ? {
@@ -64,8 +65,12 @@ export default async function DevGalleryPage({
     files: data.files.map((f) => {
       if (f.preview === "pdf" || (f.kind === "pdf" && f.size <= 5242880))
         return { ...f, thumb: SAMPLES.pdf };
+      if (f.name.endsWith(".zip")) return { ...f, sampleUrl: SAMPLES.zip };
       if (f.kind === "web") return { ...f, sampleUrl: SAMPLES.page };
       if (
+        f.kind === "doc" ||
+        f.kind === "sheet" ||
+        f.kind === "slides" ||
         f.kind === "csv" ||
         f.kind === "text" ||
         f.kind === "video" ||
@@ -82,7 +87,6 @@ export default async function DevGalleryPage({
       indexing={one(q.index) === "1"}
       fail={one(q.fail) === "1"}
       mislabel={one(q.mislabel) === "1"}
-      everyFile={one(q.every) === "1"}
       slowStart={one(q.slowstart) === "1"}
       failFinish={one(q.failfinish) === "1"}
       many={one(q.many) === "1"}

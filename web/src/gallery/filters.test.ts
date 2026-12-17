@@ -311,7 +311,15 @@ describe("dates", () => {
 });
 
 describe("viewable", () => {
-  it("opens web pages, video, audio, and Office files that have a PDF copy", () => {
+  it("requests readable originals and skips unsupported or oversized files", () => {
+    expect(viewable(f({ kind: "doc", name: "Report.docx" }))).toBe(true);
+    expect(viewable(f({ kind: "sheet", name: "Rates.xlsx" }))).toBe(true);
+    expect(viewable(f({ kind: "other", name: "Catalog.zip" }))).toBe(true);
+    expect(
+      viewable(
+        f({ kind: "other", name: "Catalog.zip", size: 9 * 1024 * 1024 }),
+      ),
+    ).toBe(false);
     for (const kind of [
       "image",
       "text",

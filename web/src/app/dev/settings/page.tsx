@@ -48,6 +48,7 @@ export default async function DevSettingsPage({
     <DevSettings
       initial={data}
       now={NOW}
+      connect={q.connect === "1" && q.tab === "agents"}
       fail={one(q.fail) === "1"}
       many={one(q.many) === "1"}
       slow={one(q.slow) === "1"}

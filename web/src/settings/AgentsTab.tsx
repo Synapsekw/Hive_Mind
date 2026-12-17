@@ -6,7 +6,9 @@
 // Only the connect form keeps state of its own: what is being typed into it.
 import { useId, useRef, useState } from "react";
 import { PanelDialog } from "../vault/PanelDialog";
-import { ConnectionGuide, RemoteGuide } from "./ConnectionGuide";
+import { ConnectionGuide } from "./ConnectionGuide";
+import { AgentSetup } from "./AgentSetup";
+import type { ClientIds } from "./clientIds";
 import { RowMenu } from "./RowMenu";
 import type { Open } from "./Settings";
 import {
@@ -35,6 +37,7 @@ const TIERS: TrustTier[] = ["vendor", "self_hosted"];
 
 export function AgentsTab({
   agents,
+  clients,
   data,
   now,
   open,
@@ -51,6 +54,7 @@ export function AgentsTab({
 }: {
   /** In the order they are listed, with the ones revoked here already marked. */
   agents: Agent[];
+  clients: ClientIds;
   data: SettingsData;
   now: number;
   open: Open | null;
@@ -118,13 +122,19 @@ export function AgentsTab({
           busy={busy === "connect"}
           onClose={onCancel}
         >
-          <ConnectForm
-            workspaces={data.workspaces}
-            busy={busy === "connect"}
-            onCreate={onCreate}
+          <AgentSetup
+            clients={clients}
+            hiveName={data.hiveName}
             onCancel={onCancel}
-            onSay={onSay}
-          />
+          >
+            <ConnectForm
+              workspaces={data.workspaces}
+              busy={busy === "connect"}
+              onCreate={onCreate}
+              onCancel={onCancel}
+              onSay={onSay}
+            />
+          </AgentSetup>
         </PanelDialog>
       )}
       <div inert={connecting || undefined}>
@@ -336,7 +346,6 @@ function ConnectForm({
       }}
     >
       <h2 className={s.dialogTitle}>{CONNECT_TITLE}</h2>
-      <RemoteGuide />
       <h3 className={s.label}>Local token setup</h3>
       <div className={s.fields}>
         <div className={s.field}>
@@ -344,6 +353,7 @@ function ConnectForm({
             Name
           </label>
           <input
+            autoFocus
             ref={nameField}
             id={`${id}-name`}
             name="name"

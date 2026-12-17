@@ -1,0 +1,147 @@
+.guide {
+  height: 43px;
+  padding-inline: 14px;
+  font-size: 14px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  border-radius: 13px;
+  color: var(--fg2);
+  cursor: pointer;
+  backdrop-filter: blur(var(--blur));
+}
+.guide:hover {
+  color: var(--acc);
+}
+.panel {
+  width: min(416px, 94vw);
+  max-height: 94dvh;
+  margin: auto;
+  padding: clamp(20px, 3vw, 28px);
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line-hi);
+  border-radius: 20px;
+  backdrop-filter: blur(var(--blur)) saturate(150%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+@media (width > 900px) {
+  .panel {
+    margin-left: clamp(85px, 9vw, 210px);
+  }
+}
+.panel::backdrop {
+  background: color-mix(in srgb, var(--bg) 42%, transparent);
+}
+.panel header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--fg2);
+  font-size: 14px;
+  font-weight: 500;
+}
+.panel button,
+.panel a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  text-decoration: none;
+  text-align: left;
+  font-weight: 500;
+  border: 0;
+  border-radius: 10px;
+  color: var(--fg);
+  background: none;
+  cursor: pointer;
+}
+.panel button svg,
+.panel a svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.panel .close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 10px;
+  color: var(--muted);
+}
+.panel h1 {
+  margin: 20px 0 7px;
+  font-size: clamp(23px, 4.8vw, 28px);
+  font-weight: 550;
+  letter-spacing: -0.035em;
+  line-height: 1.16;
+  overflow-wrap: anywhere;
+}
+.panel p {
+  color: var(--fg2);
+  margin: 0;
+}
+.panel .search,
+.panel .explore {
+  width: 100%;
+  justify-content: center;
+  min-height: 42px;
+  padding: 9px;
+  font-weight: 550;
+}
+.panel .search {
+  color: var(--on-brand);
+  background: var(--grad);
+  margin: 20px 0 12px;
+}
+.panel .search:hover {
+  filter: brightness(1.08);
+}
+.panel a {
+  padding: 10px;
+}
+.panel a svg:first-child {
+  color: var(--fg2);
+}
+.panel a svg:last-child {
+  margin-left: auto;
+  width: 14px;
+  color: var(--muted);
+}
+.panel a small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+.panel .explore {
+  border: 1px solid var(--line);
+  margin-top: 14px;
+}
+.panel .close:hover,
+.panel a:hover,
+.panel .explore:hover {
+  background: var(--fill);
+}
+@media (max-width: 760px) {
+  .guide {
+    height: 40px;
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 380px) {
+  .guide {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  .panel a {
+    padding-inline: 4px;
+  }
+}

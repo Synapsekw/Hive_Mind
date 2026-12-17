@@ -5,7 +5,11 @@ branch: develop
 trigger: wrapup
 status: complete
 tags: [session, onboarding]
-related: ["[[2026-12-16-1505-colleague-memory-onboarding]]"]
+related:
+  [
+    "[[2026-12-16-1505-colleague-memory-onboarding]]",
+    "[[2026-12-16-1626-mac-session-capture-pilot]]",
+  ]
 ---
 
 # Capturing work on personal subscriptions

@@ -13,7 +13,7 @@ vi.mock("../../lib/supabase/server", () => ({
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/headers", () => ({ cookies: mocks.cookies }));
 
-import { continueWithLink, join, setPassword, skipPassword } from "./actions";
+import { continueWithLink, join } from "./actions";
 
 type Cookie = { name: string; value: string; maxAge: number; path: string };
 const HIVE = "00000000-0000-4000-8000-000000000a01";
@@ -34,7 +34,6 @@ function jar(has: Record<string, string> = {}) {
 }
 
 const NEW = { hm_new: "1" };
-const PASSWORD = "correct horse battery";
 
 const TOKEN = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8";
 const INVITATION = "00000000-0000-4000-8000-00000000d001";
@@ -169,49 +168,17 @@ describe("continueWithLink", () => {
     expect(c.sets).toEqual([]);
   });
 
-  it("marks a new person after a first invitation link: one hour, Join pages only, no script can read it", async () => {
-    client();
-    const c = jar();
-    await continueWithLink(form({ token_hash: TOKEN, type: "invite" })).catch(
-      () => {},
-    );
-    expect(c.sets).toEqual([
-      {
-        name: "hm_new",
-        value: "1",
-        httpOnly: true,
-        sameSite: "lax",
-        secure: false,
-        path: "/join",
-        maxAge: 3600,
-      },
-    ]);
-  });
-
-  it("marks the cookie Secure in production", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    client();
-    const c = jar();
-    await continueWithLink(form({ token_hash: TOKEN, type: "invite" })).catch(
-      () => {},
-    );
-    expect(c.sets[0]).toMatchObject({ value: "1", secure: true });
-  });
-
-  it("takes the mark away after a sign-in link for an existing account", async () => {
-    client();
-    const c = jar(NEW);
-    await continueWithLink(
-      form({ token_hash: TOKEN, type: "magiclink" }),
-    ).catch(() => {});
-    expect(c.sets).toHaveLength(1);
-    expect(c.sets[0]).toMatchObject({
-      name: "hm_new",
-      value: "",
-      maxAge: 0,
-      path: "/join",
-    });
-  });
+  it.each(["invite", "magiclink"])(
+    "does not set a password offer for a %s",
+    async (type) => {
+      client();
+      const c = jar();
+      await expect(
+        continueWithLink(form({ token_hash: TOKEN, type })),
+      ).rejects.toThrow("REDIRECT /join");
+      expect(c.sets).toEqual([]);
+    },
+  );
 
   it.each([
     ["a refused link", { token_hash: TOKEN, type: "invite" }, true],
@@ -247,7 +214,7 @@ describe("continueWithLink", () => {
 describe("join", () => {
   it("accepts the invitation and answers ok, on to the map", async () => {
     const t = client();
-    expect(await join(INVITATION)).toEqual({ ok: true, next: "/" });
+    expect(await join(INVITATION)).toEqual({ ok: true, next: "/?welcome=1" });
     expect(t.rpc).toHaveBeenCalledWith("accept_invitation", {
       p_invitation: INVITATION,
     });
@@ -257,7 +224,7 @@ describe("join", () => {
   it("makes the joined hive the chosen one: the id the database answered, a year, every page", async () => {
     client({ rpcData: HIVE });
     const c = jar();
-    expect(await join(INVITATION)).toEqual({ ok: true, next: "/" });
+    expect(await join(INVITATION)).toEqual({ ok: true, next: "/?welcome=1" });
     expect(c.sets).toEqual([
       {
         name: "hm_hive",
@@ -279,12 +246,12 @@ describe("join", () => {
     expect(c.sets[0]).toMatchObject({ name: "hm_hive", secure: true });
   });
 
-  it("chooses the joined hive for a new person too, and still leads on to the password page", async () => {
+  it("chooses the joined hive for a new person too, and opens the welcome map", async () => {
     client({ rpcData: HIVE });
     const c = jar(NEW);
     expect(await join(INVITATION)).toEqual({
       ok: true,
-      next: "/join/password",
+      next: "/?welcome=1",
     });
     expect(c.sets).toHaveLength(1);
     expect(c.sets[0]).toMatchObject({ name: "hm_hive", value: HIVE });
@@ -299,7 +266,7 @@ describe("join", () => {
     async (_n, rpcData) => {
       client({ rpcData });
       const c = jar();
-      expect(await join(INVITATION)).toEqual({ ok: true, next: "/" });
+      expect(await join(INVITATION)).toEqual({ ok: true, next: "/?welcome=1" });
       expect(c.sets).toEqual([]);
     },
   );
@@ -311,7 +278,14 @@ describe("join", () => {
     c.store.set.mockImplementation(() => {
       throw new Error("cookies are read-only here");
     });
-    expect(await join(INVITATION)).toEqual({ ok: true, next: "/" });
+    expect(await join(INVITATION)).toEqual({ ok: true, next: "/?welcome=1" });
+  });
+
+  it("a failed cookie read cannot undo an accepted invitation", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    client({ rpcData: HIVE });
+    mocks.cookies.mockRejectedValue(new Error("no cookies here"));
+    expect(await join(INVITATION)).toEqual({ ok: true, next: "/?welcome=1" });
   });
 
   it("sets no cookie when the database refuses or the id is not one", async () => {
@@ -324,19 +298,19 @@ describe("join", () => {
     expect(c.sets).toEqual([]);
   });
 
-  it("sends a new person on to the password page, decided from the cookie on the server", async () => {
+  it("ignores the old password cookie when joining", async () => {
     client();
     jar(NEW);
     expect(await join(INVITATION)).toEqual({
       ok: true,
-      next: "/join/password",
+      next: "/?welcome=1",
     });
   });
 
-  it("goes to the map for a cookie with any other value", async () => {
+  it("a cookie cannot change the welcome destination", async () => {
     client();
     jar({ hm_new: "/evil" });
-    expect(await join(INVITATION)).toEqual({ ok: true, next: "/" });
+    expect(await join(INVITATION)).toEqual({ ok: true, next: "/?welcome=1" });
   });
 
   it("answers no when the database refuses, new person or not", async () => {
@@ -361,117 +335,7 @@ describe("join", () => {
   });
 });
 
-describe("setPassword", () => {
-  function auth(opts: { user?: unknown; updateError?: unknown } = {}) {
-    const getUser = vi.fn(async () => ({
-      data: { user: opts.user === undefined ? { id: "u1" } : opts.user },
-      error: null,
-    }));
-    const updateUser = vi.fn(async (_a: unknown) => ({
-      data: {},
-      error: opts.updateError ?? null,
-    }));
-    mocks.createServerSupabase.mockResolvedValue({
-      auth: { getUser, updateUser },
-    });
-    return { getUser, updateUser };
-  }
-  const typed = (password = PASSWORD, repeat = password) =>
-    form({ password, repeat });
-
-  it("sets the password with the person's own session, then takes the cookie away", async () => {
-    const t = auth();
-    const c = jar(NEW);
-    expect(await setPassword(typed())).toEqual({ ok: true });
-    expect(t.updateUser).toHaveBeenCalledWith({ password: PASSWORD });
-    expect(c.sets).toHaveLength(1);
-    expect(c.sets[0]).toMatchObject({
-      name: "hm_new",
-      value: "",
-      maxAge: 0,
-      path: "/join",
-    });
-    expect(mocks.redirect).not.toHaveBeenCalled();
-  });
-
-  it("does nothing without the cookie: no client, no change", async () => {
-    const t = auth();
-    jar();
-    expect(await setPassword(typed())).toEqual({ ok: false, reason: "failed" });
-    jar({ hm_new: "0" });
-    expect(await setPassword(typed())).toEqual({ ok: false, reason: "failed" });
-    expect(mocks.createServerSupabase).not.toHaveBeenCalled();
-    expect(t.updateUser).not.toHaveBeenCalled();
-  });
-
-  it("does nothing for a visitor with no session, and keeps the cookie", async () => {
-    const t = auth({ user: null });
-    const c = jar(NEW);
-    expect(await setPassword(typed())).toEqual({ ok: false, reason: "failed" });
-    expect(t.updateUser).not.toHaveBeenCalled();
-    expect(c.sets).toEqual([]);
-  });
-
-  it.each([
-    ["short", typed("abc")],
-    ["long", typed("a".repeat(73))],
-    ["different", typed(PASSWORD, "something else")],
-    ["short", form({})],
-  ])(
-    "answers %s, changing nothing and keeping the cookie",
-    async (reason, fd) => {
-      const t = auth();
-      const c = jar(NEW);
-      expect(await setPassword(fd)).toEqual({ ok: false, reason });
-      expect(t.getUser).not.toHaveBeenCalled();
-      expect(t.updateUser).not.toHaveBeenCalled();
-      expect(c.sets).toEqual([]);
-    },
-  );
-
-  it("answers refused, keeps the cookie, and says nothing of the password or the auth server's words", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    auth({
-      updateError: {
-        message: `${PASSWORD} has appeared in a data leak`,
-        code: "weak_password",
-        status: 422,
-      },
-    });
-    const c = jar(NEW);
-    const answer = await setPassword(typed());
-    expect(answer).toEqual({ ok: false, reason: "refused" });
-    expect(c.sets).toEqual([]);
-    expect(JSON.stringify(answer)).not.toContain(PASSWORD);
-    const said = JSON.stringify(log.mock.calls);
-    expect(said).not.toContain(PASSWORD);
-    expect(said).not.toContain("data leak");
-  });
-
-  it("fails without a word of the form when the app is not configured", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    jar(NEW);
-    mocks.createServerSupabase.mockRejectedValue(
-      new Error(`not configured ${PASSWORD}`),
-    );
-    expect(await setPassword(typed())).toEqual({ ok: false, reason: "failed" });
-    expect(JSON.stringify(log.mock.calls)).not.toContain(PASSWORD);
-  });
-});
-
-describe("skipPassword", () => {
-  it("takes the cookie away and touches nothing else", async () => {
-    const c = jar(NEW);
-    await skipPassword();
-    expect(c.sets).toHaveLength(1);
-    expect(c.sets[0]).toMatchObject({ name: "hm_new", value: "", maxAge: 0 });
-    expect(mocks.createServerSupabase).not.toHaveBeenCalled();
-    expect(mocks.redirect).not.toHaveBeenCalled();
-  });
-
-  it("does not throw when the cookies cannot be reached", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.cookies.mockRejectedValue(new Error("no cookies here"));
-    await expect(skipPassword()).resolves.toBeUndefined();
-  });
+it("sends old links to the verified password form in Account", async () => {
+  const { default: PasswordPage } = await import("./password/page");
+  await expect(PasswordPage()).rejects.toThrow("REDIRECT /account/password");
 });

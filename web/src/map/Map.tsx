@@ -965,6 +965,7 @@ export function HiveMap({
           kinds={kindRows.length > 0 ? kindOptions : []}
           kind={kind ?? "all"}
           onKind={changeKind}
+          finder={<FindMemory q={q} clear={resetSearch} />}
           filter={
             <FilterBar
               model={model}
@@ -1105,11 +1106,11 @@ export function HiveMap({
                     </button>
                   ) : (
                     <>
-                      <a href="/settings?tab=agents">Connect an agent</a>
-                      <a href="/vault">Add notes</a>
+                      <a href="/vault?new=1">Write a private note</a>
+                      <a href="/gallery?approved=1">Approved library</a>
+                      <a href="/settings?tab=agents&connect=1">Connect AI</a>
                     </>
                   )}
-                  {query && <FindMemory q={query} clear={resetSearch} />}
                 </section>
               )}
               {zoomed ? (
