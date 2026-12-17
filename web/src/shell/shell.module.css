@@ -56,7 +56,7 @@
   top: 7px;
   pointer-events: none;
 }
-/* Hovering the row lights the link between the mark's two halves. */
+/* Highlight one link in the mark while the hive button is active. */
 .brand [data-link] {
   opacity: 0.75;
   transition: opacity var(--dur) var(--ease);

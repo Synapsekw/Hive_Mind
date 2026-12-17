@@ -1,9 +1,19 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Logo } from "./Logo";
 import { Mark } from "./Mark";
 
 describe("Mark", () => {
+  it("keeps the Living Core ring and nodes in sync with the favicon", () => {
+    const favicon = readFileSync("src/app/icon.svg", "utf8");
+    const mark = renderToStaticMarkup(<Mark />);
+    const geometry = (svg: string) =>
+      svg.match(/\b(?:viewBox|transform|d|cx|cy|r)="[^"]+"/g);
+    expect(mark).toMatch(/<circle [^>]*cx="24" cy="24"/);
+    expect(geometry(mark)).toEqual(geometry(favicon));
+  });
+
   it("is hidden from assistive tech and coloured only by theme variables", () => {
     const html = renderToStaticMarkup(<Mark size={18} />);
     expect(html).toContain('aria-hidden="true"');

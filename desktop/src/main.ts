@@ -47,6 +47,7 @@ import { startCaptureService } from "./capture-service.mjs";
 declare const __PRIVATE_PREVIEW__: boolean;
 const preview = __PRIVATE_PREVIEW__;
 if (preview) {
+  // Existing sign-in, sync keys and capture preferences live under the original name.
   const dir = join(app.getPath("appData"), "Hive Mind Preview");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   app.setPath("userData", dir);
