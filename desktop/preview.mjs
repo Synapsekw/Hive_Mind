@@ -20,8 +20,8 @@ execFileSync(process.execPath, ["build.mjs", "--preview"], {
   },
 });
 const config = parse(readFileSync("electron-builder.yml", "utf8"));
+// Use the shared product name while retaining the private installation's identity.
 config.appId = "ai.synapse.hive-mind.preview";
-config.productName = "Hive Mind Preview";
 config.directories.output = "release/private";
 config.electronLanguages = ["en", "en-US"];
 config.publish = null;

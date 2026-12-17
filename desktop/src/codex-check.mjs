@@ -115,7 +115,7 @@ export async function inspectCodex(exe, folder, e, signal) {
     await request("initialize", {
       clientInfo: {
         name: "hive_preview",
-        title: "Hive Mind Preview",
+        title: "Hive Mind",
         version: "1.0.0",
       },
       capabilities: { experimentalApi: true },

@@ -47,6 +47,7 @@ ipcMain.handle = (name, listener) => {
 };
 const created = once(app, "browser-window-created");
 require("../dist/main.cjs");
+assert.equal(app.getPath("userData"), join(home, "Hive Mind Preview"));
 
 async function test() {
   const [, win] = await created;
