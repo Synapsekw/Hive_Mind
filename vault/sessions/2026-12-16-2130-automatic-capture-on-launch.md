@@ -9,6 +9,7 @@ related:
   [
     "[[2026-12-16-2114-desktop-workspace-and-sync]]",
     "[[2026-12-16-desktop-auto-capture-design]]",
+    "[[2026-12-17-1020-mac-capture-restart-checks]]",
   ]
 ---
 
@@ -18,7 +19,7 @@ related:
 
 - The private desktop worker restores the selected pilot on launch. It checks the app’s saved approval, agent identity, folder and project hooks. Quit preserves this preference. Pause and Disconnect clear it.
 - Source `f115a3f` merged to `develop` at `e5089f0`. Typecheck, formatting, all 3,310 tests, build and the offline Electron smoke test passed. The task worktree and branch are gone.
-- Apple accepted the private build. The staged app passed signature, ticket and Gatekeeper checks. The private archive is `desktop/release/private/HiveMind-AutoCapture.zip`. Installation and live restart checks await permission.
+- Apple accepted the private build. The staged app passed signature, ticket and Gatekeeper checks. The private archive is `desktop/release/private/HiveMind-AutoCapture.zip`. See [[2026-12-17-1020-mac-capture-restart-checks|installation and live restart results]].
 
 ## Why
 
